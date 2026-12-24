@@ -1,0 +1,245 @@
+// Review sync: a device follows a review's doc, threads and state. Every
+// request here is a query.
+syntax = "proto3";
+
+package shit.app.v1;
+
+import "google/protobuf/timestamp.proto";
+import "shit/app/v1/access.proto";
+import "shit/app/v1/edit.proto";
+import "shit/app/v1/envelope.proto";
+import "shit/app/v1/thread.proto";
+
+// SubscribeReview: the review's state, and its events on this connection from then on, until
+// UnsubscribeReview or the connection ends. An event may arrive before this response; the device
+// ignores those whose revision it already has.
+message SubscribeReviewRequest {
+  // The review's handle.
+  string review = 1;
+  // The revision the device last had. Without it, the answer is a snapshot.
+  optional uint64 since_revision = 2;
+}
+
+message SubscribeReviewResponse {
+  oneof state {
+    // Without since_revision, or when the events after it are no longer kept.
+    ReviewSnapshot snapshot = 1;
+    ReviewEvents events = 2;
+  }
+}
+
+// A review's whole state.
+message ReviewSnapshot {
+  // The review's revision this state is at.
+  uint64 revision = 1;
+  // The shared doc's path relative to the review's root, with slashes.
+  string doc_path = 2;
+  // The latest version of the shared doc the instance recorded.
+  DocVersion doc = 3;
+  // Set while the doc can't be read (deleted, moved, or refused by the file rules); doc is then the
+  // last version that could.
+  DocUnavailable unavailable = 4;
+  // Whether an agent is waiting for comments.
+  bool listening = 5;
+  // Whether no agent is connected: the sharing session ended, and no agent took the review up since.
+  // Read-only too when stays_open isn't set.
+  bool ended = 6;
+  // The review's threads, oldest first, each with its placement in doc.
+  repeated Thread threads = 7;
+  // Set while the agent runs an integration of another version than the instance, saying what to do
+  // about it; shown to the owner as plain text.
+  string agent_warning = 8;
+  // The agent's name, such as Claude, as the harness integration of the sharing session gave it; empty
+  // when it gave none. Shown to the owner as plain text on the agent's comments and activity.
+  string agent_name = 9;
+  // The bounds of what the device may send, so the viewer holds no copy of them.
+  ContentBounds bounds = 10;
+  // Set by a shit that keeps an ended review open to every operation, until an agent connects again
+  // (ReviewConnected). A released shit that leaves it unset makes an ended review read-only for good.
+  bool stays_open = 11;
+  // The owner's edits the agent hasn't picked up; unset when there are none.
+  UnreadEdits unread_edits = 12;
+  // Set by a shit that takes EditDoc and TellAgent; the app hides editing, Tell the agent and the
+  // setting without it.
+  bool takes_edits = 13;
+  // The review's access requests waiting for the owner, oldest first, whichever browser made them.
+  repeated AccessRequest access_requests = 14;
+  // The review's files other than the shared doc, which joined it as the owner opened them, in the order
+  // they joined. doc, unavailable and threads are the shared doc's
+  // alone.
+  repeated ReviewFile files = 15;
+}
+
+// A file of the review other than the shared doc. Its content comes with OpenFile, FileChanged and
+// GetFileVersion.
+message ReviewFile {
+  // As OpenFile answered it, which names it in every request and event about it.
+  string path = 1;
+  // Its latest version the instance recorded.
+  DocVersionInfo version = 2;
+  // Set while it can't be read; version is then the last that could.
+  DocUnavailable unavailable = 3;
+  // Its threads, oldest first, each with its placement in version.
+  repeated Thread threads = 4;
+  // Its passages, each where it is in version. The shared doc's are in the snapshot's doc.
+  repeated Passage passages = 5;
+}
+
+// How long a device's comment and a new thread's quote may be, in characters (UTF-16 code units, as
+// anchor offsets are). The instance refuses a command past either with FAILED_PRECONDITION.
+message ContentBounds {
+  uint32 comment = 1;
+  uint32 quote = 2;
+}
+
+// The events a device missed.
+message ReviewEvents {
+  // The review's revision after these events.
+  uint64 revision = 1;
+  // The events after since_revision, in order, except that the doc changes among them are folded per
+  // file: each other file's FileChanged events into one for its latest version, followed by the
+  // unavailable form when the file became unreadable after it, then the shared doc's DocChanged events the
+  // same way, last.
+  repeated Event events = 2;
+  // The review's access requests waiting now, as a snapshot lists them. The instance keeps them in
+  // memory, so one a device waits on that isn't here expired with a restart, which sent no event.
+  repeated AccessRequest access_requests = 3;
+}
+
+// UnsubscribeReview: stops the review's events on this connection.
+message UnsubscribeReviewRequest {
+  string review = 1;
+}
+
+message UnsubscribeReviewResponse {}
+
+// SetReviewVisibility: whether the page shows a review this connection follows.
+// A subscription counts as shown until this says otherwise. A report for a review the
+// connection doesn't follow is ignored. Never sent as a command: a late "shown" would be wrong.
+message SetReviewVisibilityRequest {
+  string review = 1;
+  // False while the page is hidden: a background tab, a locked phone.
+  bool visible = 2;
+}
+
+message SetReviewVisibilityResponse {}
+
+// ListDocVersions: every version of the shared doc the instance recorded, oldest first.
+message ListDocVersionsRequest {
+  string review = 1;
+}
+
+message ListDocVersionsResponse {
+  repeated DocVersionInfo versions = 1;
+}
+
+// GetDocVersion: one version of the shared doc. An unknown version is ERROR_CODE_NOT_FOUND.
+message GetDocVersionRequest {
+  string review = 1;
+  uint64 version = 2;
+}
+
+message GetDocVersionResponse {
+  DocVersion version = 1;
+}
+
+// ListFileVersions: ListDocVersions for a file of the review other than the shared doc. A path the review
+// holds no such file at is ERROR_CODE_NOT_FOUND.
+message ListFileVersionsRequest {
+  string review = 1;
+  // As OpenFile answered it.
+  string path = 2;
+}
+
+message ListFileVersionsResponse {
+  repeated DocVersionInfo versions = 1;
+}
+
+// GetFileVersion: GetDocVersion for a file of the review other than the shared doc. A path the review holds
+// no such file at, or a version that isn't the file's, is ERROR_CODE_NOT_FOUND.
+message GetFileVersionRequest {
+  string review = 1;
+  string path = 2;
+  uint64 version = 3;
+}
+
+message GetFileVersionResponse {
+  DocVersion version = 1;
+}
+
+message DocVersionInfo {
+  // Assigned by the instance, in sequence per review, from 1: each belongs to one file of the review.
+  uint64 number = 1;
+  // The SHA-256 of the content, lowercase hex.
+  string hash = 2;
+  // When the instance recorded it.
+  google.protobuf.Timestamp recorded_at = 3;
+  // AUTHOR_OWNER for an edit the owner saved from a paired browser (EditDoc); AUTHOR_UNSPECIFIED for the
+  // file, whoever wrote it, usually the agent.
+  Author author = 4;
+  // An owner version's browser, as it was when it saved.
+  Device device = 5;
+}
+
+message DocVersion {
+  DocVersionInfo info = 1;
+  // The file as it was: markdown, which isn't checked to be valid UTF-8.
+  bytes content = 2;
+  // Where each thread is in this version.
+  repeated ThreadPlacement placements = 3;
+  // Every passage of the file, in its latest version; none in an older one, since links are followed on
+  // the latest alone.
+  repeated Passage passages = 4;
+}
+
+// The shared doc can't be read: deleted, moved, or refused by the file rules.
+message DocUnavailable {
+  // Says why; shown to the owner as plain text.
+  string reason = 1;
+}
+
+// Event: the shared doc changed.
+message DocChanged {
+  // A device that skipped a number needs nothing: it diffs against the version it last showed.
+  oneof change {
+    // The new version, whole; or, after the doc was unavailable, the version it came back as.
+    DocVersion version = 1;
+    DocUnavailable unavailable = 2;
+  }
+  // Kept for the delta form, unused until the doc's size calls for it.
+  reserved 3;
+  reserved "delta";
+}
+
+// Event: a file of the review other than the shared doc changed, as DocChanged says of the shared doc. The
+// first one about a file says it joined the review.
+message FileChanged {
+  // As OpenFile answered it.
+  string path = 1;
+  oneof change {
+    DocVersion version = 2;
+    DocUnavailable unavailable = 3;
+  }
+}
+
+// Event: whether an agent is waiting for comments changed.
+message ListeningChanged {
+  bool listening = 1;
+}
+
+// Event: the warning about the agent's integration changed; empty once there is none.
+message AgentWarningChanged {
+  string warning = 1;
+}
+
+// Event: the sharing session ended; no agent is connected. The review stays open where the snapshot
+// says stays_open, and is read-only from now on where it doesn't.
+message ReviewEnded {}
+
+// Event: an agent took the ended review up again, so it is connected; only a shit whose snapshot says
+// stays_open sends it.
+message ReviewConnected {}
+
+// Event: the instance deleted the review; subscribing to it is refused as unknown from now on. It isn't
+// among the events a resumed subscription returns: a device that missed it learns it from that refusal.
+message ReviewDeleted {}

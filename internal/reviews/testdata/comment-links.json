@@ -1,0 +1,215 @@
+{
+  "comment": "The shit: links of comment text, which the viewer and the instance both find with a CommonMark parser with GFM. Each case lists the shit: links its text holds, in order, by their destination as the parser reads it: a reference names its kind and id, a decimal string since ids are uint64; any other shit: link is malformed, which the instance refuses from the agent, but for shit:passage with its passage quoted as the title, which it stores as shit:passage/<id>. Links of other schemes, and text that isn't a link, aren't listed.",
+  "cases": [
+    {
+      "name": "a thread",
+      "text": "See [thread 15](shit:thread/15).",
+      "links": [{ "destination": "shit:thread/15", "reference": { "kind": "thread", "id": "15" } }]
+    },
+    {
+      "name": "a comment",
+      "text": "As [your choice](shit:comment/412) says.",
+      "links": [{ "destination": "shit:comment/412", "reference": { "kind": "comment", "id": "412" } }]
+    },
+    {
+      "name": "a passage",
+      "text": "Capped the [retry budget](shit:passage/87).",
+      "links": [{ "destination": "shit:passage/87", "reference": { "kind": "passage", "id": "87" } }]
+    },
+    {
+      "name": "malformed: a passage by its quote, before the instance gives it an id",
+      "text": "Capped the [retry budget](shit:passage \"at most 3 attempts\").",
+      "links": [{ "destination": "shit:passage", "malformed": true }]
+    },
+    {
+      "name": "several, in order, beside a link of another scheme",
+      "text": "[a](shit:comment/7), [b](https://example.com) and [c](shit:thread/3).",
+      "links": [
+        { "destination": "shit:comment/7", "reference": { "kind": "comment", "id": "7" } },
+        { "destination": "shit:thread/3", "reference": { "kind": "thread", "id": "3" } }
+      ]
+    },
+    {
+      "name": "with a title",
+      "text": "[thread 15](shit:thread/15 \"Thread 15\")",
+      "links": [{ "destination": "shit:thread/15", "reference": { "kind": "thread", "id": "15" } }]
+    },
+    {
+      "name": "in angle brackets",
+      "text": "[thread 15](<shit:thread/15>)",
+      "links": [{ "destination": "shit:thread/15", "reference": { "kind": "thread", "id": "15" } }]
+    },
+    {
+      "name": "reference-style, full",
+      "text": "See [the retry section][r].\n\n[r]: shit:thread/18",
+      "links": [{ "destination": "shit:thread/18", "reference": { "kind": "thread", "id": "18" } }]
+    },
+    {
+      "name": "reference-style, collapsed and shortcut, with a title",
+      "text": "[Retry][] and [retry].\n\n[retry]: shit:comment/9 \"The retry\"",
+      "links": [
+        { "destination": "shit:comment/9", "reference": { "kind": "comment", "id": "9" } },
+        { "destination": "shit:comment/9", "reference": { "kind": "comment", "id": "9" } }
+      ]
+    },
+    {
+      "name": "an autolink",
+      "text": "<shit:thread/15>",
+      "links": [{ "destination": "shit:thread/15", "reference": { "kind": "thread", "id": "15" } }]
+    },
+    {
+      "name": "the scheme in any case",
+      "text": "[a](SHIT:thread/15) [b](Shit:comment/4)",
+      "links": [
+        { "destination": "SHIT:thread/15", "reference": { "kind": "thread", "id": "15" } },
+        { "destination": "Shit:comment/4", "reference": { "kind": "comment", "id": "4" } }
+      ]
+    },
+    {
+      "name": "the largest id",
+      "text": "[a](shit:thread/18446744073709551615)",
+      "links": [{ "destination": "shit:thread/18446744073709551615", "reference": { "kind": "thread", "id": "18446744073709551615" } }]
+    },
+    {
+      "name": "in a list, a quote and a table",
+      "text": "- [a](shit:thread/1)\n\n> [b](shit:thread/2)\n\n| x |\n|---|\n| [c](shit:comment/3) |",
+      "links": [
+        { "destination": "shit:thread/1", "reference": { "kind": "thread", "id": "1" } },
+        { "destination": "shit:thread/2", "reference": { "kind": "thread", "id": "2" } },
+        { "destination": "shit:comment/3", "reference": { "kind": "comment", "id": "3" } }
+      ]
+    },
+    {
+      "name": "at the start of a list item, with the text of a checkbox",
+      "text": "- [x](shit:thread/1)\n- [ ](shit:thread/2)\n- [X] [a](shit:thread/3)\n- [x][r]\n- [x]\n\n[r]: shit:thread/4\n[x]: shit:thread/5",
+      "links": [
+        { "destination": "shit:thread/1", "reference": { "kind": "thread", "id": "1" } },
+        { "destination": "shit:thread/2", "reference": { "kind": "thread", "id": "2" } },
+        { "destination": "shit:thread/3", "reference": { "kind": "thread", "id": "3" } },
+        { "destination": "shit:thread/4", "reference": { "kind": "thread", "id": "4" } },
+        { "destination": "shit:thread/5", "reference": { "kind": "thread", "id": "5" } }
+      ]
+    },
+    {
+      "name": "escapes and character references, decoded as CommonMark decodes a destination",
+      "text": "[a](shit\\:thread/15) [b](shit:thread/&#49;6)",
+      "links": [
+        { "destination": "shit:thread/15", "reference": { "kind": "thread", "id": "15" } },
+        { "destination": "shit:thread/16", "reference": { "kind": "thread", "id": "16" } }
+      ]
+    },
+    {
+      "name": "malformed: an escaped & starts no character reference",
+      "text": "[a](shit:thread/\\&#49;6)",
+      "links": [{ "destination": "shit:thread/&#49;6", "malformed": true }]
+    },
+    {
+      "name": "malformed: a leading zero",
+      "text": "[a](shit:thread/015)",
+      "links": [{ "destination": "shit:thread/015", "malformed": true }]
+    },
+    {
+      "name": "malformed: id 0, which names nothing",
+      "text": "[a](shit:thread/0)",
+      "links": [{ "destination": "shit:thread/0", "malformed": true }]
+    },
+    {
+      "name": "malformed: an id past uint64",
+      "text": "[a](shit:comment/18446744073709551616)",
+      "links": [{ "destination": "shit:comment/18446744073709551616", "malformed": true }]
+    },
+    {
+      "name": "malformed: //",
+      "text": "[a](shit://thread/15)",
+      "links": [{ "destination": "shit://thread/15", "malformed": true }]
+    },
+    {
+      "name": "malformed: a trailing /",
+      "text": "[a](shit:thread/15/)",
+      "links": [{ "destination": "shit:thread/15/", "malformed": true }]
+    },
+    {
+      "name": "malformed: a query or a fragment after the path",
+      "text": "[a](shit:thread/15?x=1) [b](shit:comment/412#top)",
+      "links": [
+        { "destination": "shit:thread/15?x=1", "malformed": true },
+        { "destination": "shit:comment/412#top", "malformed": true }
+      ]
+    },
+    {
+      "name": "malformed: the kind in another case",
+      "text": "[a](shit:Thread/15)",
+      "links": [{ "destination": "shit:Thread/15", "malformed": true }]
+    },
+    {
+      "name": "malformed: no id",
+      "text": "[a](shit:thread/)",
+      "links": [{ "destination": "shit:thread/", "malformed": true }]
+    },
+    {
+      "name": "malformed: a plural kind",
+      "text": "[a](shit:threads/15)",
+      "links": [{ "destination": "shit:threads/15", "malformed": true }]
+    },
+    {
+      "name": "malformed: a comment under its thread",
+      "text": "[a](shit:thread/15/comment/412)",
+      "links": [{ "destination": "shit:thread/15/comment/412", "malformed": true }]
+    },
+    {
+      "name": "malformed: a percent-encoded id",
+      "text": "[a](shit:thread/%31%35)",
+      "links": [{ "destination": "shit:thread/%31%35", "malformed": true }]
+    },
+    {
+      "name": "malformed: an unknown kind",
+      "text": "[a](shit:version/3)",
+      "links": [{ "destination": "shit:version/3", "malformed": true }]
+    },
+    {
+      "name": "malformed: nothing after the scheme",
+      "text": "[a](shit:)",
+      "links": [{ "destination": "shit:", "malformed": true }]
+    },
+    {
+      "name": "not a shit: link: plain text",
+      "text": "As thread 15 says, and thread/15 and shit:thread/15 too.",
+      "links": []
+    },
+    {
+      "name": "not a shit: link: the review link's query and a fragment",
+      "text": "[a](?thread=15) [b](#thread-15) [c](thread/15)",
+      "links": []
+    },
+    {
+      "name": "not a shit: link: another scheme",
+      "text": "[a](shitty:thread/15) [b](https://example.com/shit:thread/15)",
+      "links": []
+    },
+    {
+      "name": "not a shit: link: inline code",
+      "text": "Write `[thread 15](shit:thread/15)` to link it.",
+      "links": []
+    },
+    {
+      "name": "not a shit: link: a code block",
+      "text": "```\n[thread 15](shit:thread/15)\n```\n\n    [thread 16](shit:thread/16)",
+      "links": []
+    },
+    {
+      "name": "not a shit: link: an image",
+      "text": "![thread 15](shit:thread/15)",
+      "links": []
+    },
+    {
+      "name": "not a shit: link: raw HTML",
+      "text": "<a href=\"shit:thread/15\">thread 15</a>",
+      "links": []
+    },
+    {
+      "name": "not a shit: link: a reference to no definition",
+      "text": "[thread 15][nowhere]",
+      "links": []
+    }
+  ]
+}

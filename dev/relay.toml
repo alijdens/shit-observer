@@ -1,0 +1,4 @@
+# The dev daemon reached through a local shit-relay rather than on loopback: run `bin/shit-relay`, then
+# `bin/shit daemon run --config dev/relay.toml` (dev/README.md, "A local relay").
+data_dir = "~/.local/share/shit-dev"
+relay = "http://127.0.0.1:7340"

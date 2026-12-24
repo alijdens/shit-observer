@@ -1,0 +1,1064 @@
+{
+  "notes": "The browser stores of 1.2.0.",
+  "now": 1796904000000,
+  "databases": [
+    {
+      "name": "shit-browser",
+      "version": 2,
+      "stores": [
+        {
+          "name": "instances",
+          "keyPath": null,
+          "autoIncrement": false,
+          "indexes": [],
+          "records": [
+            {
+              "key": "uWJYYpfa0lKkR7AwApdTNQ",
+              "value": {
+                "key": {
+                  "$": "bytes",
+                  "v": "045ded505bde72c631e9f78c29db3ca148b2c66d27b5f0100c53bde4c4bf81deab76ad3004baa181bbd1618c5672c8c9a83eb9c9abbe40b40f63a41baa2b59220c"
+                },
+                "name": "laptop"
+              }
+            }
+          ]
+        },
+        {
+          "name": "keys",
+          "keyPath": null,
+          "autoIncrement": false,
+          "indexes": [],
+          "records": [
+            {
+              "key": "static",
+              "value": {
+                "publicKey": {
+                  "$": "key",
+                  "v": {
+                    "type": "public",
+                    "extractable": true,
+                    "algorithm": {
+                      "name": "ECDH",
+                      "namedCurve": "P-256"
+                    },
+                    "usages": []
+                  }
+                },
+                "privateKey": {
+                  "$": "key",
+                  "v": {
+                    "type": "private",
+                    "extractable": false,
+                    "algorithm": {
+                      "name": "ECDH",
+                      "namedCurve": "P-256"
+                    },
+                    "usages": [
+                      "deriveBits"
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "shit-delivery",
+      "version": 1000,
+      "stores": [
+        {
+          "name": "acknowledged",
+          "keyPath": [
+            "peer",
+            "id"
+          ],
+          "autoIncrement": false,
+          "indexes": [
+            {
+              "name": "acknowledged-at",
+              "keyPath": "acknowledgedAt",
+              "unique": false,
+              "multiEntry": false
+            }
+          ],
+          "records": [
+            {
+              "value": {
+                "peer": "045ded505bde72c631e9f78c29db3ca148b2c66d27b5f0100c53bde4c4bf81deab76ad3004baa181bbd1618c5672c8c9a83eb9c9abbe40b40f63a41baa2b59220c",
+                "id": "ccb67df1-1462-46e9-b624-075daa5111dd",
+                "acknowledgedAt": 1796904000000,
+                "reply": {
+                  "$": "bytes",
+                  "v": "0a28747970652e676f6f676c65617069732e636f6d2f736869742e6170702e76312e526573706f6e736512420a09726571756573742d3112350a2d747970652e676f6f676c65617069732e636f6d2f736869742e6170702e76312e5265706c79526573706f6e736512041004180d"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "handled",
+          "keyPath": [
+            "peer",
+            "id"
+          ],
+          "autoIncrement": false,
+          "indexes": [
+            {
+              "name": "handled-at",
+              "keyPath": "handledAt",
+              "unique": false,
+              "multiEntry": false
+            }
+          ],
+          "records": [
+            {
+              "value": {
+                "peer": "045ded505bde72c631e9f78c29db3ca148b2c66d27b5f0100c53bde4c4bf81deab76ad3004baa181bbd1618c5672c8c9a83eb9c9abbe40b40f63a41baa2b59220c",
+                "id": "in-1",
+                "handledAt": 1796904000000
+              }
+            }
+          ]
+        },
+        {
+          "name": "outbox",
+          "keyPath": "seq",
+          "autoIncrement": true,
+          "indexes": [
+            {
+              "name": "peer-id",
+              "keyPath": [
+                "peer",
+                "id"
+              ],
+              "unique": true,
+              "multiEntry": false
+            }
+          ],
+          "records": [
+            {
+              "value": {
+                "peer": "045ded505bde72c631e9f78c29db3ca148b2c66d27b5f0100c53bde4c4bf81deab76ad3004baa181bbd1618c5672c8c9a83eb9c9abbe40b40f63a41baa2b59220c",
+                "id": "5637aed3-bdb3-4f3c-85e0-9c8154f8eb07",
+                "message": {
+                  "$": "bytes",
+                  "v": "0a27747970652e676f6f676c65617069732e636f6d2f736869742e6170702e76312e5265717565737412750a2437356333383831642d636565652d346239642d616637662d63383838396438643031313712055265706c791a460a2c747970652e676f6f676c65617069732e636f6d2f736869742e6170702e76312e5265706c795265717565737412160a02723110071a0e416e64207468652074657374733f"
+                },
+                "seq": 2
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "shit-review-cache-045ded505bde72c631e9f78c29db3ca148b2c66d27b5f0100c53bde4c4bf81deab76ad3004baa181bbd1618c5672c8c9a83eb9c9abbe40b40f63a41baa2b59220c",
+      "version": 5,
+      "stores": [
+        {
+          "name": "drafts",
+          "keyPath": null,
+          "autoIncrement": false,
+          "indexes": [],
+          "records": [
+            {
+              "key": "r1",
+              "value": {
+                "replies": {
+                  "7": [
+                    {
+                      "kind": "text",
+                      "text": "Half a reply "
+                    },
+                    {
+                      "kind": "quote",
+                      "text": "Done.",
+                      "comment": "2",
+                      "start": 0,
+                      "end": 5
+                    },
+                    {
+                      "kind": "text",
+                      "text": ""
+                    }
+                  ]
+                },
+                "comments": {
+                  "c1": {
+                    "anchor": {
+                      "version": {
+                        "$": "bigint",
+                        "v": "3"
+                      },
+                      "start": 0,
+                      "end": 6,
+                      "quote": "# Spec"
+                    },
+                    "text": "Half a comment"
+                  }
+                },
+                "edit": {
+                  "baseVersion": {
+                    "$": "bigint",
+                    "v": "3"
+                  },
+                  "range": {
+                    "start": 0,
+                    "end": 6
+                  },
+                  "oldText": "# Spec",
+                  "text": "# Spec, edited",
+                  "block": "heading"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "reported",
+          "keyPath": null,
+          "autoIncrement": false,
+          "indexes": [],
+          "records": [
+            {
+              "key": "r1",
+              "value": {
+                "9": {
+                  "version": {
+                    "$": "bigint",
+                    "v": "3"
+                  },
+                  "opened": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "reviews",
+          "keyPath": "review",
+          "autoIncrement": false,
+          "indexes": [
+            {
+              "name": "opened-at",
+              "keyPath": "openedAt",
+              "unique": false,
+              "multiEntry": false
+            }
+          ],
+          "records": [
+            {
+              "value": {
+                "review": "r1",
+                "revision": {
+                  "$": "bigint",
+                  "v": "12"
+                },
+                "docPath": "docs/spec.md",
+                "doc": {
+                  "number": {
+                    "$": "bigint",
+                    "v": "3"
+                  },
+                  "hash": "b5bb9d8014a0f9b1d61e21e796d78dccdf1352f23cd32812f4850b878ae4944c",
+                  "recordedAt": {
+                    "$": "date",
+                    "v": "2026-12-10T11:00:00.000Z"
+                  },
+                  "content": "# Spec\n\nThe owner reads this.\n",
+                  "placements": [
+                    {
+                      "thread": {
+                        "$": "bigint",
+                        "v": "7"
+                      },
+                      "version": {
+                        "$": "bigint",
+                        "v": "3"
+                      },
+                      "state": 4,
+                      "start": 8,
+                      "end": 29
+                    }
+                  ],
+                  "author": {
+                    "by": "owner",
+                    "device": {
+                      "id": "device-1",
+                      "description": "Chrome on Android"
+                    }
+                  }
+                },
+                "listening": true,
+                "ended": false,
+                "staysOpen": true,
+                "takesEdits": true,
+                "unreadEdits": {
+                  "count": 1,
+                  "told": true
+                },
+                "agentName": "Claude",
+                "bounds": {
+                  "comment": 20000,
+                  "quote": 4000
+                },
+                "threads": [
+                  {
+                    "id": {
+                      "$": "bigint",
+                      "v": "7"
+                    },
+                    "kind": "comment",
+                    "anchor": {
+                      "version": {
+                        "$": "bigint",
+                        "v": "2"
+                      },
+                      "start": 8,
+                      "end": 29,
+                      "quote": "The owner reads this."
+                    },
+                    "placement": {
+                      "thread": {
+                        "$": "bigint",
+                        "v": "7"
+                      },
+                      "version": {
+                        "$": "bigint",
+                        "v": "3"
+                      },
+                      "state": 4,
+                      "start": 8,
+                      "end": 29
+                    },
+                    "createdAt": {
+                      "$": "date",
+                      "v": "2026-12-10T11:00:00.000Z"
+                    },
+                    "resolved": {
+                      "by": "owner",
+                      "at": {
+                        "$": "date",
+                        "v": "2026-12-10T11:00:00.000Z"
+                      }
+                    },
+                    "comments": [
+                      {
+                        "id": {
+                          "$": "bigint",
+                          "v": "1"
+                        },
+                        "thread": {
+                          "$": "bigint",
+                          "v": "7"
+                        },
+                        "author": "owner",
+                        "text": "Done?",
+                        "createdAt": {
+                          "$": "date",
+                          "v": "2026-12-10T11:00:00.000Z"
+                        },
+                        "pickedUp": true
+                      },
+                      {
+                        "id": {
+                          "$": "bigint",
+                          "v": "2"
+                        },
+                        "thread": {
+                          "$": "bigint",
+                          "v": "7"
+                        },
+                        "author": "agent",
+                        "text": "Done.",
+                        "createdAt": {
+                          "$": "date",
+                          "v": "2026-12-10T11:00:00.000Z"
+                        },
+                        "pickedUp": false
+                      }
+                    ]
+                  },
+                  {
+                    "id": {
+                      "$": "bigint",
+                      "v": "9"
+                    },
+                    "kind": "render_problem",
+                    "reporter": {
+                      "id": "device-1",
+                      "description": "Chrome on Android"
+                    },
+                    "anchor": {
+                      "version": {
+                        "$": "bigint",
+                        "v": "3"
+                      },
+                      "start": 0,
+                      "end": 6,
+                      "quote": "# Spec"
+                    },
+                    "createdAt": {
+                      "$": "date",
+                      "v": "2026-12-10T11:00:00.000Z"
+                    },
+                    "comments": [
+                      {
+                        "id": {
+                          "$": "bigint",
+                          "v": "3"
+                        },
+                        "thread": {
+                          "$": "bigint",
+                          "v": "9"
+                        },
+                        "author": "device",
+                        "text": "mermaid failed",
+                        "createdAt": {
+                          "$": "date",
+                          "v": "2026-12-10T11:00:00.000Z"
+                        },
+                        "pickedUp": false,
+                        "device": {
+                          "id": "device-1",
+                          "description": "Chrome on Android"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": {
+                      "$": "bigint",
+                      "v": "10"
+                    },
+                    "kind": "edit_conflict",
+                    "conflict": {
+                      "base": "The owner reads it.",
+                      "mine": "The owner reads all of it.",
+                      "theirs": "The owner reads this."
+                    },
+                    "pickedUp": true,
+                    "anchor": {
+                      "version": {
+                        "$": "bigint",
+                        "v": "3"
+                      },
+                      "start": 8,
+                      "end": 29,
+                      "quote": "The owner reads this."
+                    },
+                    "createdAt": {
+                      "$": "date",
+                      "v": "2026-12-10T11:00:00.000Z"
+                    },
+                    "comments": []
+                  }
+                ],
+                "others": [
+                  {
+                    "$typeName": "google.protobuf.Any",
+                    "typeUrl": "type.googleapis.com/google.protobuf.StringValue",
+                    "value": {
+                      "$": "bytes",
+                      "v": "0a18616e206576656e74206f662061206e65776572206b696e64"
+                    }
+                  }
+                ],
+                "openedAt": 1796904000000
+              }
+            }
+          ]
+        },
+        {
+          "name": "seen",
+          "keyPath": null,
+          "autoIncrement": false,
+          "indexes": [],
+          "records": [
+            {
+              "key": "r1",
+              "value": {
+                "7": {
+                  "$": "bigint",
+                  "v": "2"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "sent",
+          "keyPath": null,
+          "autoIncrement": false,
+          "indexes": [],
+          "records": [
+            {
+              "key": "r1",
+              "value": {
+                "ccb67df1-1462-46e9-b624-075daa5111dd": {
+                  "$": "bigint",
+                  "v": "3"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "shown",
+          "keyPath": null,
+          "autoIncrement": false,
+          "indexes": [],
+          "records": [
+            {
+              "key": "r1",
+              "value": {
+                "number": {
+                  "$": "bigint",
+                  "v": "3"
+                },
+                "hash": "b5bb9d8014a0f9b1d61e21e796d78dccdf1352f23cd32812f4850b878ae4944c",
+                "recordedAt": {
+                  "$": "date",
+                  "v": "2026-12-10T11:00:00.000Z"
+                },
+                "content": "# Spec\n\nThe owner reads this.\n",
+                "placements": [
+                  {
+                    "thread": {
+                      "$": "bigint",
+                      "v": "7"
+                    },
+                    "version": {
+                      "$": "bigint",
+                      "v": "3"
+                    },
+                    "state": 4,
+                    "start": 8,
+                    "end": 29
+                  }
+                ],
+                "author": {
+                  "by": "owner",
+                  "device": {
+                    "id": "device-1",
+                    "description": "Chrome on Android"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "shown-files",
+          "keyPath": null,
+          "autoIncrement": false,
+          "indexes": [],
+          "records": [
+            {
+              "key": [
+                "r1",
+                "docs/plan.md"
+              ],
+              "value": {
+                "number": {
+                  "$": "bigint",
+                  "v": "4"
+                },
+                "hash": "3a1d4d8c0f5b2e6a7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d",
+                "recordedAt": {
+                  "$": "date",
+                  "v": "2026-12-10T11:30:00.000Z"
+                },
+                "content": "# Plan\n\nKeep sessions in Redis.\n",
+                "placements": [
+                  {
+                    "thread": {
+                      "$": "bigint",
+                      "v": "11"
+                    },
+                    "version": {
+                      "$": "bigint",
+                      "v": "4"
+                    },
+                    "state": 1,
+                    "start": 8,
+                    "end": 31
+                  }
+                ],
+                "author": {
+                  "by": "agent"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "undelivered",
+          "keyPath": null,
+          "autoIncrement": false,
+          "indexes": [],
+          "records": [
+            {
+              "key": "r1",
+              "value": [
+                {
+                  "delivery": "refused-1",
+                  "comment": {
+                    "kind": "reply",
+                    "review": "r1",
+                    "thread": {
+                      "$": "bigint",
+                      "v": "7"
+                    },
+                    "text": "Too late?"
+                  },
+                  "code": 4,
+                  "message": "the review ended"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "read": {
+    "staticKey": {
+      "publicKey": "the recorded key",
+      "privateKey": {
+        "$": "key",
+        "v": {
+          "type": "private",
+          "extractable": false,
+          "algorithm": {
+            "name": "ECDH",
+            "namedCurve": "P-256"
+          },
+          "usages": [
+            "deriveBits"
+          ]
+        }
+      }
+    },
+    "instances": {
+      "uWJYYpfa0lKkR7AwApdTNQ": {
+        "key": {
+          "$": "bytes",
+          "v": "045ded505bde72c631e9f78c29db3ca148b2c66d27b5f0100c53bde4c4bf81deab76ad3004baa181bbd1618c5672c8c9a83eb9c9abbe40b40f63a41baa2b59220c"
+        },
+        "name": "laptop"
+      }
+    },
+    "deliveries": {
+      "045ded505bde72c631e9f78c29db3ca148b2c66d27b5f0100c53bde4c4bf81deab76ad3004baa181bbd1618c5672c8c9a83eb9c9abbe40b40f63a41baa2b59220c": {
+        "pending": [
+          {
+            "id": "5637aed3-bdb3-4f3c-85e0-9c8154f8eb07",
+            "message": {
+              "$typeName": "google.protobuf.Any",
+              "typeUrl": "type.googleapis.com/shit.app.v1.Request",
+              "value": {
+                "$": "bytes",
+                "v": "0a2437356333383831642d636565652d346239642d616637662d63383838396438643031313712055265706c791a460a2c747970652e676f6f676c65617069732e636f6d2f736869742e6170702e76312e5265706c795265717565737412160a02723110071a0e416e64207468652074657374733f"
+              }
+            }
+          }
+        ],
+        "handled": [
+          "in-1"
+        ],
+        "acknowledged": [
+          {
+            "id": "ccb67df1-1462-46e9-b624-075daa5111dd",
+            "reply": {
+              "$typeName": "google.protobuf.Any",
+              "typeUrl": "type.googleapis.com/shit.app.v1.Response",
+              "value": {
+                "$": "bytes",
+                "v": "0a09726571756573742d3112350a2d747970652e676f6f676c65617069732e636f6d2f736869742e6170702e76312e5265706c79526573706f6e736512041004180d"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "reviewCaches": {
+      "045ded505bde72c631e9f78c29db3ca148b2c66d27b5f0100c53bde4c4bf81deab76ad3004baa181bbd1618c5672c8c9a83eb9c9abbe40b40f63a41baa2b59220c": {
+        "r1": {
+          "entry": {
+            "review": "r1",
+            "revision": {
+              "$": "bigint",
+              "v": "12"
+            },
+            "docPath": "docs/spec.md",
+            "doc": {
+              "number": {
+                "$": "bigint",
+                "v": "3"
+              },
+              "hash": "b5bb9d8014a0f9b1d61e21e796d78dccdf1352f23cd32812f4850b878ae4944c",
+              "recordedAt": {
+                "$": "date",
+                "v": "2026-12-10T11:00:00.000Z"
+              },
+              "content": "# Spec\n\nThe owner reads this.\n",
+              "placements": [
+                {
+                  "thread": {
+                    "$": "bigint",
+                    "v": "7"
+                  },
+                  "version": {
+                    "$": "bigint",
+                    "v": "3"
+                  },
+                  "state": 4,
+                  "start": 8,
+                  "end": 29
+                }
+              ],
+              "author": {
+                "by": "owner",
+                "device": {
+                  "id": "device-1",
+                  "description": "Chrome on Android"
+                }
+              }
+            },
+            "listening": true,
+            "ended": false,
+            "staysOpen": true,
+            "takesEdits": true,
+            "unreadEdits": {
+              "count": 1,
+              "told": true
+            },
+            "agentName": "Claude",
+            "bounds": {
+              "comment": 20000,
+              "quote": 4000
+            },
+            "threads": [
+              {
+                "id": {
+                  "$": "bigint",
+                  "v": "7"
+                },
+                "kind": "comment",
+                "anchor": {
+                  "version": {
+                    "$": "bigint",
+                    "v": "2"
+                  },
+                  "start": 8,
+                  "end": 29,
+                  "quote": "The owner reads this."
+                },
+                "placement": {
+                  "thread": {
+                    "$": "bigint",
+                    "v": "7"
+                  },
+                  "version": {
+                    "$": "bigint",
+                    "v": "3"
+                  },
+                  "state": 4,
+                  "start": 8,
+                  "end": 29
+                },
+                "createdAt": {
+                  "$": "date",
+                  "v": "2026-12-10T11:00:00.000Z"
+                },
+                "resolved": {
+                  "by": "owner",
+                  "at": {
+                    "$": "date",
+                    "v": "2026-12-10T11:00:00.000Z"
+                  }
+                },
+                "comments": [
+                  {
+                    "id": {
+                      "$": "bigint",
+                      "v": "1"
+                    },
+                    "thread": {
+                      "$": "bigint",
+                      "v": "7"
+                    },
+                    "author": "owner",
+                    "text": "Done?",
+                    "createdAt": {
+                      "$": "date",
+                      "v": "2026-12-10T11:00:00.000Z"
+                    },
+                    "pickedUp": true
+                  },
+                  {
+                    "id": {
+                      "$": "bigint",
+                      "v": "2"
+                    },
+                    "thread": {
+                      "$": "bigint",
+                      "v": "7"
+                    },
+                    "author": "agent",
+                    "text": "Done.",
+                    "createdAt": {
+                      "$": "date",
+                      "v": "2026-12-10T11:00:00.000Z"
+                    },
+                    "pickedUp": false
+                  }
+                ]
+              },
+              {
+                "id": {
+                  "$": "bigint",
+                  "v": "9"
+                },
+                "kind": "render_problem",
+                "reporter": {
+                  "id": "device-1",
+                  "description": "Chrome on Android"
+                },
+                "anchor": {
+                  "version": {
+                    "$": "bigint",
+                    "v": "3"
+                  },
+                  "start": 0,
+                  "end": 6,
+                  "quote": "# Spec"
+                },
+                "createdAt": {
+                  "$": "date",
+                  "v": "2026-12-10T11:00:00.000Z"
+                },
+                "comments": [
+                  {
+                    "id": {
+                      "$": "bigint",
+                      "v": "3"
+                    },
+                    "thread": {
+                      "$": "bigint",
+                      "v": "9"
+                    },
+                    "author": "device",
+                    "text": "mermaid failed",
+                    "createdAt": {
+                      "$": "date",
+                      "v": "2026-12-10T11:00:00.000Z"
+                    },
+                    "pickedUp": false,
+                    "device": {
+                      "id": "device-1",
+                      "description": "Chrome on Android"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": {
+                  "$": "bigint",
+                  "v": "10"
+                },
+                "kind": "edit_conflict",
+                "conflict": {
+                  "base": "The owner reads it.",
+                  "mine": "The owner reads all of it.",
+                  "theirs": "The owner reads this."
+                },
+                "pickedUp": true,
+                "anchor": {
+                  "version": {
+                    "$": "bigint",
+                    "v": "3"
+                  },
+                  "start": 8,
+                  "end": 29,
+                  "quote": "The owner reads this."
+                },
+                "createdAt": {
+                  "$": "date",
+                  "v": "2026-12-10T11:00:00.000Z"
+                },
+                "comments": []
+              }
+            ],
+            "others": [
+              {
+                "$typeName": "google.protobuf.Any",
+                "typeUrl": "type.googleapis.com/google.protobuf.StringValue",
+                "value": {
+                  "$": "bytes",
+                  "v": "0a18616e206576656e74206f662061206e65776572206b696e64"
+                }
+              }
+            ],
+            "openedAt": 1796904000000
+          },
+          "lastShown": {
+            "number": {
+              "$": "bigint",
+              "v": "3"
+            },
+            "hash": "b5bb9d8014a0f9b1d61e21e796d78dccdf1352f23cd32812f4850b878ae4944c",
+            "recordedAt": {
+              "$": "date",
+              "v": "2026-12-10T11:00:00.000Z"
+            },
+            "content": "# Spec\n\nThe owner reads this.\n",
+            "placements": [
+              {
+                "thread": {
+                  "$": "bigint",
+                  "v": "7"
+                },
+                "version": {
+                  "$": "bigint",
+                  "v": "3"
+                },
+                "state": 4,
+                "start": 8,
+                "end": 29
+              }
+            ],
+            "author": {
+              "by": "owner",
+              "device": {
+                "id": "device-1",
+                "description": "Chrome on Android"
+              }
+            }
+          },
+          "filesShown": {
+            "docs/plan.md": {
+              "number": {
+                "$": "bigint",
+                "v": "4"
+              },
+              "hash": "3a1d4d8c0f5b2e6a7c9d0e1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d",
+              "recordedAt": {
+                "$": "date",
+                "v": "2026-12-10T11:30:00.000Z"
+              },
+              "content": "# Plan\n\nKeep sessions in Redis.\n",
+              "placements": [
+                {
+                  "thread": {
+                    "$": "bigint",
+                    "v": "11"
+                  },
+                  "version": {
+                    "$": "bigint",
+                    "v": "4"
+                  },
+                  "state": 1,
+                  "start": 8,
+                  "end": 31
+                }
+              ],
+              "author": {
+                "by": "agent"
+              }
+            }
+          },
+          "undelivered": [
+            {
+              "delivery": "refused-1",
+              "comment": {
+                "kind": "reply",
+                "review": "r1",
+                "thread": {
+                  "$": "bigint",
+                  "v": "7"
+                },
+                "text": "Too late?"
+              },
+              "code": 4,
+              "message": "the review ended"
+            }
+          ],
+          "seen": {
+            "7": {
+              "$": "bigint",
+              "v": "2"
+            }
+          },
+          "sentAfter": {
+            "ccb67df1-1462-46e9-b624-075daa5111dd": {
+              "$": "bigint",
+              "v": "3"
+            }
+          },
+          "reported": {
+            "9": {
+              "version": {
+                "$": "bigint",
+                "v": "3"
+              },
+              "opened": true
+            }
+          },
+          "drafts": {
+            "replies": {
+              "7": [
+                {
+                  "kind": "text",
+                  "text": "Half a reply "
+                },
+                {
+                  "kind": "quote",
+                  "text": "Done.",
+                  "comment": "2",
+                  "start": 0,
+                  "end": 5
+                },
+                {
+                  "kind": "text",
+                  "text": ""
+                }
+              ]
+            },
+            "comments": {
+              "c1": {
+                "anchor": {
+                  "version": {
+                    "$": "bigint",
+                    "v": "3"
+                  },
+                  "start": 0,
+                  "end": 6,
+                  "quote": "# Spec"
+                },
+                "text": "Half a comment"
+              }
+            },
+            "edit": {
+              "baseVersion": {
+                "$": "bigint",
+                "v": "3"
+              },
+              "range": {
+                "start": 0,
+                "end": 6
+              },
+              "oldText": "# Spec",
+              "text": "# Spec, edited",
+              "block": "heading"
+            }
+          }
+        }
+      }
+    }
+  }
+}

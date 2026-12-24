@@ -1,0 +1,45 @@
+/* Syntax highlighting (lowlight's highlight.js classes), for the doc's code blocks in the frame and
+   comments' in the app. */
+.hljs-comment,
+.hljs-quote {
+  color: var(--syntax-comment);
+  font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-type {
+  color: var(--syntax-keyword);
+}
+
+.hljs-string,
+.hljs-regexp,
+.hljs-addition {
+  color: var(--syntax-string);
+}
+
+.hljs-number,
+.hljs-built_in,
+.hljs-attr,
+.hljs-attribute,
+.hljs-variable,
+.hljs-template-variable {
+  color: var(--syntax-number);
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-name {
+  color: var(--syntax-title);
+}
+
+.hljs-meta,
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--syntax-meta);
+}
+
+.hljs-deletion {
+  color: var(--syntax-deletion);
+}

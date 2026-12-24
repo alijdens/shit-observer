@@ -1,0 +1,65 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "mcp__plugin_shit_shit__share_doc",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "env",
+            "args": [
+              "SHIT_DAEMON=",
+              "SHIT_HARNESS=claude-code",
+              "shit",
+              "hook",
+              "claude-code",
+              "post-share"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "env",
+            "args": [
+              "SHIT_DAEMON=",
+              "SHIT_HARNESS=claude-code",
+              "shit",
+              "hook",
+              "claude-code",
+              "session-end"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "env",
+            "args": [
+              "SHIT_DAEMON=",
+              "SHIT_HARNESS=claude-code",
+              "shit",
+              "hook",
+              "claude-code",
+              "stop"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "modules": [
+    "./register.tsx"
+  ]
+}

@@ -1,0 +1,54 @@
+// OpenLinkedDoc: the markdown docs a review's shared doc links to, read-only.
+// A query.
+syntax = "proto3";
+
+package shit.app.v1;
+
+message OpenLinkedDocRequest {
+  // The review's handle.
+  string review = 1;
+  // The linked file, relative to the shared doc's directory, with slashes: a link's target without
+  // its query or fragment, percent-decoded. An absolute path is refused.
+  string path = 2;
+}
+
+message OpenLinkedDocResponse {
+  oneof outcome {
+    LinkedDoc doc = 1;
+    LinkedDocRefusal refusal = 2;
+  }
+}
+
+message LinkedDoc {
+  // The file's real path (symlinks resolved), relative to the review's root, with slashes.
+  string path = 1;
+  // The file as it is on disk: markdown, which isn't checked to be valid UTF-8.
+  bytes content = 2;
+  // Whether this is the review's shared doc, which a linked doc may link back to.
+  bool shared_doc = 3;
+}
+
+// Why a linked doc isn't served.
+message LinkedDocRefusal {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    // There is no such file. A path that can't be resolved, or whose real path is outside the review's
+    // root or doesn't have the .md extension, is answered so too.
+    REASON_MISSING = 1;
+    // The path is absolute, or leaves the review's root as written.
+    REASON_OUTSIDE_ROOT = 2;
+    // The path's name doesn't have the .md extension.
+    REASON_NOT_MARKDOWN = 3;
+    // It's a directory or another kind of file than a regular one.
+    REASON_NOT_REGULAR = 4;
+    REASON_TOO_LARGE = 5;
+    // It can't be read, or changed while it was; opening it again may work.
+    REASON_UNREADABLE = 6;
+    // It waits for the owner's approval, whether or not it exists. OpenLinkedDoc makes no access request:
+    // OpenFile does.
+    REASON_NEEDS_APPROVAL = 7;
+  }
+  Reason reason = 1;
+  // Says why; shown to the owner as plain text.
+  string message = 2;
+}

@@ -1,0 +1,56 @@
+// Access requests: a file the rules don't open waits for the owner's approval, which only the owner gives,
+// where the agent runs, never through the app API.
+syntax = "proto3";
+
+package shit.app.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// A file a browser asked to open that waits for the owner's answer. The instance keeps requests in
+// memory: after it restarts, it has none.
+message AccessRequest {
+  // Names the request: random, and carried by the approval URL alone.
+  string id = 1;
+  // The short number the owner and the agent name the request by.
+  uint32 number = 2;
+  // The file as the owner sees it, as in OpenFile's answers.
+  string path = 3;
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    // Its name, or a folder on its path, matches files.ask; pattern says which.
+    REASON_MATCHES_ASK = 1;
+    // It's outside the project and every allowed folder, and files.open_outside is off.
+    REASON_OUTSIDE = 2;
+    // Its name matches no files.open pattern; extension says what it has.
+    REASON_NOT_IN_OPEN = 3;
+  }
+  // Why it asks, which the page words.
+  Reason reason = 4;
+  // The files.ask pattern it matched, for REASON_MATCHES_ASK.
+  string pattern = 5;
+  // The file's extension with its dot, for REASON_NOT_IN_OPEN; empty when it has none.
+  string extension = 6;
+  // Where the owner answers it, on the machine the instance runs on. The page links to it as it is.
+  string approval_url = 7;
+  // When it expires unanswered.
+  google.protobuf.Timestamp expires_at = 8;
+}
+
+// Event: an access request of the review was answered, or expired. Every device following the review
+// gets it, whichever browser asked.
+message AccessAnswered {
+  // The request's id and number.
+  string id = 1;
+  uint32 number = 2;
+  // The file as the owner sees it.
+  string path = 3;
+  enum Answer {
+    ANSWER_UNSPECIFIED = 0;
+    // OpenFile on the file opens it from now on.
+    ANSWER_APPROVED = 1;
+    ANSWER_DENIED = 2;
+    // Nobody answered in time; asking again makes a new request.
+    ANSWER_EXPIRED = 3;
+  }
+  Answer answer = 4;
+}

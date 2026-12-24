@@ -1,0 +1,396 @@
+{
+  "version": "unreleased",
+  "api": [
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "version": "unreleased"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/agents",
+      "content_type": "application/json",
+      "body": {
+        "harness": "claude-code",
+        "plugin_version": "unreleased",
+        "session": "{session}"
+      },
+      "status": 201,
+      "response": {
+        "connection": "{connection}"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "harness": "claude-code",
+        "plugin_version": "unreleased",
+        "session": "{session}"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "POST",
+      "path": "/agents/{connection}/attach",
+      "held": true
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "version": "unreleased"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "harness": "claude-code",
+        "plugin_version": "unreleased",
+        "session": "{session}"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "POST",
+      "path": "/reviews",
+      "content_type": "application/json",
+      "body": {
+        "agent_connection": "{connection}",
+        "path": "spec.md",
+        "working_dir": "{dir}"
+      },
+      "status": 201,
+      "response": {
+        "handle": "{review}",
+        "link": "http://127.0.0.1:44017/i/5Tk9JYYrcRQuz9yCUDHY5A/r/{review}"
+      }
+    },
+    {
+      "owner": "comment"
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "version": "unreleased"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "harness": "claude-code",
+        "plugin_version": "unreleased",
+        "session": "{session}"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "POST",
+      "path": "/reviews/{review}/wait?timeout_ms=10000",
+      "status": 200,
+      "response": {
+        "new_comments": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "version": "unreleased"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "harness": "claude-code",
+        "plugin_version": "unreleased",
+        "session": "{session}"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "GET",
+      "path": "/reviews/{review}/threads",
+      "status": 200,
+      "response": {
+        "doc_path": "spec.md",
+        "threads": [
+          {
+            "comments": [
+              {
+                "author": "owner",
+                "created_at": "2026-12-08T14:37:59.256Z",
+                "id": 1,
+                "new": true,
+                "text": "Why Redis?"
+              }
+            ],
+            "detached": false,
+            "id": "{thread}",
+            "quote": "Redis"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "version": "unreleased"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "harness": "claude-code",
+        "plugin_version": "unreleased",
+        "session": "{session}"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "POST",
+      "path": "/reviews/{review}/threads/{thread}/comments",
+      "content_type": "application/json",
+      "body": {
+        "text": "Redis is already deployed."
+      },
+      "status": 201,
+      "response": {
+        "author": "agent",
+        "created_at": "2026-12-08T14:37:59.275Z",
+        "id": 2,
+        "new": false,
+        "text": "Redis is already deployed."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "version": "unreleased"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "harness": "claude-code",
+        "plugin_version": "unreleased",
+        "session": "{session}"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "POST",
+      "path": "/reviews/{review}/threads/{thread}/resolve",
+      "status": 200,
+      "response": {
+        "comments": [
+          {
+            "author": "owner",
+            "created_at": "2026-12-08T14:37:59.256Z",
+            "id": 1,
+            "new": false,
+            "text": "Why Redis?"
+          },
+          {
+            "author": "agent",
+            "created_at": "2026-12-08T14:37:59.275Z",
+            "id": 2,
+            "new": false,
+            "text": "Redis is already deployed."
+          }
+        ],
+        "detached": false,
+        "id": 1,
+        "quote": "Redis",
+        "resolved_by": "agent"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "version": "unreleased"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "harness": "claude-code",
+        "plugin_version": "unreleased",
+        "session": "{session}"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "DELETE",
+      "path": "/reviews/{review}",
+      "status": 204
+    },
+    {
+      "method": "DELETE",
+      "path": "/agents/{connection}",
+      "status": 204
+    }
+  ],
+  "hooks": [
+    {
+      "event": "Stop",
+      "args": [
+        "hook",
+        "claude-code",
+        "stop"
+      ],
+      "env": [
+        "SHIT_DAEMON=",
+        "SHIT_HARNESS=claude-code"
+      ],
+      "stdin": {
+        "session_id": "{session}",
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "{dir}",
+        "permission_mode": "default",
+        "hook_event_name": "Stop",
+        "stop_hook_active": false
+      },
+      "stdout": {
+        "hookSpecificOutput": {
+          "hookEventName": "Stop",
+          "additionalContext": "S.H.I.T.: nothing waits for the user's comments on your open review, so they won't reach you:\n- spec.md (review 3VJQMHTFVHAXTNFDGS52NXK73H)\nStart `shit wait \u003creview\u003e` for each as a background command and end your turn, or call wait_for_comments if you can't run background commands. If the user said a doc is done, finish its review instead."
+        }
+      }
+    }
+  ],
+  "mcp": {
+    "args": [
+      "mcp",
+      "--dir",
+      "{dir}",
+      "--plugin-version",
+      "unreleased",
+      "--harness",
+      "claude-code",
+      "--session-env",
+      "CLAUDE_CODE_SESSION_ID"
+    ],
+    "env": [
+      "SHIT_DAEMON=",
+      "SHIT_HARNESS=claude-code",
+      "CLAUDE_CODE_SESSION_ID={session}"
+    ],
+    "tools": [
+      "finish_review",
+      "list_threads",
+      "reply",
+      "resolve",
+      "share_doc",
+      "wait_for_comments"
+    ]
+  },
+  "mod": {
+    "watch": {
+      "args": [
+        "pair",
+        "--requests",
+        "--json"
+      ],
+      "env": [
+        "SHIT_DAEMON=",
+        "SHIT_HARNESS=claude-code"
+      ]
+    },
+    "watched": [
+      {
+        "address": "127.0.0.1",
+        "code": "{denycode}",
+        "description": "Chrome on Windows",
+        "event": "pending",
+        "id": "{deny}",
+        "offer": "{offer}",
+        "requested_at": "2026-12-08T14:37:59.39951937Z"
+      },
+      {
+        "address": "127.0.0.1",
+        "code": "{approvecode}",
+        "description": "Firefox on Linux",
+        "event": "pending",
+        "id": "{approve}",
+        "offer": "{offer}",
+        "requested_at": "2026-12-08T14:37:59.39951937Z"
+      },
+      {
+        "address": "127.0.0.1",
+        "code": "{denycode}",
+        "description": "Chrome on Windows",
+        "event": "ended",
+        "id": "{deny}",
+        "offer": "{offer}",
+        "requested_at": "2026-12-08T14:37:59.39951937Z"
+      },
+      {
+        "address": "127.0.0.1",
+        "code": "{approvecode}",
+        "description": "Firefox on Linux",
+        "event": "ended",
+        "id": "{approve}",
+        "offer": "{offer}",
+        "requested_at": "2026-12-08T14:37:59.39951937Z"
+      }
+    ],
+    "deny": {
+      "args": [
+        "deny",
+        "--id",
+        "{deny}"
+      ],
+      "env": [
+        "SHIT_DAEMON=",
+        "SHIT_HARNESS=claude-code"
+      ],
+      "stdout": "Denied: Chrome on Windows (127.0.0.1), code {denycode}\n"
+    },
+    "approve": {
+      "args": [
+        "approve",
+        "--id",
+        "{approve}"
+      ],
+      "env": [
+        "SHIT_DAEMON=",
+        "SHIT_HARNESS=claude-code"
+      ],
+      "stdout": "✔ Paired: Firefox on Linux ({time})\n"
+    }
+  }
+}

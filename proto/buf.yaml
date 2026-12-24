@@ -1,0 +1,61 @@
+version: v2
+lint:
+  use:
+    - STANDARD
+# What the comparison with the last release calls breaking. A rule stays only if
+# breaking it can break a released shit or page on the wire, which carries protobuf's binary encoding: a
+# message's full name travels in an Any's type URL, a field's or an enum value's name doesn't. JSON isn't
+# used between the ends.
+breaking:
+  use:
+    # PACKAGE rather than FILE: moving a message to another file of its package keeps its full name.
+    - PACKAGE
+  except:
+    # The generated code's names and options, not the wire.
+    - FIELD_SAME_CPP_STRING_TYPE
+    - FIELD_SAME_JAVA_UTF8_VALIDATION
+    - FIELD_SAME_JSTYPE
+    - FILE_SAME_CC_ENABLE_ARENAS
+    - FILE_SAME_CC_GENERIC_SERVICES
+    - FILE_SAME_CSHARP_NAMESPACE
+    - FILE_SAME_GO_PACKAGE
+    - FILE_SAME_JAVA_GENERIC_SERVICES
+    - FILE_SAME_JAVA_MULTIPLE_FILES
+    - FILE_SAME_JAVA_OUTER_CLASSNAME
+    - FILE_SAME_JAVA_PACKAGE
+    - FILE_SAME_OBJC_CLASS_PREFIX
+    - FILE_SAME_OPTIMIZE_FOR
+    - FILE_SAME_PHP_CLASS_PREFIX
+    - FILE_SAME_PHP_METADATA_NAMESPACE
+    - FILE_SAME_PHP_NAMESPACE
+    - FILE_SAME_PY_GENERIC_SERVICES
+    - FILE_SAME_RUBY_PACKAGE
+    - FILE_SAME_SWIFT_PREFIX
+    - MESSAGE_NO_REMOVE_STANDARD_DESCRIPTOR_ACCESSOR
+    # Names and the JSON encoding: the binary encoding carries a field's or an enum value's number.
+    - ENUM_SAME_JSON_FORMAT
+    - ENUM_VALUE_SAME_JSON_NAME
+    - ENUM_VALUE_SAME_NAME
+    - FIELD_SAME_JSON_NAME
+    - FIELD_SAME_NAME
+    - MESSAGE_SAME_JSON_FORMAT
+    # An enum's name isn't on the wire: a field that used a deleted enum changes type, which FIELD_SAME_TYPE
+    # catches.
+    - PACKAGE_ENUM_NO_DELETE
+    # A reservation isn't on the wire, and a number reserved in the last release is free in every release of
+    # its line, since deleting a field or value is breaking.
+    - RESERVED_ENUM_NO_DELETE
+    - RESERVED_MESSAGE_NO_DELETE
+    # A oneof's name isn't on the wire: deleting its fields trips FIELD_NO_DELETE, keeping them FIELD_SAME_ONEOF.
+    # A renamed oneof still trips FIELD_SAME_ONEOF, a known false alarm: that rule stays, since it also catches a
+    # field moving into or out of a oneof.
+    - ONEOF_NO_DELETE
+    # A service's name isn't on the wire either: a request names its method by the rpc's name alone. A renamed
+    # service, or an rpc moved to another service, still trips PACKAGE_SERVICE_NO_DELETE or RPC_NO_DELETE, known
+    # false alarms: those rules stay, since they are what catches a deleted method.
+  ignore_only:
+    # The protocol numbers, the app's and the relay's control connection's: raising one deletes the release's
+    # value.
+    ENUM_VALUE_NO_DELETE:
+      - shit/channel/v1/version.proto
+      - shit/relay/v1/version.proto

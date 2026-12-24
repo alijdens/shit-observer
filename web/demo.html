@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Opened on its own, it takes the layout its width gives, as in the landing page's frame. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; frame-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="icon" href="/src/brand/favicon.svg" type="image/svg+xml" />
+    <title>S.H.I.T. demo</title>
+  </head>
+  <body>
+    <!-- The script plays it: visitors watch, and the focus, the selection and announcements stay theirs. -->
+    <div id="root" inert></div>
+    <script type="module" src="/src/demo/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,35 @@
+// The browser's settings: the config settings a paired browser reads and changes.
+// They belong to the daemon, not to a review, so both requests
+// are queries, sent as they are and never from the outbox: a change resent late could undo a newer one. A
+// shit that doesn't serve them answers ERROR_CODE_UNKNOWN_METHOD.
+syntax = "proto3";
+
+package shit.app.v1;
+
+// GetSettings: the settings a browser may change, with their values.
+message GetSettingsRequest {}
+
+message GetSettingsResponse {
+  repeated Setting settings = 1;
+}
+
+// SetSetting: sets one of those settings. A name that isn't one of them is ERROR_CODE_UNKNOWN_SETTING, and a
+// value of another type than the setting's is ERROR_CODE_WRONG_SETTING_TYPE.
+message SetSettingRequest {
+  string name = 1;
+  SettingValue value = 2;
+}
+
+message SetSettingResponse {}
+
+message Setting {
+  // The setting's config key, such as "edits.agent_merges_conflicts".
+  string name = 1;
+  SettingValue value = 2;
+}
+
+message SettingValue {
+  oneof kind {
+    bool bool_value = 1;
+  }
+}

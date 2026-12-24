@@ -1,0 +1,75 @@
+// The envelope every endpoint between an owner device and an instance shares, carried by the channel
+// (shit.channel.v1): requests, their responses, and events.
+syntax = "proto3";
+
+package shit.app.v1;
+
+import "google/protobuf/any.proto";
+
+// A device asks the instance something. A query is sent as it is; a command, which changes state, is
+// sent as a shit.channel.v1.Delivery, so a resent command takes effect once, and its Response comes
+// back as the reply in the delivery's acknowledgement.
+message Request {
+  // Chosen by the device, unique among its requests waiting for a response.
+  string id = 1;
+  // The endpoint, such as "SubscribeReview".
+  string method = 2;
+  // The endpoint's request message.
+  google.protobuf.Any params = 3;
+}
+
+message Response {
+  // The request's id.
+  string id = 1;
+  oneof outcome {
+    // The endpoint's response message.
+    google.protobuf.Any result = 2;
+    Error error = 3;
+  }
+}
+
+message Error {
+  ErrorCode code = 1;
+  // Shown to the owner as plain text.
+  string message = 2;
+}
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  // No endpoint has the request's method.
+  ERROR_CODE_UNKNOWN_METHOD = 1;
+  // The params are missing, of another message type than the endpoint's, or invalid.
+  ERROR_CODE_INVALID_ARGUMENT = 2;
+  // What the request names doesn't exist, such as an unknown review.
+  ERROR_CODE_NOT_FOUND = 3;
+  // The request doesn't fit the current state, such as a comment past the review's bounds, or one on an
+  // ended review of a shit whose snapshot doesn't say stays_open.
+  ERROR_CODE_FAILED_PRECONDITION = 4;
+  // The device may not do this.
+  ERROR_CODE_PERMISSION_DENIED = 5;
+  // The instance failed to handle the request.
+  ERROR_CODE_INTERNAL = 6;
+  // SetSetting names no setting a browser may change (settings.proto).
+  ERROR_CODE_UNKNOWN_SETTING = 7;
+  // SetSetting's value isn't of the setting's type, or is missing.
+  ERROR_CODE_WRONG_SETTING_TYPE = 8;
+}
+
+// A change the instance tells the devices subscribed to its scope about. Events may be lost: a
+// device that missed some catches up by revision.
+message Event {
+  Scope scope = 1;
+  // The scope's revision after this event, growing by one per event, in a scope that numbers its
+  // events (a review); 0 in one that doesn't.
+  uint64 revision = 2;
+  // The event's message, such as a DocChanged.
+  google.protobuf.Any payload = 3;
+}
+
+// What an event is about, which devices subscribe to.
+message Scope {
+  oneof kind {
+    // A review's handle.
+    string review = 1;
+  }
+}

@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 180" width="640" height="180" font-family="system-ui, sans-serif" font-size="15">
+  <rect width="640" height="180" rx="14" fill="#fbf8f1"/>
+  <g fill="#ffffff" stroke="#3b3a36" stroke-width="2">
+    <rect x="24" y="52" width="150" height="76" rx="10"/>
+    <rect x="245" y="52" width="150" height="76" rx="10"/>
+    <rect x="466" y="52" width="150" height="76" rx="10"/>
+  </g>
+  <g fill="#1f1e1b" text-anchor="middle">
+    <text x="99" y="86" font-weight="600">You</text>
+    <text x="99" y="108" fill="#5c5a54">in your browser</text>
+    <text x="320" y="86" font-weight="600">shit daemon</text>
+    <text x="320" y="108" fill="#5c5a54">on this computer</text>
+    <text x="541" y="86" font-weight="600">Your agent</text>
+    <text x="541" y="108" fill="#5c5a54">writing the doc</text>
+  </g>
+  <g stroke="#c2410c" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M180 76 H238 M230 69 L238 76 L230 83"/>
+    <path d="M401 76 H459 M451 69 L459 76 L451 83"/>
+    <path d="M459 104 H401 M409 97 L401 104 L409 111"/>
+    <path d="M238 104 H180 M188 97 L180 104 L188 111"/>
+  </g>
+  <g fill="#c2410c" text-anchor="middle" font-size="13">
+    <text x="209" y="40">comments</text>
+    <text x="430" y="40">comments</text>
+    <text x="209" y="150">replies, edits</text>
+    <text x="430" y="150">replies, edits</text>
+  </g>
+</svg>

@@ -1,0 +1,302 @@
+// Comment threads: conversations between the owner and the agent about passages of a review's shared
+// doc, and render problems, the blocks a device couldn't draw,
+// and edit conflicts, the owner's edits the agent merges.
+// Every request here is a command, whose reply names the ids it made and
+// the review's revision; the events, which share the review's revision sequence (review.proto), carry the
+// content.
+syntax = "proto3";
+
+package shit.app.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// CreateThread: starts a thread on a passage with the owner's first comment. The instance checks the
+// quote against the anchor's range in the anchor's version, and otherwise takes the quote's only exact
+// occurrence in that version; failing both, it creates nothing and answers
+// ERROR_CODE_FAILED_PRECONDITION, with a message for the owner. An anchor version the review doesn't
+// have, an empty quote or an empty text is ERROR_CODE_INVALID_ARGUMENT.
+message CreateThreadRequest {
+  // The review's handle.
+  string review = 1;
+  Anchor anchor = 2;
+  string text = 3;
+}
+
+// CreateFileThread: CreateThread on a file of the review other than the shared doc, placed, refused and
+// answered as CreateThread is, the anchor's version being one of the file's. A path the review holds no such file at
+// is ERROR_CODE_INVALID_ARGUMENT, as is a version of another file. Reply, ResolveThread and ReopenThread take
+// its threads as any other.
+message CreateFileThreadRequest {
+  string review = 1;
+  // As OpenFile answered it.
+  string path = 2;
+  Anchor anchor = 3;
+  string text = 4;
+}
+
+message CreateFileThreadResponse {
+  uint64 thread = 1;
+  // The thread's first comment.
+  uint64 comment = 2;
+  uint64 revision = 3;
+}
+
+// A command's reply names what it made and the review's revision its change landed at, or the current one
+// when it changed nothing; the content comes as the events of that revision sequence. The instance keeps
+// each reply with its delivery's record, which is why it holds no content.
+message CreateThreadResponse {
+  // Was the thread: a reply stored with its delivery before may still carry one.
+  reserved 1;
+  uint64 thread = 2;
+  // The thread's first comment.
+  uint64 comment = 3;
+  uint64 revision = 4;
+}
+
+// Reply: the owner's comment in a thread. An empty text is ERROR_CODE_INVALID_ARGUMENT.
+message ReplyRequest {
+  string review = 1;
+  uint64 thread = 2;
+  string text = 3;
+}
+
+message ReplyResponse {
+  // Was the comment: a reply stored with its delivery before may still carry one.
+  reserved 1;
+  uint64 comment = 2;
+  uint64 revision = 3;
+}
+
+// ReportRenderProblem: the connection's device couldn't draw a block of the doc, and the owner sent it
+// to the agent. It opens a render-problem thread on the block,
+// placed as CreateThread places one and refused as it refuses one, or adds the report to the open
+// render-problem thread placed on the same range in the anchor's version. The report is a comment by
+// the device, worded by the instance from block and error. The device is the connection's paired
+// browser. An anchor version the review doesn't have, an empty quote or an unspecified block is
+// ERROR_CODE_INVALID_ARGUMENT.
+message ReportRenderProblemRequest {
+  string review = 1;
+  // The block's source range and its text, in the doc version the device drew.
+  Anchor anchor = 2;
+  RenderBlock block = 3;
+  // What the renderer said. One longer than 1000 characters is cut.
+  string error = 4;
+}
+
+message ReportRenderProblemResponse {
+  // Was the thread: a reply stored with its delivery before may still carry one.
+  reserved 1;
+  // The thread the report opened or was added to.
+  uint64 thread = 2;
+  // The report.
+  uint64 comment = 3;
+  // Whether the report opened the thread: only then is the thread this device's to resolve.
+  bool opened = 4;
+  uint64 revision = 5;
+}
+
+// What failed to draw.
+enum RenderBlock {
+  RENDER_BLOCK_UNSPECIFIED = 0;
+  RENDER_BLOCK_MERMAID = 1;
+}
+
+// ResolveThread: the owner resolves a thread, or with block_draws the device that reported a render
+// problem does. A resolved thread stays as it is, with no event, so it keeps who resolved it.
+message ResolveThreadRequest {
+  string review = 1;
+  uint64 thread = 2;
+  // The device resolves a render-problem thread it reported, because the block now draws on it:
+  // resolved_by is then AUTHOR_DEVICE. Another device, or a comment thread, is
+  // ERROR_CODE_INVALID_ARGUMENT.
+  bool block_draws = 3;
+}
+
+message ResolveThreadResponse {
+  // Was the thread: a reply stored with its delivery before may still carry one.
+  reserved 1;
+  uint64 revision = 2;
+}
+
+// ReopenThread: the owner reopens a resolved thread. An open thread stays as it is, with no event.
+message ReopenThreadRequest {
+  string review = 1;
+  uint64 thread = 2;
+}
+
+message ReopenThreadResponse {
+  // Was the thread: a reply stored with its delivery before may still carry one.
+  reserved 1;
+  uint64 revision = 2;
+}
+
+// The passage a thread was made on.
+message Anchor {
+  // The doc version the passage was selected in.
+  uint64 version = 1;
+  // The passage's range of that version's markdown source, in UTF-16 code units. In a thread the
+  // instance never placed, both are 0.
+  uint64 start = 2;
+  uint64 end = 3;
+  // The range's source text as in the file, kept for display.
+  string quote = 4;
+}
+
+message Thread {
+  uint64 id = 1;
+  Anchor anchor = 2;
+  // Where the thread is in the review's latest doc version, which the placement names.
+  ThreadPlacement placement = 3;
+  google.protobuf.Timestamp created_at = 4;
+  // AUTHOR_UNSPECIFIED while the thread is open.
+  Author resolved_by = 5;
+  // Unset while the thread is open.
+  google.protobuf.Timestamp resolved_at = 6;
+  // Oldest first.
+  repeated Comment comments = 7;
+  ThreadKind kind = 8;
+  // A render problem's: the device whose report opened it, as it was when it reported, so it stays
+  // readable after the browser is unpaired. Only that device resolves it as AUTHOR_DEVICE.
+  Device reporter = 9;
+  // An edit conflict's texts.
+  EditConflictTexts conflict = 10;
+  // An edit conflict's: whether the review's agent picked it up, as a comment's picked_up says, since the
+  // thread starts with no comment.
+  bool picked_up = 11;
+}
+
+// The owner's edit that conflicted, as an edit-conflict thread holds it. Its anchor is the passage when it
+// conflicted, in the version the thread was opened on.
+message EditConflictTexts {
+  // The passage as the owner started editing it, in the edit's base version.
+  string base = 1;
+  // The owner's text.
+  string mine = 2;
+  // The passage when the edit conflicted.
+  string theirs = 3;
+}
+
+enum ThreadKind {
+  THREAD_KIND_UNSPECIFIED = 0;
+  // The owner's conversation with the agent about a passage.
+  THREAD_KIND_COMMENT = 1;
+  // Devices' reports of a block they couldn't draw.
+  THREAD_KIND_RENDER_PROBLEM = 2;
+  // The owner's edit that conflicted with a change made meanwhile, for the agent to merge.
+  THREAD_KIND_EDIT_CONFLICT = 3;
+}
+
+// A paired browser, as it was when it wrote.
+message Device {
+  // The paired browser's id.
+  string id = 1;
+  // Says what browser it is ("Chrome on Android"); written by the browser, so untrusted.
+  string description = 2;
+}
+
+message Comment {
+  uint64 id = 1;
+  uint64 thread = 2;
+  Author author = 3;
+  // Plain text, never rendered as HTML.
+  string text = 4;
+  google.protobuf.Timestamp created_at = 5;
+  // Whether the review's agent picked up this owner or device comment;
+  // false for agent comments.
+  bool picked_up = 6;
+  // A device comment's device.
+  Device device = 7;
+}
+
+enum Author {
+  AUTHOR_UNSPECIFIED = 0;
+  AUTHOR_OWNER = 1;
+  AUTHOR_AGENT = 2;
+  // A device's report of a block it couldn't draw, never the owner's words.
+  AUTHOR_DEVICE = 3;
+}
+
+// Where a thread is in one doc version. A device draws it only on
+// that version.
+message ThreadPlacement {
+  uint64 thread = 1;
+  uint64 version = 2;
+  PlacementState state = 3;
+  // The passage's range of the version's markdown source, in UTF-16 code units; both 0 when detached.
+  uint64 start = 4;
+  uint64 end = 5;
+  // A detached thread's: where its passage was in the version, in UTF-16 code units, so a device can show
+  // the thread near there. It marks no text. Unset for a placed thread, and for one detached since its
+  // creation.
+  optional uint64 lost_at = 6;
+}
+
+// A passage of a file of the review that the agent's comments link by its id, and where it is in the
+// file's latest version, which it names: a device draws it only on that version. The instance places it as
+// it places a thread. Whatever carries it says which file it is of. A
+// later comment on any file of the review may link it, so a device finds it by its id among the review's.
+message Passage {
+  // An id of its own kind: a thread or a comment may have the same one.
+  uint64 id = 1;
+  uint64 version = 2;
+  // Against the text the comment linked.
+  PlacementState state = 3;
+  // As ThreadPlacement's.
+  uint64 start = 4;
+  uint64 end = 5;
+  optional uint64 lost_at = 6;
+}
+
+// How a thread's passage in a version differs from the anchor's quote, or where it went.
+enum PlacementState {
+  PLACEMENT_STATE_UNSPECIFIED = 0;
+  PLACEMENT_STATE_UNCHANGED = 1;
+  PLACEMENT_STATE_EDITED = 2;
+  PLACEMENT_STATE_REWRITTEN = 3;
+  PLACEMENT_STATE_MOVED = 4;
+  PLACEMENT_STATE_DETACHED = 5;
+}
+
+// Event: a thread was created on the shared doc.
+message ThreadCreated {
+  Thread thread = 1;
+  // The passages of the shared doc its first comment made, to link them.
+  repeated Passage passages = 2;
+}
+
+// Event: a thread was created on a file of the review other than the shared doc. ThreadUpdated,
+// CommentAdded and CommentPickedUp name its id as any thread's.
+message FileThreadCreated {
+  // As OpenFile answered it.
+  string path = 1;
+  // Its placement is in the file's latest version.
+  Thread thread = 2;
+  // The passages of the file its first comment made, to link them.
+  repeated Passage passages = 3;
+}
+
+// Event: a thread was resolved or reopened. It carries the thread's new state only, since the instance
+// stores the review's latest events; a device applies it to the thread it holds, and ignores one for a
+// thread it doesn't.
+message ThreadUpdated {
+  // Was the whole thread.
+  reserved 1;
+  uint64 thread = 2;
+  // AUTHOR_UNSPECIFIED when the thread was reopened.
+  Author resolved_by = 3;
+  // Unset when the thread was reopened.
+  google.protobuf.Timestamp resolved_at = 4;
+}
+
+// Event: a comment was added to a thread, by the owner, the agent or a device.
+message CommentAdded {
+  Comment comment = 1;
+  // The passages it made, to link them, all of the file its thread is on.
+  repeated Passage passages = 2;
+}
+
+// Event: the review's agent picked up these owner or device comments, and these edit-conflict threads.
+message CommentPickedUp {
+  repeated uint64 comments = 1;
+  repeated uint64 threads = 2;
+}

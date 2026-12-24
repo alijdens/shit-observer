@@ -1,0 +1,14 @@
+{
+  "name": "shit",
+  "description": "The S.H.I.T. plugin, as `shit setup claude-code` wrote it from the shit binary.",
+  "owner": {
+    "name": "S.H.I.T."
+  },
+  "plugins": [
+    {
+      "name": "shit",
+      "source": "./plugin",
+      "description": "Review the markdown docs Claude writes in your browser: comment on passages, and Claude answers in the threads and revises the doc."
+    }
+  ]
+}

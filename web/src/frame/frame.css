@@ -1,0 +1,1616 @@
+/* The rendered doc, inside the sandboxed frame. The frame takes the doc's full height, so it never
+   scrolls; what is wider than the doc (tables, code, diagrams) scrolls within itself. */
+@import '../tokens.css';
+@import './fonts.css';
+@import '../syntax.css';
+
+:root {
+  color-scheme: light dark;
+  font-family: var(--font-body);
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  overflow: hidden;
+}
+
+/* The page widens the frame by the gutter on each side of the doc column (styles.css, .doc-frame). */
+body {
+  margin: 0;
+  padding: 1px var(--doc-gutter);
+  color: var(--ink);
+  background: transparent;
+  overflow-wrap: anywhere;
+  font-size: var(--text-doc);
+  line-height: 1.7;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 1.5em 0 0.5em;
+  line-height: 1.25;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+h1 {
+  font-size: var(--text-h1);
+}
+
+h2 {
+  font-size: var(--text-h2);
+}
+
+h3 {
+  font-size: var(--text-h3);
+}
+
+h4,
+h5,
+h6 {
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+h1,
+h2 {
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--line);
+}
+
+a {
+  color: var(--link);
+}
+
+img,
+video {
+  max-width: 100%;
+}
+
+blockquote {
+  margin: 1em 0;
+  padding: 0 1em;
+  color: var(--muted);
+  border-left: 0.25em solid var(--line);
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+
+:not(pre) > code {
+  padding: 0.15em 0.35em;
+  border-radius: 6px;
+  background: var(--code-bg);
+}
+
+pre {
+  padding: 1em;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--code-bg);
+  line-height: 1.45;
+  overflow-wrap: normal;
+}
+
+table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 0.4em 0.8em;
+  border: 1px solid var(--line);
+  overflow-wrap: normal;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* A diagram's or a table's controls (blocks.ts). */
+.block-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin-bottom: 0.25rem;
+  font-size: var(--text-ui);
+  color: var(--muted);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.block-toolbar > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.block-toolbar .modes {
+  margin-right: auto;
+}
+
+.block-toolbar .block-size {
+  margin-right: auto;
+}
+
+.block-toolbar button {
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.block-toolbar button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.block-toolbar button[aria-pressed='true'] {
+  background: var(--code-bg);
+  border-color: var(--muted);
+  font-weight: 600;
+}
+
+.block-toolbar .zoom-level {
+  min-width: 3.5em;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.block-toolbar .close {
+  display: none;
+}
+
+.fullscreen > .block-toolbar .close {
+  display: inline-block;
+}
+
+.fullscreen > .block-toolbar .open {
+  display: none;
+}
+
+/* Full screen: the frame is pinned over the viewport, and the block covers it, alone. */
+:is(.table-block, .mermaid-block).fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: max(0.5rem, env(safe-area-inset-top)) max(0.5rem, env(safe-area-inset-right)) max(0.5rem, env(safe-area-inset-bottom))
+    max(0.5rem, env(safe-area-inset-left));
+  background: var(--surface);
+}
+
+.fullscreen > :not(.block-toolbar) {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0;
+}
+
+.table-block {
+  margin: 1em 0;
+}
+
+.table-view {
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+  /* Sideways stays in the box (no history swipe); a vertical scroll the box can't make goes to the doc. */
+  overscroll-behavior-x: contain;
+}
+
+/* A removed table has no controls, but keeps the height limit. */
+.table-view.limited,
+.shit-removed .table-view {
+  max-height: var(--table-max-height);
+}
+
+.fullscreen > .table-view {
+  width: auto;
+  max-height: none;
+}
+
+/* The header row and the first column stay in place as the table scrolls, so their cells need their
+   own background and borders that don't collapse into their neighbours'. */
+.table-view > table {
+  display: table;
+  width: auto;
+  max-width: none;
+  overflow: visible;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.table-view th,
+.table-view td {
+  border-width: 0 1px 1px 0;
+  background: var(--surface);
+}
+
+.table-view tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  border-left-width: 1px;
+}
+
+.table-view thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-top-width: 1px;
+}
+
+.table-view thead tr > :first-child {
+  z-index: 3;
+}
+
+.table-view.scrolled-x tr > :first-child {
+  box-shadow: 6px 0 6px -4px var(--shadow);
+}
+
+.table-note {
+  margin: 0.25rem 0 0;
+  font-size: var(--text-ui);
+  color: var(--muted);
+}
+
+.fullscreen > .table-note {
+  display: none;
+}
+
+/* The footnotes' heading, for screen readers. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.mermaid-block,
+.frontmatter {
+  margin: 1em 0;
+}
+
+.mermaid-block > pre,
+.frontmatter > pre {
+  margin: 0;
+}
+
+.frontmatter-label {
+  color: var(--muted);
+  font-size: var(--text-xsmall);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.frontmatter > .frontmatter-label {
+  margin-bottom: var(--space-1);
+}
+
+.frontmatter-note {
+  margin: var(--space-1) 0 0;
+  color: var(--muted);
+  font-size: var(--text-ui);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.frontmatter > :is(.frontmatter-byline, .frontmatter-chips) {
+  margin-bottom: var(--space-3);
+}
+
+.frontmatter-byline {
+  color: var(--muted);
+  font-size: var(--text-ui);
+}
+
+.frontmatter-byline > li {
+  display: inline;
+}
+
+.frontmatter-byline span {
+  white-space: nowrap;
+}
+
+/* The frontmatter's properties (properties.ts): the line, or the card it opens into. */
+.frontmatter-line,
+.frontmatter-card {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-ui);
+}
+
+.frontmatter-line,
+.frontmatter-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 2.5rem;
+  margin: 0;
+  padding: 0 var(--space-3);
+  text-align: left;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.frontmatter-heading {
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font-size: inherit;
+}
+
+:is(button.frontmatter-line, button.frontmatter-heading) {
+  font-family: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.frontmatter-line:hover {
+  border-color: var(--muted);
+}
+
+:is(button.frontmatter-line, button.frontmatter-heading):focus-visible {
+  outline: 2px solid var(--marker);
+  outline-offset: -2px;
+}
+
+button.frontmatter-heading:focus-visible {
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+}
+
+/* The chevron: right on the line, down on the open card. */
+:is(button.frontmatter-line, button.frontmatter-heading)::before {
+  content: '';
+  flex: none;
+  width: 0.4em;
+  height: 0.4em;
+  margin: 0 var(--space-1) 0 2px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+
+button.frontmatter-heading::before {
+  transform: translateY(-25%) rotate(45deg);
+}
+
+.frontmatter-count {
+  flex: none;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--code-bg);
+  color: var(--muted);
+  font-size: var(--text-xsmall);
+  font-weight: 600;
+}
+
+/* Each name is a box of its own, so the ellipsis takes the place of whole names. */
+.frontmatter-names {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.frontmatter-names > span {
+  display: inline-block;
+  margin-right: 0.3em;
+}
+
+.frontmatter :is(dl, dd, ul) {
+  margin: 0;
+}
+
+.frontmatter-card > dl > div {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+}
+
+.frontmatter-card > dl > div + div {
+  border-top: 1px solid var(--line);
+}
+
+:where(:root[data-under~='40rem']) .frontmatter-card > dl > div {
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+}
+
+.frontmatter-card dt {
+  color: var(--muted);
+}
+
+/* A group's rows, indented by a rule, each key as wide as the group's longest. */
+.frontmatter-card dl dl {
+  display: grid;
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
+  gap: 0 var(--space-3);
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--line);
+}
+
+.frontmatter-card dl dl > div {
+  display: contents;
+}
+
+.frontmatter ul {
+  padding: 0;
+  list-style: none;
+}
+
+.frontmatter-list > li + li {
+  margin-top: var(--space-1);
+}
+
+.frontmatter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) 6px;
+}
+
+.frontmatter-chips > li {
+  padding: 0 var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--code-bg);
+  font-size: var(--text-small);
+}
+
+:is(.frontmatter-date, .frontmatter-number) {
+  font-family: var(--font-mono);
+}
+
+.frontmatter-block {
+  white-space: pre-wrap;
+}
+
+.frontmatter-empty {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* A box, ticked when true, beside the word. */
+.frontmatter-boolean::before {
+  content: '';
+  display: inline-block;
+  width: 0.9em;
+  height: 0.9em;
+  margin-right: 0.4em;
+  border: 1.5px solid var(--muted);
+  border-radius: 3px;
+  vertical-align: -0.1em;
+}
+
+.frontmatter-boolean[data-value='true'] {
+  position: relative;
+}
+
+.frontmatter-boolean[data-value='true']::before {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.frontmatter-boolean[data-value='true']::after {
+  content: '';
+  position: absolute;
+  top: 0.34em;
+  left: 0.31em;
+  width: 0.28em;
+  height: 0.5em;
+  border: solid var(--surface);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+:where(:root[data-under~='40rem']) :is(button.frontmatter-line, button.frontmatter-heading) {
+  min-height: 44px;
+}
+
+@media (pointer: coarse) {
+  :is(button.frontmatter-line, button.frontmatter-heading) {
+    min-height: 44px;
+  }
+}
+
+/* What a change removed from the card, struck where it was: a key's row, a value over the new one, a list's item. */
+.frontmatter-card .shit-removed {
+  margin: 0;
+}
+
+.frontmatter-card dl > .shit-removed {
+  border-radius: 0;
+}
+
+.frontmatter-card > dl > .shit-removed {
+  padding: var(--space-2) var(--space-3);
+}
+
+.frontmatter-card dd > .shit-removed {
+  width: fit-content;
+  margin-bottom: var(--space-1);
+  white-space: pre-wrap;
+}
+
+/* Over a chip's own. */
+.frontmatter-card li.shit-removed {
+  background: var(--removed);
+}
+
+/* A group's rows have no box of their own to carry the look. */
+.frontmatter-card dl dl > .shit-removed > * {
+  background: var(--removed);
+  text-decoration: line-through;
+  text-decoration-color: var(--danger);
+}
+
+/* The drawn diagram zooms within this box, which keeps its height and scrolls; the browser pans it by
+   touch and leaves pinching to the frame. Auto margins center a diagram smaller than the box without
+   pushing a larger one out of reach. */
+.diagram-view {
+  display: flex;
+  height: var(--view-height, auto);
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
+}
+
+.diagram-view.pannable {
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.diagram-view.panning {
+  cursor: grabbing;
+}
+
+.fullscreen > .diagram-view {
+  height: auto;
+}
+
+.fullscreen > pre {
+  overflow: auto;
+}
+
+.mermaid-diagram {
+  margin: auto;
+}
+
+.mermaid-diagram svg {
+  display: block;
+  max-width: none;
+}
+
+/* The root names the breakpoints the frame is under, in rem of its own font size (breakpoints.ts); wrapped
+   in :where() so a rule weighs what it would in a media query.
+   On a phone a diagram zooms by pinching in the doc, and its zoom buttons show in full screen. */
+:where(:root[data-under~='40rem']) .mermaid-block:not(.fullscreen) .zoom-controls {
+  display: none;
+}
+
+:where(:root[data-under~='40rem']) .block-toolbar button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+@media (pointer: coarse) {
+  .block-toolbar button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.mermaid-error pre {
+  border-left: 3px solid var(--danger);
+}
+
+/* A diagram that failed: the error under its code, and the viewer's offer (main.ts, showFailure). */
+.render-problem {
+  margin-top: var(--space-2);
+  font-size: var(--text-ui);
+}
+
+.render-problem-title {
+  margin: 0 0 var(--space-1);
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.mermaid-error .render-error {
+  margin: 0;
+  white-space: pre-wrap;
+  color: var(--muted);
+}
+
+.render-problem-action:empty {
+  display: none;
+}
+
+.render-problem-action {
+  margin-top: var(--space-2);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.render-problem-action button {
+  min-height: 2rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-field);
+  background: var(--comment-bg);
+  color: var(--comment-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.render-problem-action button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.render-problem-action .sent,
+.render-problem-action .refused {
+  margin: 0;
+  color: var(--muted);
+}
+
+:where(:root[data-under~='40rem']) .render-problem-action button {
+  min-height: 44px;
+}
+
+@media (pointer: coarse) {
+  .render-problem-action button {
+    min-height: 44px;
+  }
+}
+
+/* An image not drawn, in its place: its alt text, and Show image for one that asks (images.ts). */
+.doc-image[hidden] {
+  display: none;
+}
+
+.doc-image {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  max-width: 100%;
+  /* At the line's top, where the image's own box would start. */
+  vertical-align: top;
+}
+
+.doc-image-alt {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.doc-image-note {
+  color: var(--muted);
+  font-size: var(--text-ui);
+}
+
+.doc-image button {
+  min-height: 2rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-field);
+  background: var(--comment-bg);
+  color: var(--comment-ink);
+  font: inherit;
+  font-size: var(--text-ui);
+  font-weight: 600;
+  font-style: normal;
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.doc-image button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+:where(:root[data-under~='40rem']) .doc-image button {
+  min-height: 44px;
+}
+
+@media (pointer: coarse) {
+  .doc-image button {
+    min-height: 44px;
+  }
+}
+
+/* A block being edited in place: its markdown source in a plain mono field where it was, and the strip
+   under it (field.ts). The blocks it stands in for are hidden while it's open. */
+[data-edited] {
+  display: none !important;
+}
+
+.doc-editor {
+  overflow: hidden;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-field);
+  background: var(--surface);
+  font-size: var(--text-doc);
+  line-height: 1.7;
+  color: var(--ink);
+}
+
+.doc-editor-text {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  overflow: hidden;
+  resize: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--code-bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+.doc-editor-text:focus {
+  outline: none;
+}
+
+/* A block edited as it reads (renderedText.ts): the doc's own elements in the doc's own type, so its words
+   stay where they were. The box takes the blocks' outer margins, and margins collapse through it as through
+   them; the outline is drawn around the text, in the frame's gutter, and takes no room. */
+.doc-editor[data-rendered] {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+.doc-editor[data-rendered]:focus-within {
+  box-shadow: none;
+}
+
+.doc-editor-rich {
+  position: relative;
+}
+
+.doc-editor-rich::after {
+  content: '';
+  position: absolute;
+  /* Flush with its lines above and below, whose leading is room enough, so it stays off the next item's; out
+     in the gutter on each side, as far as leaves the focus ring inside it. */
+  inset: 0 calc(-1 * var(--space-2));
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-field);
+  pointer-events: none;
+}
+
+/* A heading's lines are no taller than its letters: a little above and below them, into its margins. */
+.doc-editor-rich:has(> .doc-editor-rich-text > :is(h1, h2, h3, h4, h5, h6))::after {
+  inset-block: calc(-1 * var(--space-1));
+}
+
+li.doc-editor > .doc-editor-rich::after {
+  left: calc(-1 * var(--list-indent, 2.5em) - var(--space-2));
+}
+
+.doc-editor-rich:focus-within::after {
+  box-shadow: 0 0 0 2px var(--marker);
+}
+
+/* The spaces ProseMirror needs kept, so only a run of them lays out otherwise than in the doc. Not its own
+   stylesheet, which also turns ligatures off and would lay a line out wider than the doc does. */
+.doc-editor-rich-text {
+  outline: none;
+  white-space: pre-wrap;
+}
+
+.doc-editor:not(div[data-new]) .doc-editor-rich-text > :first-child,
+.markdown > .doc-editor:first-child .doc-editor-rich-text > :first-child {
+  margin-top: 0;
+}
+
+.doc-editor:not(div[data-new]) .doc-editor-rich-text > :last-child {
+  margin-bottom: 0;
+}
+
+.doc-editor-rich-text ::selection {
+  background: var(--change);
+}
+
+/* A list item's editor holds it as a list of its own: the box is the item in the doc's list, with its marker
+   and number, and the items typed after it show theirs, as that list's. */
+li.doc-editor .doc-editor-rich-text > :is(ul, ol) {
+  padding-left: 0;
+  list-style-type: inherit;
+}
+
+li.doc-editor .doc-editor-rich-text > :is(ul, ol):first-child > li:first-child {
+  list-style-type: none;
+}
+
+/* A new item's editor whose text left the list: what follows the list is a block of its own, at the list's
+   left, and with no list first, the box is no item of the doc's list, with no marker or number. */
+li.doc-editor[data-new] .doc-editor-rich-text > :not(ul, ol) {
+  margin-left: calc(-1 * var(--list-indent, 2.5em));
+}
+
+li.doc-editor[data-new]:not(:has(> .doc-editor-rich > .doc-editor-rich-text > :is(ul, ol):first-child)) {
+  display: block;
+}
+
+.doc-editor[data-tight] li > p {
+  margin: 0;
+}
+
+.doc-editor-rich-text a.not-followed {
+  cursor: text;
+}
+
+/* What ProseMirror adds for the browser's caret. */
+.doc-editor-rich-text img.ProseMirror-separator {
+  display: inline;
+  margin: 0;
+  border: 0;
+}
+
+/* The field's text laid out again to find the caret's line (sourceText.ts). */
+.doc-editor-mirror {
+  position: absolute;
+  top: 0;
+  visibility: hidden;
+}
+
+.doc-editor:focus-within {
+  box-shadow: 0 0 0 2px var(--marker);
+}
+
+/* The doc's selection is drawn as strokes (below); the field's is the platform's kind of selection. */
+.doc-editor-text::selection {
+  background: var(--change);
+}
+
+.doc-editor-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+  font-size: var(--text-ui);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.doc-editor-kind {
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.doc-editor-strip .doc-editor-preview-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-right: auto;
+}
+
+.doc-editor-strip .doc-editor-preview-toggle[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: color-mix(in srgb, currentColor 12%, var(--surface));
+}
+
+.doc-editor-preview-toggle svg {
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+/* The rendered draft under the field, dashed: it isn't the doc yet. */
+.doc-editor-preview {
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border: 1px dashed var(--ink);
+  border-top: 0;
+  border-radius: 0 0 var(--radius-field) var(--radius-field);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.doc-editor:has(+ .doc-editor-preview) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.doc-editor-preview-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xsmall);
+  font-weight: 600;
+  text-align: right;
+}
+
+.doc-editor-preview > div > :first-child {
+  margin-top: 0;
+}
+
+.doc-editor-preview > div > :last-child {
+  margin-bottom: 0;
+}
+
+.doc-editor-notice {
+  flex-basis: 100%;
+  order: -1;
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-small);
+}
+
+.doc-editor-strip[hidden] {
+  display: none;
+}
+
+/* With the viewer's bar holding Cancel and Save (field.ts), the kind goes too: the block is open in place. */
+.doc-editor[data-bar] :is(.doc-editor-kind, .doc-editor-preview-toggle, .doc-editor-cancel, .doc-editor-save) {
+  display: none;
+}
+
+.doc-editor-text:has(+ .doc-editor-strip[hidden]) {
+  border-bottom: 0;
+}
+
+.doc-editor-strip button {
+  min-height: 2rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.doc-editor-strip .doc-editor-save {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-color: var(--ink);
+  background: var(--comment-bg);
+  color: var(--comment-ink);
+}
+
+.doc-editor-save kbd {
+  font: inherit;
+  font-size: var(--text-xsmall);
+}
+
+.doc-editor-strip button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* A conflict to settle by hand (field.ts): the field's edge in amber, as the conflict thread's passage is
+   hatched, and the passage as it is now above the owner's text, marked as Show changes marks it. */
+.doc-editor[data-conflict] {
+  border-color: var(--warning);
+}
+
+/* A field whose passage a version removed (field.ts), in amber as a conflict is: nothing failed. */
+.doc-editor[data-removed] {
+  border-color: var(--warning);
+}
+
+.doc-editor[data-removed] .doc-editor-notice {
+  color: var(--warning);
+}
+
+.doc-editor-now {
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.doc-editor-now p {
+  margin: 0;
+}
+
+.doc-editor-now-label {
+  color: var(--muted);
+  font-size: var(--text-xsmall);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.doc-editor-now-text {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.doc-editor-now del {
+  background: var(--removed);
+  text-decoration: line-through;
+  text-decoration-color: var(--danger);
+}
+
+.doc-editor-now ins {
+  background: var(--change);
+  text-decoration: none;
+}
+
+.doc-editor-strip .doc-editor-mine {
+  border-color: var(--ink);
+}
+
+:where(:root[data-under~='40rem']) .doc-editor-strip button {
+  min-height: 44px;
+}
+
+@media (pointer: coarse) {
+  .doc-editor-strip button {
+    min-height: 44px;
+  }
+
+  .doc-editor-save kbd {
+    display: none;
+  }
+}
+
+/* The selection is drawn with marker strokes instead. */
+::selection {
+  background: transparent;
+}
+
+/* The selection's blocks too: the selection is drawn as a thread's passage is (main.ts, drawSelection). */
+[data-highlight='thread'],
+[data-selected] {
+  outline: 2px solid color-mix(in srgb, var(--marker) 60%, transparent);
+}
+
+[data-highlight='open'],
+[data-highlight='draft'] {
+  outline: 2px solid color-mix(in srgb, var(--marker-deep) 70%, transparent);
+}
+
+/* Marker strokes over thread passages (main.ts, drawStrokes), blended so they look drawn under the text:
+   multiplied in light, so ink stays ink, and lightened in dark, so chalk text stays chalk.
+   Above the doc's sticky table cells, below a block
+   shown full screen, which has a layer of its own. */
+.strokes {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+.marker path {
+  fill: var(--marker-deep);
+  mix-blend-mode: multiply;
+}
+
+.marker path:first-child {
+  fill: var(--marker);
+}
+
+.marker.thread path:nth-child(1),
+.marker.selection path:nth-child(1),
+.marker.word-glow path:nth-child(1) {
+  opacity: 0.8;
+}
+
+.marker.thread path:nth-child(2),
+.marker.selection path:nth-child(2),
+.marker.word-glow path:nth-child(2) {
+  opacity: 0.5;
+}
+
+.marker:is(.open, .draft, .followed) path:nth-child(1) {
+  opacity: 0.85;
+}
+
+.marker:is(.open, .draft, .followed) path:nth-child(2) {
+  opacity: 0.75;
+}
+
+.marker:is(.open, .draft, .followed) path:nth-child(3) {
+  opacity: 0.6;
+}
+
+/* Where highlights overlap (main.ts, overlapping): a tint pass more for each, and a bracket of ink under the
+   text with a tick at each end, thicker for each, so the stretch and its edges show mid-line. The bracket
+   isn't the open thread's outline, which is on a thread's own strokes. */
+.marker.overlap path {
+  fill: var(--marker-deep);
+  opacity: 0.5;
+}
+
+.marker.overlap path:last-child {
+  fill: none;
+  opacity: 1;
+  stroke: var(--ink);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.marker.overlap.depth-3 path:last-child {
+  stroke-width: 3px;
+}
+
+.marker.overlap.depth-4 path:last-child {
+  stroke-width: 4px;
+}
+
+/* An edit conflict's passage is hatched in amber over its strokes (main.ts, the hatch pattern), and its
+   blocks outlined in amber, apart from the comments' passages. */
+.hatch-defs {
+  position: absolute;
+}
+
+#shit-hatch rect {
+  fill: var(--warning);
+  opacity: 0.35;
+}
+
+.strokes .hatch {
+  fill: url(#shit-hatch);
+}
+
+[data-highlight][data-conflict] {
+  outline: 2px dashed var(--warning);
+}
+
+/* The open thread is outlined in ink too, so it stands out from the other threads'. */
+.marker.open path:first-child {
+  stroke: var(--ink);
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+
+/* The words a new version changed glow with the marker, fading out,
+   a brief static tint with reduced motion. main.ts's drawGlows sets --glow-delay, so strokes
+   drawn again go on with it. */
+.marker.word-glow {
+  animation: shit-glow 1s ease-out var(--glow-delay, 0s) forwards;
+}
+
+@keyframes shit-glow {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marker.word-glow {
+    animation: shit-glow-tint 1s step-end var(--glow-delay, 0s) forwards;
+  }
+}
+
+@keyframes shit-glow-tint {
+  to {
+    opacity: 0;
+  }
+}
+
+/* A linked passage the page went to lights up: main.ts's showFollowed
+   uncovers and covers its strokes and sets --border, on a border over each and on a block lit whole. */
+.followed-border {
+  filter: drop-shadow(0 0 var(--border) var(--marker-deep)) drop-shadow(0 0 calc(var(--border) * 1.5) var(--marker-deep));
+}
+
+.followed-border path:first-child {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: var(--border);
+  vector-effect: non-scaling-stroke;
+}
+
+/* A shadow, as an outline's width is rounded to the screen's pixels, so it would swell in steps. */
+[data-followed] {
+  outline-color: var(--ink);
+  box-shadow:
+    0 0 0 var(--border) var(--ink),
+    0 0 calc(var(--border) * 3) calc(var(--border) * 1.5) var(--marker-deep);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .followed-border {
+    filter: none;
+  }
+
+  [data-followed] {
+    box-shadow: 0 0 0 var(--border) var(--ink);
+  }
+}
+
+/* A pulse the outline swells and the passes deepen in, once, a block's outline too; none with reduced
+   motion. main.ts's drawStrokes sets --pulse-delay on strokes drawn again mid-pulse. */
+@media (prefers-reduced-motion: no-preference) {
+  .marker.pulse path {
+    animation: shit-pulse 0.9s ease-in-out var(--pulse-delay, 0s);
+  }
+
+  [data-pulse] {
+    animation: shit-pulse-outline 0.9s ease-in-out;
+  }
+}
+
+@keyframes shit-pulse {
+  40% {
+    opacity: 1;
+    stroke-width: 4px;
+  }
+}
+
+@keyframes shit-pulse-outline {
+  40% {
+    outline-width: 4px;
+    outline-color: var(--marker-deep);
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .strokes,
+  .marker path {
+    mix-blend-mode: lighten;
+  }
+
+  .marker.thread path:nth-child(1),
+  .marker.selection path:nth-child(1),
+  .marker.word-glow path:nth-child(1) {
+    opacity: 0.55;
+  }
+
+  .marker.thread path:nth-child(2),
+  .marker.selection path:nth-child(2),
+  .marker.word-glow path:nth-child(2) {
+    opacity: 0.4;
+  }
+
+  .marker:is(.open, .draft, .followed) path:nth-child(1) {
+    opacity: 0.6;
+  }
+
+  .marker:is(.open, .draft, .followed) path:nth-child(2) {
+    opacity: 0.45;
+  }
+
+  .marker:is(.open, .draft, .followed) path:nth-child(3) {
+    opacity: 0.35;
+  }
+
+  .marker.overlap path {
+    opacity: 0.4;
+  }
+}
+
+/* The buttons of the gaps between blocks (addHere.ts), for the keyboard and assistive technology: they draw
+   nothing and take no pointer, and the page shows the one with the focus as its "+". */
+.add-here-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.add-here {
+  position: absolute;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.add-here button {
+  height: 1.5rem;
+  padding: 0;
+  transform: translateY(-50%);
+  border: 0;
+  font-size: var(--text-small);
+  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The selection's handles (main.ts, placeHandles): an ink bar the height of its end's line with a marker
+   knob, above the line at the start and below it at the end; the box around them is what takes the
+   pointer. Above everything, a block shown full screen too. */
+.handles {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2147483647;
+}
+
+.handle {
+  position: absolute;
+  cursor: grab;
+  touch-action: none;
+}
+
+.handle:active {
+  cursor: grabbing;
+}
+
+.handle::before,
+.handle::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+}
+
+.handle::before {
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+
+.handle::after {
+  width: var(--knob);
+  height: var(--knob);
+  margin-left: calc(var(--knob) / -2);
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: var(--marker);
+}
+
+.handle.start::before {
+  top: var(--knob);
+  bottom: 0;
+}
+
+.handle.start::after {
+  top: 0;
+}
+
+.handle.end::before {
+  top: 0;
+  bottom: var(--knob);
+}
+
+.handle.end::after {
+  bottom: 0;
+}
+
+/* Changes since the version compared against: the doc leaves room in its margin for their marks. */
+body {
+  position: relative;
+}
+
+body.changes #doc {
+  padding-left: 14px;
+}
+
+.shit-mark {
+  position: absolute;
+  left: calc(var(--doc-gutter) + 2px);
+  width: 4px;
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.shit-mark.added {
+  background: var(--live);
+}
+
+/* Dashed, so it differs from the added mark by more than hue. */
+.shit-mark.removed {
+  background: repeating-linear-gradient(var(--danger) 0 4px, transparent 4px 7px);
+}
+
+::highlight(shit-added) {
+  background-color: var(--change);
+}
+
+[data-change='added'] {
+  outline: 2px solid var(--change);
+}
+
+/* The closed properties' line, over what only their card lost. */
+[data-change='removed'] {
+  outline: 2px dashed var(--danger);
+}
+
+/* A block a new version changed glows with the marker, fading out. */
+.shit-flash {
+  animation: shit-flash 1s ease-out;
+}
+
+@keyframes shit-flash {
+  from {
+    background-color: var(--marker);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shit-flash {
+    animation: shit-flash-tint 1s step-end;
+  }
+}
+
+@keyframes shit-flash-tint {
+  from,
+  to {
+    background-color: var(--marker);
+  }
+}
+
+.shit-removed {
+  margin: 1em 0;
+  padding: 0 0.5em;
+  border-radius: 6px;
+  background: var(--removed);
+  text-decoration: line-through;
+  text-decoration-color: var(--danger);
+}
+
+.shit-removed > :first-child {
+  margin-top: 0;
+}
+
+.shit-removed > :last-child {
+  margin-bottom: 0;
+}
+
+.shit-removed pre {
+  background: transparent;
+}
+
+/* Words or code lines a live version removed from a block that stays, shown a moment where they were. */
+.shit-struck {
+  border-radius: 4px;
+  background: var(--removed);
+  text-decoration: line-through;
+  text-decoration-color: var(--danger);
+}
+
+.shit-struck code {
+  background: transparent;
+}
+
+/* A source row holding some is a block, its number beside it: as a grid it would stack its pieces. */
+.source-line.has-struck {
+  display: block;
+  position: relative;
+  padding-left: var(--gutter);
+}
+
+.source-line.has-struck::before {
+  position: absolute;
+  left: 0;
+  width: var(--gutter);
+  box-sizing: border-box;
+}
+
+/* The doc as its source: a row per line, its number in a gutter that isn't selected or copied with the
+   text, long lines wrapped rather than scrolled. */
+
+/* Registered, so its ch is the source's font's where it's used in another, as beside the editor's field. */
+@property --gutter {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
+.source {
+  --gutter: calc(var(--digits, 1) * 1ch + 2ch);
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  line-height: 1.5;
+  counter-reset: line;
+  /* The characters as written: != stays two, not ≠. */
+  font-variant-ligatures: none;
+}
+
+.source-line {
+  display: grid;
+  grid-template-columns: var(--gutter) minmax(0, 1fr);
+  white-space: pre-wrap;
+  counter-increment: line;
+}
+
+.source-line::before {
+  content: counter(line);
+  padding-right: 1ch;
+  color: var(--muted);
+  text-align: right;
+  user-select: none;
+}
+
+/* The line a link named. */
+.source-line[aria-current] {
+  background: var(--code-bg);
+  box-shadow: inset 3px 0 var(--link);
+}
+
+.source-line[aria-current]::before {
+  color: var(--ink);
+}
+
+/* The editor's field and preview beside the gutter, in the fonts they have in the rendered doc. */
+.source .doc-editor,
+.source .doc-editor-preview {
+  margin-left: var(--gutter);
+  font-family: var(--font-body);
+}
+
+.source .doc-editor-preview {
+  font-size: var(--text-doc);
+  line-height: 1.7;
+}
+
+.source .shit-removed {
+  margin: 0 0 0 var(--gutter);
+  padding: 0;
+  border-radius: 0;
+  white-space: pre-wrap;
+}

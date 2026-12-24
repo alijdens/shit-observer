@@ -1,0 +1,87 @@
+// Doc edits: the owner edits the shared doc from a paired browser, and tells the agent about it.
+// Every request here is a command, whose reply names the review's revision its
+// change landed at, or the current one when it changed nothing, as thread.proto's do. Only a shit whose
+// snapshot says takes_edits takes them; one that doesn't answers ERROR_CODE_UNKNOWN_METHOD.
+syntax = "proto3";
+
+package shit.app.v1;
+
+// EditDoc: the owner's edit of a passage of the shared doc, which the instance merges word by word into
+// the latest version. Refusals other than a conflict,
+// such as old_text not matching the range or a doc that can't be read, are errors, as Reply's are.
+message EditDocRequest {
+  // The review's handle.
+  string review = 1;
+  // The doc version the owner edited.
+  uint64 base_version = 2;
+  // The edited passage's range of the base version's markdown source, in UTF-16 code units, as anchor
+  // offsets are. An empty range adds text at start.
+  SourceRange range = 3;
+  // The range's text in the base version.
+  string old_text = 4;
+  // What the owner wrote in its place.
+  string new_text = 5;
+  // A conflict thread this edit settles (keep mine, merge by hand), resolved with it.
+  optional uint64 resolves = 6;
+}
+
+message EditDocResponse {
+  oneof outcome {
+    // Merged and written as a version by the owner, which DocChanged carries too.
+    EditSaved saved = 1;
+    // It conflicted, and went to the agent as a conflict thread.
+    EditSentToAgent sent_to_agent = 2;
+    // It conflicted, and nothing was written. It names where the passage is now; the page reads the
+    // version's text with GetDocVersion, since a reply is kept with its delivery and holds no content.
+    EditConflict conflict = 3;
+  }
+  uint64 revision = 4;
+}
+
+// A range of a version's markdown source, in UTF-16 code units.
+message SourceRange {
+  uint64 start = 1;
+  uint64 end = 2;
+}
+
+message EditSaved {
+  // The version the edit made.
+  uint64 version = 1;
+}
+
+message EditSentToAgent {
+  // The conflict thread it opened.
+  uint64 thread = 1;
+}
+
+message EditConflict {
+  // The latest version.
+  uint64 version = 1;
+  // The edited passage's range in it.
+  SourceRange range = 2;
+}
+
+// TellAgent: wakes the agent's wait about the owner's edits it hasn't picked up, and marks them told.
+// With none, it does nothing.
+message TellAgentRequest {
+  string review = 1;
+}
+
+message TellAgentResponse {
+  uint64 revision = 1;
+  // How many edits it told the agent about; 0 when there were none.
+  uint32 edits = 2;
+}
+
+// The owner's edits the agent hasn't picked up yet.
+message UnreadEdits {
+  uint32 count = 1;
+  // Whether the owner told the agent about every one of them (TellAgent); a later edit unsets it.
+  bool told = 2;
+}
+
+// Event: the review's unread edits changed: an edit was saved, the owner told the agent, or the agent
+// picked them up.
+message UnreadEditsChanged {
+  UnreadEdits edits = 1;
+}

@@ -1,0 +1,37 @@
+version: "2"
+# One entry per data domain, each the owner of its tables (see the package comment in store.go). A query writes
+# only its owner's tables, and may join others' for reading. Rows SQLite deletes through ON DELETE CASCADE don't
+# count as the query's writes: the foreign keys are the schema's, so deleting a review stays one query.
+sql:
+  - engine: sqlite
+    schema: migrations
+    queries: internal/instancedb/instance.sql
+    gen:
+      go:
+        package: instancedb
+        out: internal/instancedb
+        omit_unused_structs: true
+  - engine: sqlite
+    schema: migrations
+    queries: internal/reviewsdb/reviews.sql
+    gen:
+      go:
+        package: reviewsdb
+        out: internal/reviewsdb
+        omit_unused_structs: true
+  - engine: sqlite
+    schema: migrations
+    queries: internal/threadsdb/threads.sql
+    gen:
+      go:
+        package: threadsdb
+        out: internal/threadsdb
+        omit_unused_structs: true
+  - engine: sqlite
+    schema: migrations
+    queries: internal/deliveriesdb/deliveries.sql
+    gen:
+      go:
+        package: deliveriesdb
+        out: internal/deliveriesdb
+        omit_unused_structs: true

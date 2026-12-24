@@ -1,0 +1,391 @@
+{
+  "InstanceKeyRef": "instance.key",
+  "Browsers": [
+    {
+      "ID": "sm4qtjnk",
+      "StaticKey": "BKs/Y2VZPALqK2iXLlzoGXjb7M0sqR4QUvvQWzk6oMD/Kb5KDvvsmrL8frIBCcgpxdzGdUvcCaa+vRGILIjWuNY=",
+      "Description": "Firefox on Linux",
+      "PairedAt": "2026-12-06T10:00:00Z",
+      "LastSeen": "2026-12-06T10:01:00Z"
+    },
+    {
+      "ID": "cf6vin5h",
+      "StaticKey": "BOA+5t3uWTjORqp3VK0fTm8is/V/muycJlmSFFMAV+X7CA1gzqJTpj7fB/NSynu199LfiNT8bhmC5J0a6jlCEWo=",
+      "Description": "Safari on iPhone",
+      "PairedAt": "2026-12-06T10:02:00Z",
+      "LastSeen": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "Push": [
+    {
+      "Browser": "sm4qtjnk",
+      "Endpoint": "https://fcm.googleapis.com/fcm/send/abc",
+      "P256DH": "BCMYWOay3/+wdPH8vWtSbLe3gjfl7G/tBVKy+VXBZOv/s/tEyB7Dm1rtDwzUbxXFnlOtyBGEe+B0fl3BaFvtSP0=",
+      "Auth": "AAAAAAAAAAAAAAAAAAAAAA=="
+    }
+  ],
+  "Reviews": [
+    {
+      "Review": {
+        "Handle": "swoxiehm",
+        "RootDir": "/work",
+        "DocPath": "docs/spec.md",
+        "AgentConnection": "conn-1",
+        "CreatedAt": "2026-12-06T10:03:00Z",
+        "EndedAt": "0001-01-01T00:00:00Z",
+        "LastUsedAt": "2026-12-06T10:12:00Z",
+        "Revision": 2,
+        "Listening": true,
+        "AgentWarning": "Restart Claude Code to use shit v0.2.0.",
+        "AgentName": "",
+        "SessionLabel": "session-1",
+        "DocUnavailable": "docs/spec.md was deleted"
+      },
+      "Docs": [
+        {
+          "Version": {
+            "Number": 1,
+            "Hash": "0f87947bf9cce3d29bc03ce28f37a218f71ab4afed1f5f11bd259a464901ef1e",
+            "RecordedAt": "2026-12-06T10:04:00Z",
+            "Content": "IyBTcGVjCgpVc2UgKipSZWRpcyoqIGZvciB0aGUgY2FjaGUuCg=="
+          },
+          "Placements": []
+        },
+        {
+          "Version": {
+            "Number": 2,
+            "Hash": "2b7365b758d7d9f319205d47c38440c36ab44449b41734de40fb495c547186e3",
+            "RecordedAt": "2026-12-06T10:13:00Z",
+            "Content": "IyBDYWNoZQoKV2UgdXNlICoqUmVkaXMqKiBmb3IgdGhlIGNhY2hlIGFuZCB0aGUgcXVldWVzLgo="
+          },
+          "Placements": [
+            {
+              "ThreadID": 1,
+              "Version": 2,
+              "Start": 16,
+              "End": 25,
+              "State": "moved",
+              "LostAt": null
+            },
+            {
+              "ThreadID": 2,
+              "Version": 2,
+              "Start": 0,
+              "End": 0,
+              "State": "detached",
+              "LostAt": null
+            },
+            {
+              "ThreadID": 3,
+              "Version": 2,
+              "Start": 30,
+              "End": 39,
+              "State": "unchanged",
+              "LostAt": null
+            }
+          ]
+        },
+        {
+          "Version": {
+            "Number": 3,
+            "Hash": "1d3da929e438112dbdd222fb76d425281b5f84820f55cba58aceb5135901d4b8",
+            "RecordedAt": "2026-12-06T10:14:00Z",
+            "Content": "IyBDYWNoZQoKV2UgdXNlICoqUmVkaXMgNyoqIGZvciB0aGUgcXVldWVzLgo="
+          },
+          "Placements": [
+            {
+              "ThreadID": 1,
+              "Version": 3,
+              "Start": 16,
+              "End": 27,
+              "State": "edited",
+              "LostAt": null
+            },
+            {
+              "ThreadID": 2,
+              "Version": 3,
+              "Start": 0,
+              "End": 0,
+              "State": "detached",
+              "LostAt": 9
+            },
+            {
+              "ThreadID": 3,
+              "Version": 3,
+              "Start": 32,
+              "End": 42,
+              "State": "rewritten",
+              "LostAt": null
+            }
+          ]
+        }
+      ],
+      "Events": [
+        {
+          "Revision": 1,
+          "Payload": "ZXZlbnQgMQ=="
+        },
+        {
+          "Revision": 2,
+          "Payload": "ZXZlbnQgMg=="
+        }
+      ],
+      "Threads": [
+        {
+          "ID": 1,
+          "Kind": "comment",
+          "Anchor": {
+            "Version": 1,
+            "Start": 12,
+            "End": 21,
+            "Quote": "**Redis**"
+          },
+          "Reporter": {
+            "ID": "",
+            "Description": ""
+          },
+          "CreatedAt": "2026-12-06T10:05:00Z",
+          "ResolvedAt": "0001-01-01T00:00:00Z",
+          "ResolvedBy": "",
+          "ResolvedOnce": false,
+          "Comments": [
+            {
+              "ID": 1,
+              "ThreadID": 1,
+              "Author": "owner",
+              "Text": "Why not memcached?",
+              "CreatedAt": "2026-12-06T10:05:00Z",
+              "PickedUpAt": "2026-12-06T10:06:00Z",
+              "Device": {
+                "ID": "",
+                "Description": ""
+              }
+            },
+            {
+              "ID": 2,
+              "ThreadID": 1,
+              "Author": "agent",
+              "Text": "Redis also holds the queues.",
+              "CreatedAt": "2026-12-06T10:06:00Z",
+              "PickedUpAt": "0001-01-01T00:00:00Z",
+              "Device": {
+                "ID": "",
+                "Description": ""
+              }
+            }
+          ]
+        },
+        {
+          "ID": 2,
+          "Kind": "comment",
+          "Anchor": {
+            "Version": 1,
+            "Start": 0,
+            "End": 6,
+            "Quote": "# Spec"
+          },
+          "Reporter": {
+            "ID": "",
+            "Description": ""
+          },
+          "CreatedAt": "2026-12-06T10:07:00Z",
+          "ResolvedAt": "2026-12-06T10:08:00Z",
+          "ResolvedBy": "agent",
+          "ResolvedOnce": true,
+          "Comments": [
+            {
+              "ID": 3,
+              "ThreadID": 2,
+              "Author": "owner",
+              "Text": "A better title?",
+              "CreatedAt": "2026-12-06T10:07:00Z",
+              "PickedUpAt": "0001-01-01T00:00:00Z",
+              "Device": {
+                "ID": "",
+                "Description": ""
+              }
+            }
+          ]
+        },
+        {
+          "ID": 3,
+          "Kind": "comment",
+          "Anchor": {
+            "Version": 1,
+            "Start": 26,
+            "End": 35,
+            "Quote": "the cache"
+          },
+          "Reporter": {
+            "ID": "",
+            "Description": ""
+          },
+          "CreatedAt": "2026-12-06T10:09:00Z",
+          "ResolvedAt": "0001-01-01T00:00:00Z",
+          "ResolvedBy": "",
+          "ResolvedOnce": false,
+          "Comments": [
+            {
+              "ID": 4,
+              "ThreadID": 3,
+              "Author": "owner",
+              "Text": "Only the cache?",
+              "CreatedAt": "2026-12-06T10:09:00Z",
+              "PickedUpAt": "0001-01-01T00:00:00Z",
+              "Device": {
+                "ID": "",
+                "Description": ""
+              }
+            }
+          ]
+        },
+        {
+          "ID": 4,
+          "Kind": "render_problem",
+          "Anchor": {
+            "Version": 1,
+            "Start": 8,
+            "End": 35,
+            "Quote": "Use **Redis** for the cache"
+          },
+          "Reporter": {
+            "ID": "sm4qtjnk",
+            "Description": "Firefox on Linux"
+          },
+          "CreatedAt": "2026-12-06T10:10:00Z",
+          "ResolvedAt": "2026-12-06T10:12:00Z",
+          "ResolvedBy": "device",
+          "ResolvedOnce": true,
+          "Comments": [
+            {
+              "ID": 5,
+              "ThreadID": 4,
+              "Author": "device",
+              "Text": "Mermaid couldn't draw this diagram: Parse error",
+              "CreatedAt": "2026-12-06T10:10:00Z",
+              "PickedUpAt": "2026-12-06T10:11:00Z",
+              "Device": {
+                "ID": "sm4qtjnk",
+                "Description": "Firefox on Linux"
+              }
+            },
+            {
+              "ID": 6,
+              "ThreadID": 4,
+              "Author": "device",
+              "Text": "Mermaid couldn't draw this diagram.",
+              "CreatedAt": "2026-12-06T10:11:00Z",
+              "PickedUpAt": "0001-01-01T00:00:00Z",
+              "Device": {
+                "ID": "cf6vin5h",
+                "Description": "Safari on iPhone"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "Review": {
+        "Handle": "ys64pp6m",
+        "RootDir": "/other",
+        "DocPath": "README.md",
+        "AgentConnection": "conn-2",
+        "CreatedAt": "2026-12-06T10:15:00Z",
+        "EndedAt": "2026-12-06T10:18:00Z",
+        "LastUsedAt": "2026-12-06T10:17:00Z",
+        "Revision": 0,
+        "Listening": false,
+        "AgentWarning": "",
+        "AgentName": "",
+        "SessionLabel": "",
+        "DocUnavailable": ""
+      },
+      "Docs": [
+        {
+          "Version": {
+            "Number": 1,
+            "Hash": "9d30855a2ada542760d1a9de78920f0e1ed6b45c2aa1780ecd90ecfe48994c20",
+            "RecordedAt": "2026-12-06T10:15:00Z",
+            "Content": "IyBSZWFkbWUK"
+          },
+          "Placements": []
+        }
+      ],
+      "Events": [],
+      "Threads": [
+        {
+          "ID": 5,
+          "Kind": "comment",
+          "Anchor": {
+            "Version": 1,
+            "Start": 2,
+            "End": 8,
+            "Quote": "Readme"
+          },
+          "Reporter": {
+            "ID": "",
+            "Description": ""
+          },
+          "CreatedAt": "2026-12-06T10:16:00Z",
+          "ResolvedAt": "2026-12-06T10:17:00Z",
+          "ResolvedBy": "owner",
+          "ResolvedOnce": true,
+          "Comments": [
+            {
+              "ID": 7,
+              "ThreadID": 5,
+              "Author": "owner",
+              "Text": "Rename it?",
+              "CreatedAt": "2026-12-06T10:16:00Z",
+              "PickedUpAt": "0001-01-01T00:00:00Z",
+              "Device": {
+                "ID": "",
+                "Description": ""
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "Outbound": [
+    {
+      "Device": "BKs/Y2VZPALqK2iXLlzoGXjb7M0sqR4QUvvQWzk6oMD/Kb5KDvvsmrL8frIBCcgpxdzGdUvcCaa+vRGILIjWuNY=",
+      "Deliveries": [
+        {
+          "Seq": 1,
+          "ID": "out-1",
+          "Message": "bWVzc2FnZSAx"
+        },
+        {
+          "Seq": 2,
+          "ID": "out-2",
+          "Message": "bWVzc2FnZSAy"
+        }
+      ]
+    },
+    {
+      "Device": "BOA+5t3uWTjORqp3VK0fTm8is/V/muycJlmSFFMAV+X7CA1gzqJTpj7fB/NSynu199LfiNT8bhmC5J0a6jlCEWo=",
+      "Deliveries": [
+        {
+          "Seq": 3,
+          "ID": "out-3",
+          "Message": "bWVzc2FnZSAz"
+        }
+      ]
+    }
+  ],
+  "Handled": [
+    {
+      "Sender": "BKs/Y2VZPALqK2iXLlzoGXjb7M0sqR4QUvvQWzk6oMD/Kb5KDvvsmrL8frIBCcgpxdzGdUvcCaa+vRGILIjWuNY=",
+      "ID": "in-1",
+      "Reply": "cmVwbHkgMQ=="
+    },
+    {
+      "Sender": "BOA+5t3uWTjORqp3VK0fTm8is/V/muycJlmSFFMAV+X7CA1gzqJTpj7fB/NSynu199LfiNT8bhmC5J0a6jlCEWo=",
+      "ID": "in-2",
+      "Reply": null
+    }
+  ]
+}

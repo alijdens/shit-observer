@@ -1,0 +1,100 @@
+// OpenFile: a file a link in a review names, which the instance resolves and decides on.
+// A query.
+syntax = "proto3";
+
+package shit.app.v1;
+
+import "shit/app/v1/access.proto";
+import "shit/app/v1/review.proto";
+import "shit/app/v1/thread.proto";
+
+message OpenFileRequest {
+  // The review's handle.
+  string review = 1;
+  // The file the link is in, as the review or an earlier OpenFile answered its path. Only its folder is
+  // used. Empty, or a file the instance wouldn't open, stands for the review's shared doc.
+  string from = 2;
+  // The link as written: a path, relative, absolute or starting with ~/, percent-encoded as a link may be,
+  // with an optional :<line>, #L<line> or #<fragment>, and a ?query, which is ignored.
+  string link = 3;
+  // Makes no access request for a file that waits for the owner's approval, which is refused with
+  // REASON_NEEDS_APPROVAL instead: for an image a doc draws, which asks only once the owner presses for it.
+  bool no_request = 4;
+}
+
+message OpenFileResponse {
+  oneof outcome {
+    MarkdownFile markdown = 1;
+    TextFile text = 2;
+    ImageFile image = 3;
+    OpenFileRefusal refusal = 4;
+    // The file waits for the owner's approval, whether or not it exists: the request this browser made,
+    // or the one already waiting for the file in the review. The review's events say how it's answered.
+    AccessRequest waiting = 5;
+  }
+}
+
+// Every path in an answer is the file as the owner sees it: the link resolved before symlinks, from the
+// project's root inside it, ~/… or absolute outside, with slashes.
+
+message MarkdownFile {
+  string path = 1;
+  // The file as it is on disk, which isn't checked to be valid UTF-8.
+  bytes content = 2;
+  // Whether this is the review's shared doc.
+  bool shared_doc = 3;
+  // The link's #fragment, percent-decoded, without the #; empty for none.
+  string fragment = 4;
+  // The line the link names, from 1; 0 for none.
+  uint32 line = 5;
+  // The file joined the review: content is its latest version, this
+  // one, and placements are its threads' in it, as in a DocVersion. Unset from a shit older than files of
+  // a review.
+  DocVersionInfo version = 6;
+  repeated ThreadPlacement placements = 7;
+  // The file's passages, each where it is in version.
+  repeated Passage passages = 8;
+}
+
+message TextFile {
+  string path = 1;
+  string content = 2;
+  // The line the link names, from 1; 0 for none.
+  uint32 line = 3;
+  // As MarkdownFile's.
+  DocVersionInfo version = 4;
+  repeated ThreadPlacement placements = 5;
+  repeated Passage passages = 6;
+}
+
+message ImageFile {
+  string path = 1;
+  // image/png, image/jpeg, image/gif, image/webp or image/svg+xml.
+  string media_type = 2;
+  bytes content = 3;
+}
+
+message OpenFileRefusal {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    // There is no such file, among those the instance opens.
+    REASON_MISSING = 1;
+    REASON_FOLDER = 2;
+    // Larger than 1 MiB, or 8 MiB for an image.
+    REASON_TOO_LARGE = 3;
+    // Neither text nor an image.
+    REASON_BINARY = 4;
+    // It can't be read, or changed while it was; opening it again may work.
+    REASON_UNREADABLE = 5;
+    // The file waits for the owner's approval, asked with no_request. Without it, the answer is waiting.
+    REASON_NEEDS_APPROVAL = 6;
+    // The file waits for the owner's approval, and this browser already has as many requests waiting as
+    // it may.
+    REASON_TOO_MANY_REQUESTS = 7;
+  }
+  Reason reason = 1;
+  // Says why; shown to the owner as plain text.
+  string message = 2;
+  // The file the answer is about.
+  string path = 3;
+}

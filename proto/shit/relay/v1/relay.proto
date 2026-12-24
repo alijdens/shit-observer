@@ -1,0 +1,150 @@
+// The hosted relay's control connection between an instance and the relay.
+// The relay never reads the channel's frames; these are the only messages it parses. Their
+// breaking line is ControlVersion, not the app's: once registered, each side ignores a message whose
+// case of the oneof it doesn't know, so a case may be added within a line.
+syntax = "proto3";
+
+package shit.relay.v1;
+
+// What the relay sends an instance on its control connection: a Challenge first, then Registered or
+// Refused, then an Incoming for each browser connection to the instance's id and a PushGone for each
+// subscription a push service says is gone.
+message RelayMessage {
+  oneof message {
+    Challenge challenge = 1;
+    Registered registered = 2;
+    Refused refused = 3;
+    Incoming incoming = 4;
+    PushGone push_gone = 5;
+  }
+}
+
+// What an instance sends the relay on its control connection: a Proof answering the Challenge, then a
+// Push for each notification, if Registered says the relay takes them, and a Decline for each browser
+// it doesn't dial back for.
+message InstanceMessage {
+  oneof message {
+    Proof proof = 1;
+    Push push = 2;
+    Decline decline = 3;
+  }
+}
+
+// The relay's challenge, fresh for each control connection.
+message Challenge {
+  // The relay's ephemeral P-256 public key, uncompressed.
+  bytes ephemeral_key = 1;
+  // 32 random bytes the proof's MAC covers.
+  bytes nonce = 2;
+  // The relay's ControlVersion, as a number so that any version decodes.
+  uint32 control_version = 3;
+}
+
+// The instance's answer to a Challenge, proving it holds the private key of public_key.
+message Proof {
+  // The instance's static P-256 public key, uncompressed, which its id is derived from.
+  bytes public_key = 1;
+  // HMAC-SHA256, keyed by the ECDH shared secret of the instance key and the challenge's ephemeral key
+  // (the point's x-coordinate), over "S.H.I.T. relay registration", a zero byte, the nonce and
+  // public_key.
+  bytes mac = 2;
+  // The instance's ControlVersion, as a number so that any version decodes.
+  uint32 control_version = 3;
+}
+
+// The relay routes the id's browser connections to this control connection.
+message Registered {
+  string id = 1;
+  // The relay takes Push: it holds a sender key. An instance sends none otherwise.
+  bool push = 2;
+}
+
+// The relay refused the registration, and closes the connection with CLOSE_CODE_REFUSED.
+message Refused {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    // The MAC doesn't match the public key and the challenge.
+    REASON_BAD_PROOF = 1;
+    // The instance's control version isn't the relay's.
+    REASON_VERSION_MISMATCH = 2;
+  }
+  Reason reason = 1;
+  // What to tell the owner, such as which side to update on a version mismatch.
+  string message = 2;
+}
+
+// A browser connected to the instance's id and sent its first message: the instance dials
+// /relay/accept/<token> to reach it, and the relay writes it that message there before the splice.
+message Incoming {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // A channel, at /i/<id>/channel.
+    KIND_CHANNEL = 1;
+    // A pairing handshake, at /i/<id>/pair/channel.
+    KIND_PAIRING = 2;
+  }
+  string token = 1;
+  Kind kind = 2;
+  // The browser's IP, as the relay sees it.
+  string client_ip = 3;
+  // The browser's first message, as it sent it: at most 4 KiB, which the relay doesn't parse.
+  bytes first_message = 4;
+}
+
+// The instance turns away the browser of an Incoming instead of dialling back: the relay writes answer
+// to the browser as one binary message and closes it normally, or, without an answer, closes it with
+// CLOSE_CODE_PROTOCOL_ERROR. A Decline for a token the relay doesn't hold is ignored.
+message Decline {
+  // The Incoming's token.
+  string token = 1;
+  // What to tell the browser, at most 4 KiB, which the relay doesn't parse; empty for nothing.
+  bytes answer = 2;
+}
+
+// A Web Push notification the instance encrypted to a browser's subscription (RFC 8291), for the relay
+// to sign with its sender key and post to the subscription's endpoint. The relay never reads the
+// payload.
+message Push {
+  enum Urgency {
+    // The push service's default, normal.
+    URGENCY_UNSPECIFIED = 0;
+    URGENCY_VERY_LOW = 1;
+    URGENCY_LOW = 2;
+    URGENCY_NORMAL = 3;
+    URGENCY_HIGH = 4;
+  }
+  // The subscription's endpoint, an https URL on a known push service.
+  string endpoint = 1;
+  // The encrypted body, aes128gcm, at most 4096 bytes.
+  bytes payload = 2;
+  // Lets a newer notification replace an older one the push service still holds: at most 32 base64url
+  // characters, opaque to the relay, or empty for none.
+  string topic = 3;
+  // How long the push service keeps the notification for a browser that's offline, in seconds.
+  uint32 ttl = 4;
+  Urgency urgency = 5;
+}
+
+// The push service answered that the subscription at endpoint is gone (404 or 410): the instance drops
+// it.
+message PushGone {
+  string endpoint = 1;
+}
+
+// The WebSocket application close codes the relay closes connections with, browsers' and instances'.
+enum CloseCode {
+  CLOSE_CODE_UNSPECIFIED = 0;
+  // No instance is registered under the id, or it didn't dial back in time.
+  CLOSE_CODE_OFFLINE = 4000;
+  // A newer registration of the same id took this control connection's place.
+  CLOSE_CODE_REPLACED = 4001;
+  // The registration was refused, after a Refused message.
+  CLOSE_CODE_REFUSED = 4002;
+  // The peer broke the protocol: a text message, a malformed or unexpected message. A browser gets it
+  // too when its instance declined it without an answer.
+  CLOSE_CODE_PROTOCOL_ERROR = 4003;
+  // The connection was silent for too long.
+  CLOSE_CODE_IDLE = 4004;
+  // The connection went over one of the relay's limits.
+  CLOSE_CODE_LIMITED = 4005;
+}

@@ -1,0 +1,565 @@
+{
+  "version": "1.2.0",
+  "api": [
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "commit": "0123456789ab",
+        "update": {
+          "breaking": false,
+          "channel": "",
+          "newer": false
+        },
+        "version": "1.2.0"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/agents",
+      "content_type": "application/json",
+      "body": {
+        "agent_name": "Claude",
+        "harness": "claude-code",
+        "plugin_version": "1.2.0"
+      },
+      "status": 201,
+      "response": {
+        "connection": "{connection}"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "agent_name": "Claude",
+        "harness": "claude-code",
+        "plugin_version": "1.2.0"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "POST",
+      "path": "/agents/{connection}/attach",
+      "held": true
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "commit": "0123456789ab",
+        "update": {
+          "breaking": false,
+          "channel": "",
+          "newer": false
+        },
+        "version": "1.2.0"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "agent_name": "Claude",
+        "harness": "claude-code",
+        "plugin_version": "1.2.0"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "POST",
+      "path": "/reviews",
+      "content_type": "application/json",
+      "body": {
+        "agent_connection": "{connection}",
+        "path": "spec.md",
+        "working_dir": "{dir}"
+      },
+      "status": 201,
+      "response": {
+        "handle": "{review}",
+        "link": "http://127.0.0.1:37421/v/8/i/gyB5T3tEYXlTMd-HYjlHuA/r/{review}"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/devices",
+      "status": 200,
+      "response": {
+        "devices": [
+          {
+            "description": "test browser",
+            "id": "{device}",
+            "paired_at": "2026-12-21T19:21:28.095Z"
+          }
+        ]
+      }
+    },
+    {
+      "owner": "comment"
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "commit": "0123456789ab",
+        "update": {
+          "breaking": false,
+          "channel": "",
+          "newer": false
+        },
+        "version": "1.2.0"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "agent_name": "Claude",
+        "harness": "claude-code",
+        "plugin_version": "1.2.0"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "POST",
+      "path": "/reviews/{review}/wait?timeout_ms=9999",
+      "status": 200,
+      "response": {
+        "new_comments": 1
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "commit": "0123456789ab",
+        "update": {
+          "breaking": false,
+          "channel": "",
+          "newer": false
+        },
+        "version": "1.2.0"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "agent_name": "Claude",
+        "harness": "claude-code",
+        "plugin_version": "1.2.0"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "GET",
+      "path": "/reviews/{review}/threads",
+      "status": 200,
+      "response": {
+        "doc_path": "spec.md",
+        "listening": false,
+        "threads": [
+          {
+            "comments": [
+              {
+                "author": "owner",
+                "created_at": "2026-12-21T19:21:28.149Z",
+                "id": 1,
+                "new": true,
+                "text": "Why Redis?"
+              }
+            ],
+            "detached": false,
+            "id": "{thread}",
+            "kind": "comment",
+            "lines": {
+              "first": 3,
+              "last": 3
+            },
+            "quote": "Redis"
+          }
+        ]
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "commit": "0123456789ab",
+        "update": {
+          "breaking": false,
+          "channel": "",
+          "newer": false
+        },
+        "version": "1.2.0"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "agent_name": "Claude",
+        "harness": "claude-code",
+        "plugin_version": "1.2.0"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "POST",
+      "path": "/reviews/{review}/threads/{thread}/comments",
+      "content_type": "application/json",
+      "body": {
+        "text": "Redis is already deployed."
+      },
+      "status": 201,
+      "response": {
+        "author": "agent",
+        "created_at": "2026-12-21T19:21:28.163Z",
+        "id": 2,
+        "listening": false,
+        "new": false,
+        "text": "Redis is already deployed."
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "commit": "0123456789ab",
+        "update": {
+          "breaking": false,
+          "channel": "",
+          "newer": false
+        },
+        "version": "1.2.0"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "agent_name": "Claude",
+        "harness": "claude-code",
+        "plugin_version": "1.2.0"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "POST",
+      "path": "/reviews/{review}/threads/{thread}/resolve",
+      "status": 200,
+      "response": {
+        "comments": [
+          {
+            "author": "owner",
+            "created_at": "2026-12-21T19:21:28.149Z",
+            "id": 1,
+            "new": false,
+            "text": "Why Redis?"
+          },
+          {
+            "author": "agent",
+            "created_at": "2026-12-21T19:21:28.163Z",
+            "id": 2,
+            "new": false,
+            "text": "Redis is already deployed."
+          }
+        ],
+        "detached": false,
+        "id": 1,
+        "kind": "comment",
+        "listening": false,
+        "quote": "Redis",
+        "resolved_by": "agent"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "commit": "0123456789ab",
+        "update": {
+          "breaking": false,
+          "channel": "",
+          "newer": false
+        },
+        "version": "1.2.0"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "agent_name": "Claude",
+        "harness": "claude-code",
+        "plugin_version": "1.2.0"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "POST",
+      "path": "/reviews/{review}/threads",
+      "content_type": "application/json",
+      "body": {
+        "quote": "Redis",
+        "text": "Postgres instead?"
+      },
+      "status": 201,
+      "response": {
+        "comments": [
+          {
+            "author": "agent",
+            "created_at": "2026-12-21T19:21:28.171Z",
+            "id": 3,
+            "new": false,
+            "text": "Postgres instead?"
+          }
+        ],
+        "detached": false,
+        "id": 2,
+        "kind": "comment",
+        "lines": {
+          "first": 3,
+          "last": 3
+        },
+        "quote": "Redis"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/version",
+      "status": 200,
+      "response": {
+        "commit": "0123456789ab",
+        "update": {
+          "breaking": false,
+          "channel": "",
+          "newer": false
+        },
+        "version": "1.2.0"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/agents/{connection}",
+      "content_type": "application/json",
+      "body": {
+        "agent_name": "Claude",
+        "harness": "claude-code",
+        "plugin_version": "1.2.0"
+      },
+      "status": 200,
+      "response": {}
+    },
+    {
+      "method": "DELETE",
+      "path": "/reviews/{review}",
+      "status": 204
+    },
+    {
+      "method": "DELETE",
+      "path": "/agents/{connection}",
+      "status": 204
+    }
+  ],
+  "hooks": [
+    {
+      "event": "PostToolUse",
+      "args": [
+        "hook",
+        "claude-code",
+        "post-share"
+      ],
+      "env": [
+        "SHIT_DAEMON=",
+        "SHIT_HARNESS=claude-code"
+      ],
+      "stdin": {
+        "session_id": "{session}",
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "{dir}",
+        "permission_mode": "default",
+        "hook_event_name": "PostToolUse",
+        "tool_name": "mcp__plugin_shit_shit__share_doc",
+        "tool_input": {
+          "path": "spec.md"
+        },
+        "tool_response": [
+          {
+            "type": "text",
+            "text": "Shared spec.md as review {review}.\nLink: http://127.0.0.1:37421/v/8/i/gyB5T3tEYXlTMd-HYjlHuA/r/{review}\n\nShow the user the link. Next, start `SHIT_DAEMON=/tmp/shit-test-4088902456/daemon.sock /tmp/go-build1472949743/b001/shit.test wait {review}` as a background command and end your turn: it exits when the user comments. If you can't run background commands, call wait_for_comments with review {review} instead.\n"
+          }
+        ],
+        "tool_use_id": "toolu_01GicQLz2jZggJQaqGSBBmSf"
+      }
+    },
+    {
+      "event": "Stop",
+      "args": [
+        "hook",
+        "claude-code",
+        "stop"
+      ],
+      "env": [
+        "SHIT_DAEMON=",
+        "SHIT_HARNESS=claude-code"
+      ],
+      "stdin": {
+        "session_id": "{session}",
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "{dir}",
+        "permission_mode": "default",
+        "hook_event_name": "Stop",
+        "stop_hook_active": false
+      },
+      "stdout": {
+        "hookSpecificOutput": {
+          "hookEventName": "Stop",
+          "additionalContext": "S.H.I.T.: nothing waits for the user's comments on your open review, so they won't reach you:\n- spec.md (review c34miabk)\nStart `shit wait \u003creview\u003e` for each as a background command and end your turn, or call wait_for_comments if you can't run background commands. If the user said a doc is done, finish its review instead."
+        }
+      }
+    },
+    {
+      "event": "SessionEnd",
+      "args": [
+        "hook",
+        "claude-code",
+        "session-end"
+      ],
+      "env": [
+        "SHIT_DAEMON=",
+        "SHIT_HARNESS=claude-code"
+      ],
+      "stdin": {
+        "session_id": "{session}",
+        "transcript_path": "/tmp/transcript.jsonl",
+        "cwd": "{dir}",
+        "hook_event_name": "SessionEnd",
+        "reason": "other"
+      }
+    }
+  ],
+  "mcp": {
+    "args": [
+      "mcp",
+      "--dir",
+      "{dir}",
+      "--plugin-version",
+      "1.2.0",
+      "--harness",
+      "claude-code",
+      "--agent-name",
+      "Claude"
+    ],
+    "env": [
+      "SHIT_DAEMON=",
+      "SHIT_HARNESS=claude-code"
+    ],
+    "tools": [
+      "comment",
+      "finish_review",
+      "list_threads",
+      "reply",
+      "resolve",
+      "share_doc",
+      "wait_for_comments"
+    ]
+  },
+  "mod": {
+    "watch": {
+      "args": [
+        "pair",
+        "--requests",
+        "--json"
+      ],
+      "env": [
+        "SHIT_DAEMON=",
+        "SHIT_HARNESS=claude-code"
+      ]
+    },
+    "watched": [
+      {
+        "address": "127.0.0.1",
+        "code": "{denycode}",
+        "description": "Chrome on Windows",
+        "event": "pending",
+        "id": "{deny}",
+        "offer": "{offer}",
+        "requested_at": "2026-12-21T19:21:28.304399178Z"
+      },
+      {
+        "address": "127.0.0.1",
+        "code": "{approvecode}",
+        "description": "Firefox on Linux",
+        "event": "pending",
+        "id": "{approve}",
+        "offer": "{offer}",
+        "requested_at": "2026-12-21T19:21:28.304399178Z"
+      },
+      {
+        "address": "127.0.0.1",
+        "code": "{denycode}",
+        "description": "Chrome on Windows",
+        "event": "ended",
+        "id": "{deny}",
+        "offer": "{offer}",
+        "requested_at": "2026-12-21T19:21:28.304399178Z"
+      },
+      {
+        "address": "127.0.0.1",
+        "code": "{approvecode}",
+        "description": "Firefox on Linux",
+        "event": "ended",
+        "id": "{approve}",
+        "offer": "{offer}",
+        "requested_at": "2026-12-21T19:21:28.304399178Z"
+      }
+    ],
+    "deny": {
+      "args": [
+        "deny",
+        "--id",
+        "{deny}"
+      ],
+      "env": [
+        "SHIT_DAEMON=",
+        "SHIT_HARNESS=claude-code"
+      ],
+      "stdout": "Denied: Chrome on Windows (127.0.0.1), code {denycode}\n"
+    },
+    "approve": {
+      "args": [
+        "approve",
+        "--id",
+        "{approve}"
+      ],
+      "env": [
+        "SHIT_DAEMON=",
+        "SHIT_HARNESS=claude-code"
+      ],
+      "stdout": "✔ Paired: Firefox on Linux ({time})\n"
+    }
+  }
+}

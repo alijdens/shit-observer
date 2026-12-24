@@ -1,0 +1,642 @@
+/* The landing page, in the app's look and feel: its tokens, fonts, buttons and
+   fields come from the web app's own stylesheet. Colours only from tokens (web/src/tokens.test.ts). */
+@import '../web/src/base.css';
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: var(--space-6);
+}
+
+body {
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+a {
+  text-underline-offset: 2px;
+}
+
+:where(h1, h2, h3, .name) {
+  font-family: var(--font-display);
+  font-weight: 800;
+  line-height: 1.15;
+  margin: 0;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.nav,
+main > section,
+main.legal,
+footer {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding-inline: max(var(--space-5), env(safe-area-inset-left)) max(var(--space-5), env(safe-area-inset-right));
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-5);
+  padding-block: var(--space-4);
+}
+
+.nav nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+}
+
+/* The links and Install stay on one row on a phone. */
+@media (max-width: 30rem) {
+  .nav nav {
+    column-gap: var(--space-3);
+  }
+}
+
+.nav nav a:not(.primary) {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.nav nav a:not(.primary):hover {
+  text-decoration: underline;
+}
+
+.home {
+  display: block;
+  line-height: 0;
+}
+
+.wordmark {
+  display: block;
+}
+
+.wordmark > svg {
+  display: block;
+  height: 44px;
+  width: auto;
+}
+
+/* The file's own style attribute, which the page's policy would block (site/vite.config.ts). */
+.wordmark .light .marker {
+  mix-blend-mode: multiply;
+}
+
+.wordmark .dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .wordmark .light {
+    display: none;
+  }
+
+  .wordmark .dark {
+    display: block;
+  }
+}
+
+picture img {
+  display: block;
+}
+
+/* The marker strokes: the logo's two passes, behind the text they mark, in the
+   logo's proportions to the font size. A mark that wraps gets one stroke per line instead (main.ts), placed
+   in its heading from each line's box. */
+.mark {
+  position: relative;
+  isolation: isolate;
+}
+
+.mark::before,
+.mark > .stroke {
+  position: absolute;
+  z-index: -1;
+  background: var(--marker);
+  mask: url('./stroke.svg') 0 0 / 100% 100% no-repeat;
+}
+
+.mark::before {
+  content: '';
+  top: 0.06em;
+  bottom: -0.04em;
+  left: -0.22em;
+  right: -0.28em;
+}
+
+.mark.lines {
+  position: static;
+}
+
+.mark.lines::before {
+  content: none;
+}
+
+.mark > .stroke {
+  top: calc(var(--y) + 0.06em);
+  left: calc(var(--x) - 0.22em);
+  width: calc(var(--w) + 0.5em);
+  height: calc(var(--h) - 0.1em);
+}
+
+:is(h1, h2, h3, .lead) {
+  position: relative;
+}
+
+/* Drawn in from the left, by a clip from the right edge. Without motion they're
+   drawn already. The end is spelled out: from an inset to `none` a clip can't be interpolated, so it would
+   flip from hidden to drawn halfway through. */
+@keyframes draw {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The wordmark's passes, the upper then the lower, each clipped to its own box. */
+  .wordmark .marker path {
+    animation: draw 0.5s ease-in-out both;
+  }
+
+  .wordmark .marker .lower {
+    animation-delay: 0.5s;
+  }
+
+  /* Each mark draws over its --stroke-time after its --stroke-delay; a wrapped mark's lines each take their
+     share of it in turn, as a selection would (main.ts). */
+  :is(.name, h1, .offers) .mark::before,
+  :is(.name, h1, .offers) .mark > .stroke,
+  :is(h2, h3) .mark[data-stroke]::before,
+  :is(h2, h3) .mark[data-stroke] > .stroke {
+    animation: draw both;
+    animation-duration: calc(var(--stroke-time) * var(--share, 1));
+    animation-delay: calc(var(--stroke-delay, 0s) + var(--stroke-time) * var(--start, 0));
+    animation-timing-function: var(--stroke-easing, ease-in-out);
+  }
+
+  /* A line stroked again (the page resized) after its mark drew shows drawn. */
+  :is(h1, h2, h3, .offers) .mark > .stroke.drawn {
+    animation: none;
+  }
+
+  .name .mark {
+    --stroke-time: 0.35s;
+    --stroke-easing: ease-out;
+  }
+
+  .name .mark:nth-of-type(1) {
+    --stroke-delay: 0.3s;
+  }
+
+  .name .mark:nth-of-type(2) {
+    --stroke-delay: 0.65s;
+  }
+
+  .name .mark:nth-of-type(3) {
+    --stroke-delay: 1s;
+  }
+
+  .name .mark:nth-of-type(4) {
+    --stroke-delay: 1.35s;
+  }
+
+  /* After the name's letters, the headline's marked words, then the offers' leads one after another, each over
+     about as long as a title. */
+  h1 .mark {
+    --stroke-delay: 1.7s;
+    --stroke-time: 1.2s;
+  }
+
+  .offers .mark {
+    --stroke-time: 0.6s;
+  }
+
+  .offers li:nth-child(1) .mark {
+    --stroke-delay: 2.9s;
+  }
+
+  .offers li:nth-child(2) .mark {
+    --stroke-delay: 3.1s;
+  }
+
+  .offers li:nth-child(3) .mark {
+    --stroke-delay: 3.3s;
+  }
+
+  .offers li:nth-child(4) .mark {
+    --stroke-delay: 3.5s;
+  }
+
+  /* Titles, once they reach the middle of the screen: the script marks them waiting, then drawing (main.ts). */
+  :is(h2, h3) .mark[data-stroke] {
+    --stroke-time: 1.2s;
+  }
+
+  :is(h2, h3) .mark[data-stroke='waiting']::before,
+  :is(h2, h3) .mark[data-stroke='waiting'] > .stroke {
+    animation-play-state: paused;
+  }
+}
+
+.hero {
+  padding-block: var(--space-6) var(--space-7);
+}
+
+.pitch {
+  max-width: 60rem;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.name {
+  font-size: 22px;
+  letter-spacing: 0.01em;
+  margin-bottom: var(--space-4);
+}
+
+h1 {
+  font-size: clamp(36px, 5vw, 60px);
+  letter-spacing: -0.02em;
+}
+
+.lede {
+  max-width: 38rem;
+  font-size: 19px;
+  color: var(--muted);
+  margin: var(--space-5) 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+
+.fine {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 0;
+}
+
+/* The offers, the steps and the setup cards: rows that stack on a phone. */
+:is(.offers, .cards, .steps) {
+  display: grid;
+  gap: var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.offers {
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  margin-top: var(--space-7);
+}
+
+.cards {
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+}
+
+.card {
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.card p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.offers .lead {
+  margin-bottom: var(--space-2);
+  color: var(--ink);
+  font: 800 19px / 1.25 var(--font-display);
+}
+
+/* The demo's page lays out at 1200×760 and is scaled to the slot, then moved by its camera (main.ts), but in
+   a narrow slot (below).
+   The visitor scrolls the landing page over it, not the demo. */
+.demo {
+  position: relative;
+  aspect-ratio: 1200 / 760;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  box-shadow: 0 12px 32px var(--shadow);
+}
+
+.demo iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1200px;
+  height: 760px;
+  border: 0;
+  transform: translate(var(--demo-x, 0px), var(--demo-y, 0px)) scale(var(--demo-scale, 1));
+  transform-origin: 0 0;
+  transition: transform var(--demo-ms, 0ms) ease;
+  pointer-events: none;
+}
+
+/* Play, and Watch it again once a round ends, over the demo's middle (main.ts). */
+.demo-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-6);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+  font-size: var(--text-h3);
+  white-space: nowrap;
+  box-shadow: 0 8px 24px var(--shadow);
+}
+
+.demo-play::before {
+  content: '';
+  width: 0.75em;
+  height: 0.85em;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+
+.demo-play[hidden] {
+  display: none;
+}
+
+/* Scaled to a phone's width, the desktop demo's text would be a few pixels high: in a narrow slot the demo
+   lays out at the slot's width and a phone's height, at real size, and the app inside takes its phone
+   layout. */
+.demo-slot {
+  container-type: inline-size;
+}
+
+@container (max-width: 600px) {
+  .demo {
+    aspect-ratio: auto;
+    height: 640px;
+  }
+
+  .demo iframe {
+    width: 100%;
+    height: 100%;
+    transform: none;
+    transition: none;
+  }
+}
+
+.demo-slot {
+  margin-bottom: var(--space-7);
+}
+
+main > section:not(.hero) {
+  padding-block: var(--space-7);
+  border-top: 1px solid var(--line);
+}
+
+h2 {
+  font-size: clamp(28px, 4vw, 32px);
+  margin-bottom: var(--space-6);
+}
+
+/* The muted aside after a section's title. */
+h2 .aside {
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: 0.6em;
+  font-weight: 500;
+  font-style: italic;
+  white-space: nowrap;
+}
+
+h3 {
+  font-size: 19px;
+  margin-bottom: var(--space-2);
+}
+
+.steps {
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--space-6);
+  counter-reset: step;
+}
+
+.steps li {
+  counter-increment: step;
+}
+
+.steps li::before {
+  content: counter(step);
+  display: block;
+  margin-bottom: var(--space-3);
+  color: var(--muted);
+  font: 600 13px / 1 var(--font-mono);
+}
+
+.steps p,
+.points p {
+  margin: 0;
+  color: var(--muted);
+}
+
+/* One tab per harness, the selected one underlined with the marker. One row, scrolled sideways on a phone,
+   so focus rings go inside the tabs, where the scroll doesn't clip them. */
+.harnesses {
+  display: flex;
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--line);
+}
+
+.harnesses button:focus-visible {
+  outline-offset: -2px;
+}
+
+.harnesses[hidden] {
+  display: none;
+}
+
+.harnesses button {
+  flex: none;
+  padding: var(--space-3) var(--space-1);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  font-weight: 500;
+}
+
+.harnesses button[aria-selected='true'] {
+  border-bottom-color: var(--marker-deep);
+  font-weight: 700;
+}
+
+.install {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: var(--space-6);
+  margin-top: var(--space-5);
+}
+
+.install[hidden] {
+  display: none;
+}
+
+.install > div > p:first-child {
+  margin-top: 0;
+}
+
+.commands + .fine {
+  margin-top: var(--space-3);
+}
+
+pre {
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--code-bg);
+  font: 400 13px / 1.6 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.prompt summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+  margin-bottom: var(--space-3);
+}
+
+.prompt pre:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.points {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: var(--space-6);
+  font-size: 18px;
+}
+
+:not(pre) > code {
+  font: 400 0.9em var(--font-mono);
+}
+
+/* Quote cards, each tilted a little its own way, like notes pinned to a board. */
+.reviews {
+  gap: var(--space-6);
+}
+
+.reviews .card:nth-child(1) {
+  rotate: -1.5deg;
+}
+
+.reviews .card:nth-child(2) {
+  rotate: 1deg;
+}
+
+.reviews .card:nth-child(3) {
+  rotate: -0.5deg;
+}
+
+.reviews figure {
+  margin: 0;
+}
+
+.reviews blockquote {
+  margin: var(--space-3) 0;
+}
+
+.reviews blockquote p {
+  color: var(--ink);
+  font-size: 18px;
+}
+
+.reviews .stars {
+  color: var(--status);
+  font-size: 20px;
+  letter-spacing: 0.1em;
+  line-height: 1;
+}
+
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-5);
+  padding-block: var(--space-6) max(var(--space-6), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 14px;
+}
+
+footer nav {
+  display: flex;
+  gap: var(--space-4);
+}
+
+footer nav a {
+  color: inherit;
+}
+
+.colophon {
+  margin-left: auto;
+}
+
+/* The privacy and terms pages: text to read, at a line length that reads well within the page's margins. */
+.legal {
+  padding-block: var(--space-6) var(--space-7);
+}
+
+.legal > * {
+  max-width: 42rem;
+}
+
+.legal h1 {
+  margin-bottom: var(--space-4);
+}
+
+.legal h1 .mark {
+  --stroke-delay: 0.3s;
+}
+
+.legal h2 {
+  margin: var(--space-6) 0 var(--space-3);
+  font-size: 22px;
+}
+
+.legal ul {
+  padding-left: var(--space-5);
+}
+
+.legal li + li {
+  margin-top: var(--space-3);
+}

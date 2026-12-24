@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "types": ["vite/client", "node", "vite-plugin-pwa/react"],
+    "skipLibCheck": true,
+    "strict": true,
+    "forceConsistentCasingInFileNames": true,
+    "noFallthroughCasesInSwitch": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    // The landing page's config imports Vite's types, and site/ has no packages of its own.
+    "paths": { "vite": ["./node_modules/vite"] }
+  },
+  "include": ["src", "e2e", "vite.config.ts", "shippedPackages.ts", "playwright.config.ts", "../site"]
+}

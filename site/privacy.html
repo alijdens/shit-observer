@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="description" content="What the hosted S.H.I.T. service sees, what it keeps, and who else handles your requests." />
+    <link rel="icon" href="../web/src/brand/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./site.css" />
+    <title>Privacy · S.H.I.T.</title>
+  </head>
+  <body>
+    <header class="nav">
+      <a class="home" href="/">
+        <span class="wordmark" role="img" aria-label="S.H.I.T.">%WORDMARK%</span>
+      </a>
+    </header>
+
+    <main class="legal">
+      <h1><span class="mark">Privacy</span></h1>
+      <p class="fine">Last changed on <time datetime="2026-12-22">22 December 2026</time></p>
+
+      <p>S.H.I.T.'s hosted service is this site, <code>shit.observer</code>, and the server at <code>app.shit.observer</code> that connects your browser to the machine where <code>shit</code> runs. Axel Lijdens runs it, and is the "we" on this page. In short: we can't read your docs or comments, and we store nothing about you except what logged errors may hold.</p>
+
+      <h2>Your docs and comments</h2>
+      <p>They are end-to-end encrypted between your browser and your machine. Our server passes them along and can't read them.</p>
+
+      <h2>What our server sees</h2>
+      <ul>
+        <li><strong>An id for your installation.</strong> It is a random-looking code that links your browsers to your machine. It identifies an installation, not a person: it is made from a key <code>shit</code> creates there, says nothing about who you are, and stays the same until you reset <code>shit</code>. Our server keeps it in memory only, though an error log can hold it too ("What gets logged", below).</li>
+        <li><strong>Page addresses.</strong> A review's address holds your installation's id and the review's. It can also hold the number of a thread or comment. Our server and Cloudflare see the address when your browser loads the page from them. When you open another file from a review, its path goes in a part of the address that your browser doesn't send. An address made by an older version of the app can still send that file's path, the path of the doc you came from, and the link you followed as it is written, with any heading it names. No address sends anything else of what your docs and comments say.</li>
+        <li><strong>IP addresses.</strong> Our server uses them in memory, to limit how much one address can use. It also tells an installation the address of each browser that connects to it, and <code>shit</code> shows it to the installation's owner when a browser asks to pair.</li>
+        <li><strong>Notifications, if you turn them on.</strong> Our server gets the address your browser gave for them and the encrypted notification, passes the notification on, and keeps neither.</li>
+      </ul>
+
+      <h2>What gets logged</h2>
+      <p>Our server's own log holds errors and totals, with no installation ids and no IP addresses. The tunnel that connects it to Cloudflare has an error log. When a request fails, that log can hold the address it was for, and so your installation's id and anything else that address holds. Logged errors aren't deleted after a set time.</p>
+
+      <h2>Who else handles your requests</h2>
+      <ul>
+        <li><strong>Cloudflare</strong> stands in front of the service, so every request goes through it: it sees your IP address and the address you ask for, and can't read your docs and comments. It can also have your browser report network errors to it. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</li>
+        <li><strong>Your browser's push service</strong> (Google's, Mozilla's, Apple's or Microsoft's) delivers notifications, if you turn them on. It can't read what they say.</li>
+        <li><strong>GitHub</strong> holds <code>shit</code>'s releases, so it handles the downloads when you install or update <code>shit</code>, and its checks for updates. It sees your IP address and which files are asked for. See <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</li>
+      </ul>
+
+      <h2>Checking for updates</h2>
+      <p><code>shit</code> asks GitHub for new versions once a day, even if you don't use the hosted service for reviews. Versions 1.2.0 and older ask our server, which sends them on to GitHub. The request holds nothing about you or your installation, but it comes from your IP address, as any request does. To turn it off, put this in <code>shit</code>'s config file, which <code>shit config</code> locates. It applies the next time <code>shit</code>'s daemon starts.</p>
+      <pre><code>[update]
+check = false</code></pre>
+
+      <h2>What stays on your devices</h2>
+      <ul>
+        <li><strong>In your browser:</strong> its key, the installations it is paired with, copies of the reviews you opened, comments not sent and edits not saved yet, and your settings. To delete them, clear the browser's data for <code>app.shit.observer</code>. Comments not sent and edits not saved yet are lost, and the browser has to pair again.</li>
+        <li><strong>On the machine where <code>shit</code> runs:</strong> your reviews with their comments and versions of the docs, the paired browsers, the installation's key, <code>shit</code>'s settings and its log. <code>shit reset</code> deletes them, and <code>shit uninstall</code> removes <code>shit</code> too. Your own files stay where they are.</li>
+      </ul>
+
+      <h2>What there isn't</h2>
+      <p>No accounts, no analytics, no ads and no tracking cookies.</p>
+
+      <h2>Contact</h2>
+      <!-- email_off keeps Cloudflare from replacing the address with one only a script can show. -->
+      <p>Axel Lijdens, <!--email_off--><a href="mailto:axel.lijdens@gmail.com">axel.lijdens@gmail.com</a><!--/email_off-->. If this page changes, so does the date at the top.</p>
+    </main>
+
+    <footer>
+      <picture>
+        <source srcset="../web/src/brand/wordmark-dark.svg" media="(prefers-color-scheme: dark)" />
+        <img src="../web/src/brand/wordmark-light.svg" alt="S.H.I.T." width="52" height="24" />
+      </picture>
+      <span>Someone Has to Inspect This</span>
+      <nav aria-label="Legal">
+        <a href="/privacy" aria-current="page">Privacy</a>
+        <a href="/terms">Terms</a>
+      </nav>
+    </footer>
+  </body>
+</html>

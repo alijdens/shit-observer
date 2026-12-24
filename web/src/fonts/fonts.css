@@ -1,0 +1,21 @@
+/* The look and feel's fonts, served by the app itself, variable so
+   optical size follows the font size. Written by `make fonts`. Not for the doc's frame, whose policy
+   takes data: fonts only: it has frame/fonts.css. */
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('./BricolageGrotesque.woff2') format('woff2');
+  font-weight: 200 800;
+  font-stretch: 75% 100%;
+}
+
+@font-face {
+  font-family: 'Inter';
+  src: url('./Inter.woff2') format('woff2');
+  font-weight: 100 900;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('./JetBrainsMono.woff2') format('woff2');
+  font-weight: 100 800;
+}

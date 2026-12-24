@@ -1,0 +1,4461 @@
+@import './base.css';
+@import './syntax.css';
+
+/* Buttons that keep a look of their own rather than a kind's: tabs, the version list, list items,
+   markers and the notify switch. */
+:is(.tabs, .version-list) button,
+button:is(.list-item, .marker, .notify-switch) {
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-ui);
+}
+
+/* ⋯, the version chip and the text size button: pills of the switch's surface, without its border. The
+   padding takes the border's pixel, so each keeps the size it had with one. */
+button:is(.text-size-button, .overflow-button, .version-chip) {
+  min-height: 2rem;
+  padding: calc(0.25rem + 1px) calc(0.75rem + 1px);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-ui);
+}
+
+body {
+  font-size: var(--text-base);
+}
+
+h1 {
+  font-size: var(--text-h1);
+}
+
+.page {
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) max(1rem, env(safe-area-inset-bottom))
+    max(1rem, env(safe-area-inset-left));
+  overflow-wrap: anywhere;
+}
+
+.logo {
+  display: inline-block;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+.logo > svg {
+  display: block;
+  height: 1em;
+  width: auto;
+}
+
+/* The file's own style attribute, which the content security policy would block (Logo.tsx). */
+.logo .light .marker {
+  mix-blend-mode: multiply;
+}
+
+.logo .dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .logo .light {
+    display: none;
+  }
+
+  .logo .dark {
+    display: block;
+  }
+}
+
+.pair-card {
+  max-width: 34rem;
+  margin: var(--space-5) auto;
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--marker);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.pair-card.problem {
+  border-top-color: var(--danger);
+}
+
+.pair-card.done {
+  border-top-color: var(--live);
+}
+
+.pair-card h1 {
+  margin: 0 0 var(--space-3);
+  font: 800 var(--text-title) / 1.15 var(--font-display);
+}
+
+.pair-card p {
+  margin: 0 0 var(--space-3);
+}
+
+.pair-card code {
+  padding: 0 var(--space-1);
+  border-radius: 4px;
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.pair-card .label {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-small);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pair-code {
+  margin: var(--space-5) 0;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-field);
+  background: var(--code-bg);
+  text-align: center;
+  --copied-height: 21px;
+}
+
+.pair-code p {
+  margin: 0;
+}
+
+/* Compared at a glance with the one typed or shown where the agent runs, on a phone too. The marker
+   under it is the page's one highlight: what to look at. */
+.pair-code .code {
+  display: inline-block;
+  padding: 0 var(--space-2) 0 calc(var(--space-2) + 0.12em);
+  background: linear-gradient(transparent 58%, color-mix(in srgb, var(--marker) 80%, transparent) 58% 92%, transparent 92%);
+  font-family: var(--font-mono);
+  font-size: var(--text-pair-code);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* A button that looks like the code: it is tappable, which the icon says. */
+.pair-code button.code {
+  border: 0;
+  border-radius: 0;
+  color: inherit;
+  cursor: pointer;
+  position: relative;
+}
+
+/* Beside the code, so the code stays centred and keeps its marker. */
+.pair-code .copy-icon {
+  position: absolute;
+  top: 0.1em;
+  left: calc(100% + 0.1em);
+  width: 0.3em;
+  height: 0.3em;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+
+/* Reserves its line, so the card doesn't jump when Copied shows; the connecting placeholder reserves it
+   too, for when the code arrives. */
+.pair-code .copied {
+  min-height: var(--copied-height);
+  font-size: var(--text-ui);
+}
+
+/* As tall as the code, so the card doesn't jump when the code arrives. */
+.pair-code .connecting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(1.1 * clamp(3rem, 16vw, 4.5rem));
+  margin-bottom: var(--copied-height);
+}
+
+.pair-card .steps {
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.pair-card .steps li {
+  position: relative;
+  margin-bottom: var(--space-3);
+  padding-left: var(--space-6);
+  counter-increment: step;
+}
+
+.pair-card .steps li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  font-size: var(--text-xsmall);
+  font-weight: 600;
+  line-height: 19px;
+  text-align: center;
+}
+
+.pair-warning {
+  padding-left: var(--space-3);
+  border-left: 3px solid var(--marker-deep);
+  font-size: var(--text-ui);
+}
+
+.pair-card .waiting {
+  font-size: var(--text-ui);
+}
+
+.pair-about {
+  margin-top: var(--space-5);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.pair-about p:last-child {
+  margin-bottom: 0;
+}
+
+/* The root names the breakpoints the window is under, in rem of its own font size (breakpoints.ts);
+   wrapped in :where() so a rule weighs what it would in a media query. */
+:where(:root[data-under~='30rem']) .pair-card {
+  margin: var(--space-2) 0;
+  padding: var(--space-5) var(--space-4);
+}
+
+.app-header {
+  border-bottom: 1px solid var(--line);
+}
+
+/* A review's header stays at the top of the window as the doc scrolls, under the sheets that rise over
+   it; what sticks to the top of the review sticks under it (--bar-height, AppHeader.tsx). */
+.app-header.review-bar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--surface);
+}
+
+/* As wide as the page below it. The slots' content joins the bar's row, so on a phone the review's
+   actions can take a line of their own. */
+.app-header-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: max(0.75rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) 0.75rem max(1rem, env(safe-area-inset-left));
+  overflow-wrap: anywhere;
+}
+
+.app-header-bar[hidden] {
+  display: none;
+}
+
+/* The history's navigator in the review bar's line's place, as wide as the line, while the owner goes
+   through versions (AppHeader.tsx). Empty, it takes no room. */
+.header-navigator {
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding-inline: max(2rem, env(safe-area-inset-left)) max(2rem, env(safe-area-inset-right));
+}
+
+:root:has(.review-body.wide) :is(.page, .app-header-bar, .header-navigator, .notice-slot) {
+  max-width: var(--page-width-wide);
+}
+
+.header-slots,
+.review-header,
+.placeholder-header {
+  display: contents;
+}
+
+.app-logo {
+  margin: 0;
+  flex-shrink: 0;
+  line-height: 0;
+  color: inherit;
+}
+
+.review-header .doc-path {
+  margin: 0;
+  font-size: var(--text-base);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.review-header .doc-dir,
+.review-header .state-detail {
+  opacity: 0.7;
+  font-weight: normal;
+}
+
+/* The agent's state: a dot in the state's colour and its words. */
+.review-state,
+.placeholder-state {
+  font-size: var(--text-ui);
+}
+
+.state-dot,
+.placeholder-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-right: 0.375rem;
+  border-radius: 50%;
+  background: var(--muted);
+  vertical-align: 0.05em;
+}
+
+.review-state.listening .state-dot {
+  background: var(--live);
+}
+
+.review-state.busy .state-dot {
+  background: var(--status);
+}
+
+/* While shit can't be reached, whatever the agent's state was. */
+.review-state .state-dot.unreachable {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+
+.review-state.read-only {
+  color: var(--muted);
+}
+
+/* Another file's way back to the file it came from, at the bar's start: a header pill, ← and the file's
+   name, cut with an ellipsis before the path it leads from is. */
+.review-header .back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 14rem;
+  min-height: 2rem;
+  padding: calc(0.25rem + 1px) calc(0.75rem + 1px) calc(0.25rem + 1px) calc(0.5rem + 1px);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: inherit;
+  font-size: var(--text-ui);
+  line-height: 1;
+  text-decoration: none;
+}
+
+.review-header .back:hover {
+  background: color-mix(in srgb, currentColor 10%, var(--surface));
+}
+
+.review-header .back-arrow {
+  font-size: var(--text-icon);
+  /* The arrow sits low in its line box. */
+  translate: 0 -0.0625rem;
+}
+
+.review-header .back-name {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Moving between files (fileMove.ts): the file coming slides in from the right over the one left, which
+   stays, and Back slides the file left out to the right, over the one it returns to. Each file's page
+   moves whole, its review bar with it. */
+:root[data-file-move]::view-transition-old(root),
+:root[data-file-move]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+:root[data-file-move='in']::view-transition-new(root),
+:root[data-file-move='out']::view-transition-old(root) {
+  z-index: 1;
+  box-shadow: 0 0 24px var(--shadow);
+  animation: 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both file-slide-in;
+}
+
+:root[data-file-move='out']::view-transition-old(root) {
+  animation-name: file-slide-out;
+}
+
+@keyframes file-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes file-slide-out {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes file-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes file-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* A short fade: the file coming fades in over the one left, and Back fades the file left out. */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-file-move='in']::view-transition-new(root),
+  :root[data-file-move='out']::view-transition-old(root) {
+    box-shadow: none;
+    animation: 0.15s ease both file-fade-in;
+  }
+
+  :root[data-file-move='out']::view-transition-old(root) {
+    animation-name: file-fade-out;
+  }
+}
+
+.notice,
+.banner {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.notice p {
+  margin: 0;
+}
+
+/* The review's notices, under the bar's line and part of the header, so they stay with it as the doc
+   scrolls and what sticks under the header clears them (Notice.tsx, AppHeader.tsx). Empty, it takes no
+   room. */
+.notice-slot {
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+}
+
+.notice-group {
+  display: contents;
+}
+
+/* One line each, in the app's type: tinted with warning for what stops or limits the review, a surface
+   with a line border for the rest. */
+.notice-line {
+  margin-bottom: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-1) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  background: var(--surface);
+  color: var(--ink);
+  font: 400 var(--text-ui) / 1.45 var(--font-body);
+}
+
+.notice-line.warning {
+  border-color: color-mix(in srgb, var(--warning) 45%, var(--paper));
+  background: color-mix(in srgb, var(--warning) 12%, var(--paper));
+}
+
+.notice-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2rem;
+}
+
+.notice-line p {
+  margin: 0;
+}
+
+/* Cut to its line until expanded, which shows it whole. */
+.notice-line .notice-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notice-line.open .notice-text {
+  white-space: normal;
+}
+
+.notice-row > button {
+  flex-shrink: 0;
+}
+
+/* Like the toast's ×: the notice's ink, with no shape of its own; so is the phone's ↻. */
+.notice-line .notice-icon {
+  padding: 0 var(--space-2);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: var(--text-icon);
+  line-height: 1;
+}
+
+.notice-details {
+  padding: 0 var(--space-2) var(--space-2) 0;
+}
+
+/* On a phone the line is the button that expands the notice, so it takes the whole line but its control,
+   padding included, and the control ends about 8px from the screen's edge. */
+:where(:root[data-under~='40rem']) .notice-slot {
+  padding-inline: max(0.5rem, env(safe-area-inset-left)) max(0.5rem, env(safe-area-inset-right));
+}
+
+:where(:root[data-under~='40rem']) .notice-line {
+  padding: 0;
+}
+
+:where(:root[data-under~='40rem']) .notice-line .notice-text {
+  padding-left: var(--space-3);
+}
+
+:where(:root[data-under~='40rem']) .notice-details {
+  padding-left: var(--space-3);
+}
+
+.notice-line .notice-toggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 44px;
+  /* Room above and below its line once it's expanded and wraps; one line is still the 44px target. */
+  padding: var(--space-2) var(--space-2) var(--space-2) 0;
+  border: 0;
+  /* The line's, inside its border, so its focus ring and tap highlight follow the rounded box. */
+  border-radius: calc(var(--radius-field) - 1px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.notice-chevron {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.notice-line.open .notice-chevron {
+  transform: rotate(180deg);
+}
+
+.notice-details p {
+  margin-top: var(--space-2);
+}
+
+.notice-details .notice-title {
+  font-weight: 600;
+}
+
+.notice-details .notice-detail {
+  color: var(--muted);
+}
+
+.notice-line code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+/* What a page or panel waits on, with a marker swipe that grows behind it, holds, fades and starts again.
+   The swipe comes before the text and neither makes a
+   stacking context, so the text paints over it and the swipe multiplies with whatever is behind. */
+.busy-text {
+  position: relative;
+  display: inline-block;
+  padding: 0 var(--space-1);
+  color: var(--ink);
+}
+
+.busy-swipe {
+  --swipe-opacity: 0.8;
+  position: absolute;
+  inset: 0.1em 0;
+  border-radius: 3px 10px 4px 12px / 8px 4px 10px 5px;
+  background: var(--marker);
+  opacity: var(--swipe-opacity);
+  mix-blend-mode: multiply;
+  transform-origin: left;
+  animation: busy-swipe 1.6s cubic-bezier(0.5, 0, 0.3, 1) infinite;
+}
+
+.busy-label {
+  position: relative;
+}
+
+@keyframes busy-swipe {
+  0% {
+    transform: scaleX(0);
+    opacity: var(--swipe-opacity);
+  }
+
+  55%,
+  70% {
+    transform: scaleX(1);
+    opacity: var(--swipe-opacity);
+  }
+
+  85% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+
+  100% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+}
+
+/* index.html's busy text, centred on the page until the app renders. */
+.app-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* The ochre marker, under chalk text. */
+@media (prefers-color-scheme: dark) {
+  .busy-swipe {
+    --swipe-opacity: 0.55;
+    mix-blend-mode: normal;
+  }
+}
+
+/* The review page while it opens: faint bars and cards where its parts will be, breathing slowly. */
+.placeholder-bar,
+.placeholder-dot,
+.placeholder-card {
+  display: block;
+  animation: breathe 2.4s ease-in-out infinite;
+}
+
+.placeholder-bar {
+  height: 0.75rem;
+  border-radius: var(--radius-pill);
+  background: var(--line);
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.placeholder-path {
+  width: 12rem;
+  max-width: 40vw;
+  height: 1rem;
+}
+
+/* A line of the state's text, its dot and its words. */
+.placeholder-state {
+  display: inline-flex;
+  align-items: center;
+}
+
+.placeholder-dot {
+  background: var(--line);
+}
+
+.placeholder-words {
+  width: 6rem;
+}
+
+/* The size of the version chip of a doc just updated, which stands after the state. */
+.placeholder-chip {
+  flex-shrink: 0;
+  width: 8rem;
+  height: max(2rem, calc(var(--text-ui) * 1.5 + 0.5rem + 2px));
+}
+
+/* As tall as the switch and the chip: their line, padding and border, or their minimum height. */
+.placeholder-switch,
+.placeholder-threads-button {
+  width: 10.6875rem;
+  height: max(2rem, calc(var(--text-ui) * 1.5 + 0.5rem + 2px));
+}
+
+.placeholder-threads-button {
+  width: 6rem;
+}
+
+.placeholder-doc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 24rem;
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.placeholder-doc .heading {
+  width: 55%;
+  height: 1.5rem;
+  margin-bottom: var(--space-2);
+}
+
+.placeholder-doc .short {
+  width: 70%;
+}
+
+.placeholder-doc .busy-text {
+  align-self: center;
+  margin-block: auto;
+}
+
+.placeholder-threads {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.placeholder-card {
+  height: 7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.placeholder-card + .placeholder-card {
+  height: 9rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .busy-swipe,
+  .placeholder-bar,
+  .placeholder-dot,
+  .placeholder-card {
+    animation: none;
+  }
+}
+
+.review nav {
+  margin-bottom: 1rem;
+}
+
+/* Past the doc column by the gutter on each side, which the frame's body is padded by, so the doc's words
+   are where the column is. */
+.doc-frame {
+  display: block;
+  width: calc(100% + 2 * var(--doc-gutter));
+  margin-inline: calc(-1 * var(--doc-gutter));
+  border: 0;
+}
+
+/* The frame, pinned over the whole viewport while it shows one diagram or table full screen. */
+.doc-frame.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100%;
+  margin: 0;
+  height: 100%;
+}
+
+html.doc-fullscreen {
+  overflow: hidden;
+}
+
+/* Threads. On a wide screen they sit in a column beside the doc, each level with its passage; on a
+   narrower one they open as sheets over the doc. */
+.review-body.wide {
+  display: grid;
+  grid-template-columns: minmax(0, var(--doc-column)) var(--threads-column);
+  column-gap: 2rem;
+}
+
+.doc-area {
+  position: relative;
+  min-width: 0;
+}
+
+/* The bottom bar's room below the doc, or the navigator's in its place (ThreadsView sets its height); an
+   open sheet's height takes its place, and the room shown as a sheet went stays (--kept-room) until the
+   doc scrolls back up. */
+.review-body.narrow {
+  padding-bottom: max(calc(var(--bottom-bar-height, 3.75rem) + 0.75rem), var(--kept-room, 0px));
+}
+
+/* Room for the markers beside the passages. */
+.review-body.narrow .doc-area {
+  padding-right: 2.75rem;
+}
+
+.threads-track {
+  position: relative;
+}
+
+/* One yellow sticker in the Comment style, its arrows and its count bare buttons inside it. */
+.unread-stepper {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: var(--radius-pill);
+  background: var(--comment-bg);
+  color: var(--comment-ink);
+  box-shadow: 0 2px 0 var(--comment-ink);
+}
+
+.unread-stepper button {
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: var(--text-small);
+}
+
+.unread-stepper .unread-arrow {
+  position: relative;
+  font-size: var(--text-icon);
+  line-height: 1;
+}
+
+.unread-stepper .unread-count {
+  padding-inline: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.unread-stepper button:focus-visible {
+  outline-color: var(--comment-ink);
+  outline-offset: -3px;
+}
+
+/* Tell Claude (2): its count in parentheses, as Threads (n) has it. On a phone it's at the bottom bar's end. */
+button.tell-agent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.bottom-bar .tell-agent {
+  margin-left: auto;
+}
+
+/* With the Unread stepper, a phone's bar has no room for the three on one line. */
+.review .bottom-bar:has(.tell-agent) {
+  flex-wrap: wrap;
+}
+
+/* An agent's name can be 32 characters long. A box in the label's line, for the space before the count to be
+   the font's, as in Threads (n). */
+.tell-name {
+  display: inline-block;
+  vertical-align: top;
+  max-width: 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tell-agent .icon {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+
+/* A key's hint, shown only while its button is hovered or focused from the keyboard: under a stepper's
+   arrow, beside the Comment button. */
+.key-hint {
+  position: absolute;
+  z-index: 1;
+  visibility: hidden;
+  padding: 1px 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--muted);
+  font-family: var(--font-body);
+  font-size: var(--text-tiny);
+  font-weight: 400;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+:hover > .key-hint,
+:focus-visible > .key-hint {
+  visibility: visible;
+}
+
+.unread-stepper .key-hint {
+  top: calc(100% + var(--space-1));
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.column-box {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+
+.threads-column.listing .thread-list {
+  position: sticky;
+  top: calc(1rem + var(--bar-height, 0px));
+  max-height: calc(100vh - 2rem - var(--bar-height, 0px));
+  overflow: auto;
+}
+
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+/* The pick-one control (Switch.tsx), as tall as the version chip beside it. An option's clear border
+   insets the chosen one's grey from the pill's line, and is part of its touch target. */
+.switch {
+  display: inline-flex;
+  min-height: max(2rem, calc(var(--text-ui) * 1.5 + 0.5rem + 2px));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+}
+
+.switch :is(button, label) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--space-3);
+  border: 2px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent padding-box;
+  color: var(--ink);
+  font: 600 var(--text-small) / 1.2 var(--font-body);
+  cursor: pointer;
+}
+
+.switch :is(button[aria-pressed='true'], label:has(input:checked)) {
+  background-color: color-mix(in srgb, var(--line) 70%, var(--paper));
+}
+
+/* Each of the text size's As in a cell of one width. */
+.switch label {
+  position: relative;
+  min-width: 2.5rem;
+  padding-inline: var(--space-1);
+}
+
+/* The label shows which is chosen, and takes the focus ring. */
+.switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.switch label:has(input:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+/* Threads in the review bar on a desktop, pressed while the list is open: tinted as the switch's
+   chosen option, its label as wide as before. */
+.threads-button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--line) 70%, var(--paper));
+}
+
+.notify-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  text-align: start;
+}
+
+.notify-switch[aria-disabled='true'] {
+  opacity: 0.6;
+}
+
+/* Wraps where the switch that takes its place does and is as tall, so that what is under it doesn't move: the
+   room at its end is the switch's side paddings and borders, its track and the gap. */
+.merge-label {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-height: 2rem;
+  padding: calc(0.25rem + 1px) calc(3.75rem + 2px) calc(0.25rem + 1px) 0;
+}
+
+.notify-switch .track {
+  position: relative;
+  flex: none;
+  width: 1.75rem;
+  height: 1rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 25%, transparent);
+}
+
+.notify-switch .track::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(1rem - 4px);
+  height: calc(1rem - 4px);
+  border-radius: 50%;
+  background: var(--surface);
+  transition: transform 0.15s;
+}
+
+.notify-switch[aria-checked='true'] .track {
+  background: var(--live);
+}
+
+.notify-switch[aria-checked='true'] .track::after {
+  transform: translateX(0.75rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notify-switch .track::after {
+    transition: none;
+  }
+}
+
+/* Why notifications can't work, or failed, under the switch. */
+.notify-why {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+/* The text size control, last of the header's actions on pages other than a review, and at their end, on
+   a line of its own too. Its steps open under the actions, at their end, as the review bar's ⋯ panel
+   does. */
+.header-actions {
+  position: relative;
+}
+
+.text-size {
+  margin-left: auto;
+}
+
+.text-size-button {
+  padding-inline: calc(0.5rem + 1px);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.text-size-button small {
+  font-size: 0.7em;
+}
+
+.text-size-button[aria-expanded='true'] {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.text-size-menu {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  display: block;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 4px 16px var(--shadow);
+  text-align: start;
+  white-space: nowrap;
+}
+
+/* The review bar's ⋯, at the bar's end. Its panel opens under it, at the bar's end, on a phone as a sheet
+   (AppHeader.tsx). */
+.overflow-button {
+  padding-inline: calc(0.5rem + 1px);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.overflow-button[aria-expanded='true'] {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.overflow-panel {
+  font-size: var(--text-ui);
+  text-align: start;
+  white-space: normal;
+}
+
+.overflow > .overflow-panel,
+.chip-panel {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 0.25rem);
+  right: 0;
+  width: 18rem;
+  max-width: calc(100vw - 2rem);
+  /* Scrolls, as a phone's sheet does, where the window is short, as a phone on its side. */
+  max-height: calc(100dvh - var(--bar-height, 3rem) - var(--space-3));
+  overflow-y: auto;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 4px 16px var(--shadow);
+}
+
+.overflow-items {
+  display: contents;
+}
+
+/* Home, always there, is last, so only it goes without a divider under it. */
+.overflow-item {
+  display: block;
+  margin: 0;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+:is(.overflow-label, .text-size-title) {
+  display: block;
+  margin-bottom: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+/* The bar cuts its own copy short; this one wraps. */
+.review-bar .overflow-panel .review-state {
+  overflow: visible;
+  white-space: normal;
+}
+
+.overflow-path {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.overflow-home {
+  border-bottom: 0;
+  color: inherit;
+  font-weight: 600;
+}
+
+/* An item folded from the bar shows in ⋯ instead (ReviewScreen.tsx): the path's folder as the whole
+   path, the agent's words as its state, the version chip's age, the view switch. The steps are the bar's width, so a width
+   always gives the same bar; they leave room for the version chip and, on a desktop, Threads and the
+   stepper. A phone folds them all. What the owner reads and
+   discusses with least folds first. */
+.overflow-items > :is(.overflow-path, .overflow-state, .overflow-age, .overflow-view) {
+  display: none;
+}
+
+/* The doc's version chip, after the agent's state (VersionChip.tsx). It never folds: its age does. Its
+   menu opens under it, a card as ⋯'s panel is. */
+.version-chip-box {
+  position: relative;
+  flex-shrink: 0;
+}
+
+button.version-chip {
+  white-space: nowrap;
+}
+
+.version-chip .chip-version {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+.version-chip .chip-age {
+  color: var(--muted);
+}
+
+.chip-panel {
+  right: auto;
+  left: 0;
+}
+
+.chip-menu {
+  font-size: var(--text-ui);
+  text-align: start;
+  white-space: normal;
+}
+
+.chip-who {
+  margin: 0;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.chip-menu [role='menu'] {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) 0;
+}
+
+button.chip-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 2rem;
+  padding: 0.25rem var(--space-2);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+button.chip-item:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+/* The device and the tag go under who it was and when, which take the menu's width. */
+button.chip-version-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, auto) minmax(auto, 1fr) auto;
+  row-gap: 0;
+  white-space: nowrap;
+}
+
+.chip-version-item > .version-by {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* An item across a flexible column has no minimum of its own, and a long agent's name would take its room. */
+.chip-version-item > .version-time {
+  grid-column: 3 / -1;
+  min-width: max-content;
+}
+
+.chip-version-item > .tag {
+  grid-area: 2 / 4;
+}
+
+.chip-version-item > .version-device {
+  grid-area: 2 / 2 / auto / 4;
+  font-size: var(--text-small);
+}
+
+/* The device wrote its description, so one too long is cut. */
+.version-device {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip-version-item .version-time {
+  color: var(--muted);
+}
+
+.chip-menu > p:not(.chip-who) {
+  margin: 0 0 var(--space-2);
+}
+
+.status-error {
+  margin: 0;
+  color: var(--danger);
+}
+
+/* What changed since the owner last looked, in the colour "Show changes" uses: the chip while there is
+   some, and the way into it. */
+button:is(.unseen, .version-chip.new) {
+  background: var(--change);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The navigator through versions: what the doc shows (the changes since a version, an older version, a
+   comparison) and the controls to go through it. In the review bar's line's place with the threads column
+   beside the doc, in the bottom bar's below it (ThreadsView). */
+.changes-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+/* It takes the focus from the chip that opened it so a screen reader says what it shows, but it isn't a
+   control, so it draws no ring, which the window's edge would cut. */
+.changes-bar:focus {
+  outline: none;
+}
+
+.header-navigator .changes-bar {
+  min-height: calc(3rem - 1px);
+  padding-block: 0.375rem;
+}
+
+.bottom-bar .changes-bar {
+  flex: 1;
+  min-width: 0;
+  gap: 0.5rem;
+}
+
+.changes-span {
+  margin: 0;
+  font-size: var(--text-ui);
+}
+
+.changes-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.changes-count {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-ui);
+}
+
+.review {
+  position: relative;
+}
+
+/* The versions, opened by the version chip's All versions: in the threads column's place on a desktop,
+   kept in view as the doc scrolls, and a sheet from the bottom narrower. */
+.versions {
+  overflow: auto;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+}
+
+.versions-column .versions {
+  position: sticky;
+  top: calc(1rem + var(--bar-height, 0px));
+  max-height: calc(100vh - 2rem - var(--bar-height, 0px));
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.versions-sheet {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  /* Over the threads' bar and sheets, as its backdrop is. */
+  z-index: 5;
+  max-height: 75vh;
+  max-height: 75dvh;
+  overscroll-behavior: contain;
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  box-shadow: 0 -4px 20px var(--shadow);
+}
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  background: var(--scrim);
+}
+
+.versions header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.versions h2 {
+  margin: 0;
+  font-size: var(--text-base);
+}
+
+.version-list {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.version-list button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  width: 100%;
+  border: 0;
+  text-align: left;
+}
+
+.version-list button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.version-number {
+  font-weight: 600;
+}
+
+.version-time {
+  opacity: 0.7;
+}
+
+.tag {
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  font-size: var(--text-xsmall);
+  background: var(--change);
+}
+
+.compare {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+
+.compare select {
+  min-height: 2rem;
+}
+
+.review textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+/* In a phone's sheet, whose buttons are in the bottom bar, a line of its own under the field. */
+.sheet form > .send-notes {
+  margin-top: 0.25rem;
+}
+
+/* Its two notes wrap onto two lines where the buttons leave too little room, rather than squeezing them. */
+.send-notes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 0.5rem;
+  min-width: 0;
+  margin-right: auto;
+  font-size: var(--text-xsmall);
+}
+
+.actions > button {
+  flex-shrink: 0;
+}
+
+.send-hint {
+  opacity: 0.7;
+}
+
+.characters-left {
+  color: var(--muted);
+}
+
+.characters-left.over {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* No keyboard to press it with. */
+@media (hover: none) and (pointer: coarse) {
+  .send-hint {
+    display: none;
+  }
+}
+
+.thread,
+.composer {
+  margin-bottom: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: var(--text-doc);
+}
+
+.thread {
+  position: relative;
+  cursor: default;
+}
+
+.thread.active,
+.composer {
+  border-color: var(--ink);
+  box-shadow: 0 2px 10px var(--shadow);
+}
+
+/* Beside the doc, the open card steps toward it, as a phone's open marker does. A translate, so the cards
+   around it don't reflow. */
+.review-body.wide .thread {
+  transition: translate 0.2s ease-out;
+}
+
+.review-body.wide .thread.active {
+  translate: -10px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review-body.wide .thread {
+    transition: none;
+  }
+}
+
+/* The open card's bar (CardBar.tsx): a row of its own at the card's top, over the card's own top edge, which
+   it draws again. It sticks at the top of the box the card scrolls in, the comments scrolling under it, and then is the card's top edge. --bar-gap: the room it keeps above itself
+   once it sticks, in the page's colour, which hides what scrolls there and what shows beside its corners. */
+.card-bar {
+  --bar-gap: 6px;
+  --card-edge: 1px;
+  position: sticky;
+  top: var(--bar-height, 0px);
+  z-index: 1;
+  margin: calc(-0.6rem - 1px - var(--bar-gap)) calc(-0.75rem - 1px) 0.5rem calc(-0.75rem - var(--card-edge));
+  padding-top: var(--bar-gap);
+  background: linear-gradient(var(--paper), var(--paper)) top / 100% calc(var(--bar-gap) + 8px) no-repeat;
+}
+
+/* At the box's top edge: what sticks in a box that scrolls sticks under the box's padding. */
+.column-box.held .card-bar {
+  top: calc(0px - var(--held-room-above, 0px));
+}
+
+.thread:is(.render-problem, .edit-conflict) .card-bar {
+  --card-edge: 3px;
+}
+
+/* On the card's background, glowing with it. */
+.card-bar-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--ink);
+  border-bottom-color: var(--line);
+  border-radius: 8px 8px 0 0;
+  background-color: var(--surface);
+  box-shadow: 0 4px 6px -4px var(--shadow);
+}
+
+.thread.glow .card-bar-row {
+  animation: glow 1s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thread.glow .card-bar-row {
+    animation: glow-tint 1s step-end;
+  }
+}
+
+.thread.render-problem .card-bar-row {
+  border-left: 3px solid var(--danger);
+}
+
+.thread.edit-conflict .card-bar-row {
+  border-left: 3px solid var(--warning);
+}
+
+.card-bar .thread-number {
+  color: var(--ink);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+
+.card-bar-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.review .card-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.card-bar .icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* First message: it comes down from under the bar, over the card's text, while the owner scrolls the card up. */
+.review .card-bar .first-message {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 50%;
+  padding: 4px 12px;
+  border: 0;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 2px 8px var(--shadow);
+  font-size: var(--text-xsmall);
+  translate: -50% -0.5rem;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.15s ease-out,
+    translate 0.15s ease-out,
+    visibility 0.15s;
+}
+
+.review .card-bar .first-message.shows {
+  translate: -50% 0;
+  visibility: visible;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review .card-bar .first-message {
+    translate: -50% 0;
+    transition: none;
+  }
+}
+
+/* The new replies' button (NewReplies.tsx): at the bottom of what shows of the card, over its text and taking no
+   room in it. */
+.new-below {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  height: 0;
+}
+
+.review .new-below button {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 0;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 2px 8px var(--shadow);
+  font-size: var(--text-xsmall);
+  white-space: nowrap;
+  translate: -50% 0.5rem;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.15s ease-out,
+    translate 0.15s ease-out,
+    visibility 0.15s;
+}
+
+.review .new-below button.shows {
+  translate: -50% 0;
+  visibility: visible;
+  opacity: 1;
+}
+
+.new-below .icon {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review .new-below button {
+    translate: -50% 0;
+    transition: none;
+  }
+}
+
+.resolved-by {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: var(--text-ui);
+}
+
+.resolved-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0.5rem;
+}
+
+.quote {
+  margin: 0 0 0.5rem;
+  padding: 0.1rem 0.5rem;
+  border-left: 3px solid color-mix(in srgb, currentColor 30%, transparent);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  white-space: pre-wrap;
+  opacity: 0.8;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.passage-note p {
+  margin: 0 0 0.25rem;
+  font-size: var(--text-small);
+  opacity: 0.8;
+}
+
+.passage-note.placing {
+  margin: 0 0 0.25rem;
+  font-size: var(--text-small);
+  font-style: italic;
+  opacity: 0.7;
+}
+
+/* A changed or removed passage: one quiet line, the toggle for Then and Now at its end. */
+.passage-note .passage-flag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 var(--space-2);
+  font: 600 var(--text-xsmall) / 1.4 var(--font-body);
+  color: var(--warning);
+  opacity: 1;
+}
+
+.passage-flag .icon,
+.show-in-doc .icon,
+.tap-options .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.passage-flag .compare-toggle {
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.passage-flag .compare-toggle[aria-expanded='true'] {
+  color: var(--ink);
+}
+
+.passage-compare {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-field);
+  background: var(--code-bg);
+}
+
+.passage-note .passage-compare p {
+  opacity: 1;
+}
+
+.passage-compare .compare-label {
+  margin: 0 0 2px;
+  font: 600 var(--text-xsmall) / 1.4 var(--font-body);
+  color: var(--muted);
+}
+
+.passage-compare .compare-text {
+  margin: 0;
+  font: var(--text-small) / 1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.passage-compare .compare-text + .compare-label {
+  margin-top: var(--space-2);
+}
+
+/* The tints "Show changes" draws in the doc (frame.css): gone words struck on `removed`, new ones on `change`. */
+.passage-compare del {
+  background: var(--removed);
+  text-decoration: line-through;
+  text-decoration-color: var(--danger);
+}
+
+.passage-compare ins {
+  background: var(--change);
+  text-decoration: none;
+}
+
+.passage-compare .show-in-doc {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--space-2);
+}
+
+.comments {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.comment + .comment {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+}
+
+.more-replies {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  font-size: var(--text-small);
+  opacity: 0.7;
+}
+
+.more-replies + .comment {
+  margin-top: 0.25rem;
+}
+
+/* The comments an open card folds: a rule across the card with their count in its middle, all of it the
+   button. */
+.other-replies {
+  margin-top: 0.5rem;
+}
+
+.other-replies button {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.25rem 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--text-xsmall);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.other-replies button::before,
+.other-replies button::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+}
+
+.other-replies button:hover {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  color: var(--ink);
+}
+
+.other-replies button:focus-visible {
+  outline-offset: 0;
+  color: var(--ink);
+}
+
+.other-replies + .comment {
+  margin-top: 0.5rem;
+}
+
+/* A render problem's card: a device's reports of a block it couldn't draw, marked apart from the owner's
+   threads. */
+.thread.render-problem {
+  border-left: 3px solid var(--danger);
+}
+
+.thread-kind {
+  margin: 0 0 0.35rem;
+  color: var(--danger);
+  font-size: var(--text-xsmall);
+  font-weight: 600;
+}
+
+/* A kind of thread this app doesn't know, which is no problem of the doc's. */
+.thread-kind.unknown {
+  color: var(--warning);
+}
+
+/* An edit conflict's card, in amber as its passage is hatched: the owner's edit the agent merges, which the
+   owner can settle by hand. */
+.thread.edit-conflict {
+  border-left: 3px solid var(--warning);
+}
+
+.thread-kind.conflict-kind {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--warning);
+}
+
+.list-item .thread-kind.conflict-kind {
+  display: inline;
+}
+
+.conflict-pill {
+  padding: 0.05rem 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--paper));
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--warning) 12%, var(--paper));
+}
+
+.conflict-status {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-small);
+}
+
+.conflict {
+  margin-top: var(--space-2);
+}
+
+.conflict-text {
+  margin: 0 0 var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-field);
+  background: var(--code-bg);
+}
+
+.conflict-text p {
+  margin: 0;
+}
+
+.conflict-label {
+  margin-bottom: 2px;
+  color: var(--muted);
+  font: 600 var(--text-xsmall) / 1.4 var(--font-body);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.conflict-body,
+.conflict .reply-part {
+  font: var(--text-small) / 1.5 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The tints "Show changes" draws in the doc, as the passage note's panel draws them. */
+.conflict-body del {
+  background: var(--removed);
+  text-decoration: line-through;
+  text-decoration-color: var(--danger);
+}
+
+.conflict-body ins {
+  background: var(--change);
+  text-decoration: none;
+}
+
+.conflict .reply-part {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  background: var(--surface);
+}
+
+.review .conflict .reply-part textarea {
+  font: inherit;
+}
+
+.conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.conflict-note {
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  font-size: var(--text-xsmall);
+}
+
+.device-tag {
+  padding: 0 0.4rem;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 999px;
+  font-size: var(--text-xsmall);
+  opacity: 0.8;
+}
+
+/* What the browser and the renderer said, as they said it. */
+.report-text {
+  margin: 0.1rem 0 0;
+  font-family: var(--font-mono);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+/* The text's size, so the label over its end is sized and placed in its lines. */
+.comment-body {
+  position: relative;
+}
+
+.comment-body.report {
+  font-size: var(--text-small);
+}
+
+/* About 3 lines of a previewed comment, whatever markdown it holds. One that goes on fades a sliver of the 4th
+   and has "…more" over the end of the 3rd: where the cut falls on a gap, the fade covers blank space and
+   only the label says there's more. */
+.thread.preview :is(.comment-text, .report-text) {
+  max-height: 5.25em;
+  overflow: hidden;
+}
+
+.thread.preview :is(.comment-text, .report-text)[data-more] {
+  mask-image: linear-gradient(to bottom, currentColor 4.5em, transparent 5.25em);
+}
+
+/* On the card's background, which the text under it fades into; glowing with what's under it. */
+.more-label {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding-left: 2em;
+  background-color: var(--surface);
+  mask-image: linear-gradient(to right, transparent, currentColor 2em);
+  font-family: var(--font-body);
+  font-weight: 600;
+  line-height: 1.5;
+  user-select: none;
+}
+
+.thread.preview .more-label {
+  bottom: 0.75em;
+}
+
+/* Open in the column, a comment taller than about a third of the window scrolls inside itself, marked as
+   going on until scrolled to its end. The label lets the wheel through to the text under it. */
+.thread.scrolls-long :is(.comment-text, .report-text) {
+  max-height: 33vh;
+  overflow-y: auto;
+}
+
+.thread.scrolls-long :is(.comment-text, .report-text)[data-more] {
+  mask-image: linear-gradient(to bottom, currentColor calc(100% - 0.75em), transparent);
+}
+
+.thread.scrolls-long .more-label {
+  pointer-events: none;
+}
+
+/* A long comment, a reply or comment box past 15 lines and the open card scroll with a thin rounded thumb in muted ink, with
+   no track, border or arrows.
+   Chromium draws the shape only with its own pseudo-elements, which setting the standard properties turns
+   off, so those are for the browsers without them (Firefox). */
+@supports not selector(::-webkit-scrollbar) {
+  .thread.scrolls-long :is(.comment-text, .report-text),
+  .reply-box,
+  .review .reply-part textarea,
+  .rich-text,
+  .column-box.held {
+    scrollbar-width: thin;
+    scrollbar-color: var(--muted) transparent;
+  }
+}
+
+:is(.thread.scrolls-long :is(.comment-text, .report-text), .reply-box, .review .reply-part textarea, .rich-text, .column-box.held)::-webkit-scrollbar {
+  width: 0.5rem;
+  height: 0.5rem;
+  background: transparent;
+}
+
+:is(.thread.scrolls-long :is(.comment-text, .report-text), .reply-box, .review .reply-part textarea, .rich-text, .column-box.held)::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--muted) padding-box;
+}
+
+:is(.thread.scrolls-long :is(.comment-text, .report-text), .reply-box, .review .reply-part textarea, .rich-text, .column-box.held)::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.glow .more-label {
+  animation: glow 1s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow .more-label {
+    animation: glow-tint 1s step-end;
+  }
+}
+
+.comment-meta {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.comment-author {
+  font-weight: 600;
+}
+
+/* The name that starts a comment, not the one before a list row's last comment. */
+.comment-meta .comment-author {
+  color: var(--status);
+  font-size: var(--text-ui);
+}
+
+/* A thread's number, quiet beside what's around it: at the end of the first comment's line on a card, in
+   ink as a sheet's title, on a list row's state line. */
+.thread-number {
+  color: var(--muted);
+  font-size: var(--text-xsmall);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.comment-meta .thread-number {
+  margin-left: auto;
+}
+
+.new-badge {
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--comment-bg);
+  color: var(--comment-ink);
+  font-size: var(--text-xsmall);
+}
+
+/* A comment's markdown, in the doc's type at the card's size; a line break shows as typed. */
+.comment-text {
+  margin: 0.1rem 0 0;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+/* The comment box's editor draws what it holds with these too. */
+:is(.comment-text, .rich-text) :is(p, pre, ul, ol, hr, .comment-table) {
+  margin: 0.35rem 0;
+}
+
+:is(.comment-text, .rich-text) :is(p, pre, ul, ol, hr, blockquote, .comment-table):first-child {
+  margin-top: 0;
+}
+
+:is(.comment-text, .rich-text) :is(p, pre, ul, ol, hr, blockquote, .comment-table):last-child {
+  margin-bottom: 0;
+}
+
+:is(.comment-text, .rich-text) .comment-heading {
+  font-family: var(--font-display);
+  font-weight: 700;
+  line-height: 1.2;
+  font-size: 1.05em;
+}
+
+:is(.comment-text, .rich-text) .comment-heading.level-1 {
+  font-size: 1.2em;
+}
+
+:is(.comment-text, .rich-text) .comment-heading.level-2 {
+  font-size: 1.125em;
+}
+
+:is(.comment-text, .rich-text) :is(ul, ol) {
+  padding-left: 1.4em;
+}
+
+:is(.comment-text, .rich-text) li > p {
+  margin: 0;
+}
+
+.comment-text li.task {
+  list-style: none;
+}
+
+.comment-text .task-check {
+  margin: 0 0.35em 0 -1.2em;
+  user-select: none;
+}
+
+:is(.comment-text, .rich-text) a {
+  color: var(--link);
+}
+
+/* Shown, not followed: the URL is its title. */
+:is(.comment-text, .rich-text) a.not-followed {
+  text-decoration: underline dotted;
+  cursor: help;
+}
+
+/* To a passage gone from the doc. */
+.comment-text a.gone .icon {
+  width: 0.875em;
+  height: 0.875em;
+  margin-right: 0.2em;
+  vertical-align: -0.1em;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* In the box, a link is text being written. */
+.rich-text a.not-followed {
+  cursor: text;
+}
+
+:is(.comment-text, .rich-text) code,
+:is(.comment-text, .rich-text) pre {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+
+:is(.comment-text, .rich-text) pre code {
+  font-size: inherit;
+}
+
+:is(.comment-text, .rich-text) :not(pre) > code {
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  background: var(--code-bg);
+}
+
+:is(.comment-text, .rich-text) pre {
+  padding: 0.5rem 0.75rem;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--code-bg);
+  line-height: 1.45;
+  white-space: pre;
+}
+
+.comment-text hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.comment-table {
+  overflow-x: auto;
+}
+
+.comment-table table {
+  border-collapse: collapse;
+}
+
+.comment-table :is(th, td) {
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--line);
+}
+
+/* A quote in a comment is shown whole, unlike the passage's. */
+.quote.whole {
+  display: block;
+  margin: 0.25rem 0;
+  -webkit-line-clamp: none;
+  overflow: visible;
+}
+
+/* The doc's passage in a phone's sheet (PassageQuote.tsx): in the doc's type, with marker strokes behind its
+   lines. Its text is what's cut, so the strokes, which reach past it by the padding, aren't. */
+.quote.passage-quote {
+  position: relative;
+  display: block;
+  margin: 0 0 0.5rem;
+  padding: 2px 4px;
+  border-left: 0;
+  overflow: visible;
+  color: var(--ink);
+  font: 400 var(--text-base) / 1.7 var(--font-body);
+  overflow-wrap: anywhere;
+  opacity: 1;
+}
+
+.passage-text {
+  position: relative;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.cut-quote {
+  cursor: pointer;
+}
+
+.cut-quote .passage-text {
+  -webkit-line-clamp: 2;
+}
+
+.cut-quote.whole .passage-text {
+  display: block;
+}
+
+.passage-strokes {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+/* An open thread's passes and opacities (frame/frame.css). Behind the text, they need no blend mode. */
+.passage-strokes path {
+  fill: var(--marker-deep);
+}
+
+.passage-strokes path:nth-child(1) {
+  fill: var(--marker);
+  opacity: 0.85;
+}
+
+.passage-strokes path:nth-child(2) {
+  opacity: 0.75;
+}
+
+.passage-strokes path:nth-child(3) {
+  opacity: 0.6;
+}
+
+@media (prefers-color-scheme: dark) {
+  .passage-strokes path:nth-child(1) {
+    opacity: 0.6;
+  }
+
+  .passage-strokes path:nth-child(2) {
+    opacity: 0.45;
+  }
+
+  .passage-strokes path:nth-child(3) {
+    opacity: 0.35;
+  }
+}
+
+.delivery,
+.agent-working,
+.draft-line {
+  margin: 0.15rem 0 0;
+  font-size: var(--text-xsmall);
+}
+
+.draft-line {
+  margin-top: 0.5rem;
+}
+
+.delivery.sending {
+  font-style: italic;
+}
+
+.agent-working {
+  margin-top: 0.5rem;
+  font-style: italic;
+}
+
+/* The state's icon, the one of the phone's marker, then its words, yellow so they stand out. */
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--status);
+}
+
+/* How many new replies the thread has, on the card's top-right corner, over its bar: the Comment button's
+   yellow, with a thin ink ring so it stands off a light card. A phone's dot stays blue. */
+.new-count {
+  position: absolute;
+  top: -0.5rem;
+  right: -0.5rem;
+  z-index: 2;
+  box-sizing: border-box;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.3rem;
+  border-radius: 999px;
+  background: var(--comment-bg);
+  box-shadow: inset 0 0 0 1px var(--comment-ink), 0 0 0 2px var(--paper);
+  color: var(--comment-ink);
+  font-size: var(--text-xsmall);
+  font-weight: 600;
+  line-height: 1.25rem;
+  text-align: center;
+}
+
+.reply {
+  margin-top: 0.5rem;
+}
+
+/* One field to the eye: quotes and the text parts around them. A reply that
+   quotes has several text parts, so the box as a whole also stops at 15 lines of its text, and scrolls past
+   that. */
+.reply-box {
+  max-height: calc(15lh + 0.8rem + 2px);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  background: var(--surface);
+}
+
+.sheet .reply-box {
+  font-size: var(--text-base);
+}
+
+.reply-box:has(textarea:focus-visible, .rich-text:focus-visible) {
+  outline: 2px solid var(--ink);
+}
+
+/* The comment box's editor (commentEditor/CommentEditor.tsx): 3 lines tall at least, growing with its text up
+   to 15, then scrolling inside, what it holds drawn as a card's comment is. */
+.rich-box {
+  line-height: 1.5;
+}
+
+.sheet .rich-box {
+  font-size: var(--text-base);
+}
+
+.rich-text {
+  position: relative;
+  min-height: calc(3lh + 0.8rem);
+  max-height: calc(15lh + 0.8rem);
+  padding: 0.4rem 0.5rem;
+  overflow-y: auto;
+  outline: none;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font-variant-ligatures: none;
+}
+
+/* A reply's text parts: 2 lines tall at least while there is only one, 1 under a quote. */
+.reply-text .rich-text {
+  min-height: calc(1lh + 0.8rem);
+}
+
+.reply-text.alone .rich-text {
+  min-height: calc(2lh + 0.8rem);
+}
+
+.rich-text.empty::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* What ProseMirror adds for the browser's caret. */
+.rich-text img.ProseMirror-separator {
+  display: inline;
+  margin: 0;
+}
+
+/* The text field and a hidden copy of its text share one cell, so the field grows with its text, up to 15
+   lines (its padding on top) and scrolls inside past that. */
+.reply-part {
+  display: grid;
+}
+
+.reply-part::after {
+  content: attr(data-value) ' ';
+  visibility: hidden;
+  font: inherit;
+  max-height: calc(15lh + 0.8rem);
+  overflow: hidden;
+}
+
+.reply-part::after,
+.review .reply-part textarea {
+  grid-area: 1 / 1;
+  padding: 0.4rem 0.5rem;
+  border: 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+/* Under 15 lines the field's overflow stays hidden, so the moment its text has a new line and the copy doesn't
+   yet never shows a scrollbar. GrowingField marks the part full once the field is at 15 lines. */
+.review .reply-part textarea {
+  overflow: hidden;
+  background: transparent;
+  resize: none;
+  outline: none;
+}
+
+.review .reply-part.full textarea {
+  overflow-y: auto;
+}
+
+.sheet .reply-part::after {
+  font-size: var(--text-base);
+}
+
+.reply-quote {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0.25rem 0.25rem 0 0.5rem;
+}
+
+.reply-quote .quote {
+  flex: 1;
+  margin: 0;
+  cursor: text;
+}
+
+.review .remove-quote {
+  padding: 0 0.4rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-icon);
+  line-height: 1.2;
+}
+
+@media (pointer: coarse) {
+  .review .remove-quote {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+.quote-button {
+  position: absolute;
+  z-index: 1;
+}
+
+.not-kept {
+  margin: 0.25rem 0 0;
+  font-size: var(--text-small);
+  color: var(--danger);
+}
+
+.count {
+  padding: 0 0.15em;
+  border-radius: var(--radius-pill);
+}
+
+/* As wide by the doc's right edge as anywhere: measured squeezed against the area's edge, it would wrap
+   into a circle, or grow into a phone's markers' room once it's placed clear of the edge. */
+.comment-button {
+  position: absolute;
+  z-index: 1;
+  width: max-content;
+}
+
+/* A phone's tap options where the doc takes edits: Comment, then a small button opening a menu of what edits
+   it (ThreadsView.tsx, EditMenu), in one row. */
+.comment-button.tap-options {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tap-edit {
+  position: relative;
+}
+
+/* Under the button and its menu, over the rest: a tap outside closes the menu, and the doc never gets it. */
+.tap-menu-backdrop {
+  position: fixed;
+  inset: 0;
+}
+
+.review .tap-edit-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 var(--space-2);
+  /* Over the doc's text, which would show through. */
+  background: var(--surface);
+}
+
+/* Pressed while its menu is open: a warm grey a shade off the page, as ink would read too strong. */
+.review .tap-edit-button[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--line) 70%, var(--paper));
+  box-shadow: inset 0 1px 3px var(--shadow);
+}
+
+.tap-edit-button .caret {
+  width: 12px;
+  height: 12px;
+}
+
+.tap-edit-button[aria-expanded='true'] .caret {
+  transform: rotate(180deg);
+}
+
+.tap-menu {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  padding: var(--space-1);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 4px 16px var(--shadow);
+}
+
+.tap-menu.up {
+  top: auto;
+  bottom: calc(100% + var(--space-1));
+}
+
+.review .tap-menu button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-field);
+  background: transparent;
+  text-align: start;
+}
+
+.review .tap-menu button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+/* What to do with an edit's unsaved changes before another block opens (UnsavedEdit.tsx). Its box is all
+   body, so a press on the rest of it is one on the backdrop. */
+.unsaved-edit {
+  max-width: min(26rem, calc(100vw - 2 * var(--space-4)));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 4px 16px var(--shadow);
+}
+
+.unsaved-edit::backdrop {
+  background: var(--scrim);
+}
+
+.unsaved-edit-body {
+  padding: var(--space-4);
+}
+
+.unsaved-edit h2 {
+  margin: 0 0 var(--space-2);
+  font: 800 var(--text-h3) / 1.15 var(--font-display);
+}
+
+.unsaved-edit p {
+  margin: 0 0 var(--space-4);
+}
+
+.unsaved-edit-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.unsaved-edit-actions button {
+  min-height: 44px;
+}
+
+/* On a phone, the open field's Cancel and Save (ThreadsView.tsx, EditBar): thin, Cancel quiet at the left
+   and Save at the right. */
+.review .edit-bar {
+  align-items: center;
+  padding-top: var(--space-1);
+  padding-bottom: max(var(--space-1), env(safe-area-inset-bottom));
+}
+
+/* Tight, so that "Save as new text" beside the switch wraps to two lines at most on the narrowest phones.
+   Over .bottom-bar's own, which comes later. */
+.review .bottom-bar.edit-bar {
+  gap: var(--space-1);
+  padding-left: max(var(--space-2), env(safe-area-inset-left));
+  padding-right: max(var(--space-2), env(safe-area-inset-right));
+}
+
+.review .edit-bar button {
+  padding-inline: var(--space-1);
+}
+
+.review .edit-bar button.quiet {
+  flex-shrink: 0;
+  text-decoration: none;
+}
+
+.review .edit-bar button[hidden] {
+  display: none;
+}
+
+.review .edit-bar button.comment {
+  margin-left: auto;
+  padding: var(--space-1) var(--space-2);
+  line-height: 1.1;
+}
+
+/* Source / Preview, halfway between the two. */
+.review .edit-bar .switch {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.review .edit-bar .switch button {
+  padding-inline: var(--space-2);
+}
+
+/* In the Comment button's place, for a selection past the quote's bound. */
+.comment-button.too-long {
+  max-width: min(20rem, 100%);
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--warning);
+  border-radius: var(--radius-field);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-small);
+  line-height: 1.4;
+  box-shadow: 0 2px 0 var(--warning);
+}
+
+/* Each time the comment shortcut is pressed on it. */
+.comment-button.too-long.refused {
+  animation: refuse 0.3s ease-in-out;
+}
+
+@keyframes refuse {
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .comment-button.too-long.refused {
+    animation: none;
+  }
+}
+
+/* Outside the button, so showing it doesn't move or widen the button under the pointer. */
+.comment-button .key-hint {
+  top: 50%;
+  left: calc(100% + var(--space-2));
+  transform: translateY(-50%);
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+}
+
+/* Four tabs with one-digit counts fit the desktop column; with more, a whole tab wraps rather than its
+   label. */
+.review .tabs button {
+  padding-inline: 6px;
+  white-space: nowrap;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+
+.review .tabs button[aria-selected='true'] {
+  border-bottom-color: currentColor;
+  font-weight: 600;
+}
+
+.thread-list ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.review .list-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  width: 100%;
+  margin-bottom: 0.25rem;
+  text-align: left;
+  border-color: color-mix(in srgb, currentColor 15%, transparent);
+}
+
+.list-item .quote {
+  margin: 0;
+  -webkit-line-clamp: 2;
+}
+
+.list-item .thread-kind {
+  margin: 0;
+}
+
+/* The file of a thread outside the shared doc. */
+.list-item .list-file {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--text-xsmall);
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-item .latest {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-item .state-line {
+  font-size: var(--text-xsmall);
+  opacity: 0.7;
+}
+
+/* Beside the line a passage gone from the doc was at (LostMark.tsx): where the pencil goes on a desktop, in the
+   middle of the page's 2rem of padding, which it fills at its pulse's widest, and in the markers' room on a phone.
+   It looks as the marker's badge does, larger. */
+.lost-mark {
+  --size: 1.375rem;
+  position: absolute;
+  z-index: 1;
+  right: calc(100% + (2rem - var(--size)) / 2);
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 1.5px var(--ink);
+  color: var(--ink);
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+.review-body.narrow .lost-mark {
+  right: calc((44px - var(--size)) / 2);
+}
+
+.lost-mark .icon {
+  width: 0.9375rem;
+  height: 0.9375rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The mark pulses as a passage does, then fades; the thread's button, and a phone's badge, pulse with it. */
+@media (prefers-reduced-motion: no-preference) {
+  .lost-mark {
+    animation: lost-mark 1.2s ease-in-out forwards;
+  }
+
+  .review :is(.marker .badge, .broken-link).pulse {
+    animation: lost-pulse 0.9s ease-in-out;
+  }
+}
+
+@keyframes lost-mark {
+  30% {
+    scale: 1.25;
+  }
+  75% {
+    scale: 1;
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes lost-pulse {
+  40% {
+    scale: 1.4;
+  }
+}
+
+/* The pencil beside the block under the mouse, or the "+" beside the gap between blocks there or with the focus,
+   in the page's padding beside the doc (viewer/MarginButtons.tsx). */
+.edit-margin {
+  position: absolute;
+  z-index: 1;
+  right: 100%;
+  width: 2rem;
+}
+
+/* Only a mouse sees it, so a phone's touch target size isn't its own. */
+.review-body .edit-margin .margin-button {
+  --size: 1.75rem;
+  position: sticky;
+  top: calc(var(--bar-height, 0px) + var(--space-2));
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  min-width: 0;
+  height: var(--size);
+  min-height: 0;
+  margin: 0 auto;
+  padding: 0;
+  /* Clear rather than none at rest, so the icon doesn't move as the border shows. */
+  border: 1.5px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+}
+
+/* Centred on its gap, which may be shorter than the button and end past the doc's edge. */
+.review-body .edit-margin .add-button {
+  position: absolute;
+  inset-inline: 0;
+  translate: 0 -50%;
+}
+
+/* Not :hover alone, which stays on the button after the mouse crosses into the doc's frame: the page doesn't
+   hear of that, so it's the frame's next report that ends `beside` (viewer/useMarginButtons.ts). */
+.review-body .edit-margin[data-beside] .margin-button:hover,
+.review-body .edit-margin .margin-button:is(:focus-visible, [data-focused]) {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+
+/* The focus is on the frame's button for the gap. */
+.margin-button[data-focused] {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.margin-button .icon {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The page's narrower padding. */
+:where(:root[data-under~='40rem']) .edit-margin {
+  width: 1rem;
+}
+
+:where(:root[data-under~='40rem']) .review-body .edit-margin .margin-button {
+  --size: 1rem;
+  border-width: 1px;
+}
+
+:where(:root[data-under~='40rem']) .margin-button .icon {
+  width: 10px;
+  height: 10px;
+}
+
+/* A phone's thread marker: a yellow circle that shows its thread's state, an icon while something is
+   happening and the number of messages once there's something to read. With several threads on its line,
+   a darker circle peeks out behind it. Their own stacking context keeps the open one's z-index among
+   them: the bars and buttons over the doc stay over every marker. */
+.review .markers {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+  pointer-events: none;
+}
+
+.review .marker {
+  pointer-events: auto;
+  position: absolute;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--comment-ink);
+  font-weight: 600;
+  transition: translate 0.2s ease-out;
+}
+
+.review .marker.open {
+  z-index: 1;
+  translate: -12px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review .marker {
+    transition: none;
+  }
+}
+
+.review .marker .face,
+.review .marker.several::before {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--comment-ink) 30%, transparent);
+  border-radius: 50%;
+  background: var(--comment-bg);
+}
+
+.review .marker.several::before {
+  content: '';
+  transform: translateX(8px);
+  background: var(--comment-deep);
+}
+
+.review .marker:is(.sending, .draft) .face {
+  opacity: 0.55;
+}
+
+.review :is(.marker, .status-line) .icon {
+  width: 24px;
+  height: 24px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.review .status-line .icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+/* The sand runs from the top bulb to the bottom one, then the glass flips over. The bottom bulb's sand,
+   full, is the top's turned over, so the flip ends where the next turn starts. */
+.review :is(.marker, .status-line) .hourglass .glass {
+  stroke-width: 1.8;
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+  animation: marker-flip 2.4s ease-in-out infinite;
+}
+
+.review :is(.marker, .status-line) .hourglass .sand {
+  fill: currentColor;
+  stroke: none;
+  animation: 2.4s linear infinite;
+}
+
+.review :is(.marker, .status-line) .hourglass .top {
+  animation-name: marker-sand-top;
+}
+
+.review :is(.marker, .status-line) .hourglass .bottom {
+  clip-path: inset(100% 0 0 0);
+  animation-name: marker-sand-bottom;
+}
+
+@keyframes marker-flip {
+  0%,
+  80% {
+    transform: rotate(0);
+  }
+  100% {
+    transform: rotate(180deg);
+  }
+}
+
+@keyframes marker-sand-top {
+  0% {
+    clip-path: inset(0 0 0 0);
+  }
+  80%,
+  100% {
+    clip-path: inset(100% 0 0 0);
+  }
+}
+
+@keyframes marker-sand-bottom {
+  0% {
+    clip-path: inset(100% 0 0 0);
+  }
+  80%,
+  100% {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* The arrow rises out of sight and comes up again from below, fading in. */
+.review :is(.marker, .status-line) .send .arrow {
+  animation: marker-send 1.6s ease-in-out infinite;
+}
+
+@keyframes marker-send {
+  0% {
+    transform: translateY(5px);
+    opacity: 0;
+  }
+  35%,
+  60% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-5px);
+    opacity: 0;
+  }
+}
+
+/* The pen's tip goes along the line as it's drawn, rising and falling as if writing, then glides back
+   lifted while the line fades, so the loop starts again where it began. */
+.review :is(.marker, .status-line) .pen .nib {
+  animation: marker-pen 2s ease-in-out infinite;
+}
+
+.review :is(.marker, .status-line) .pen .line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: marker-line 2s ease-in-out infinite;
+}
+
+@keyframes marker-pen {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  17% {
+    transform: translate(2.5px, -1.5px);
+  }
+  34% {
+    transform: translate(5px, 0);
+  }
+  51% {
+    transform: translate(7.5px, -1.5px);
+  }
+  68% {
+    transform: translate(10px, 0);
+  }
+  84% {
+    transform: translate(5px, -2.5px);
+  }
+}
+
+@keyframes marker-line {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  17% {
+    stroke-dashoffset: 0.75;
+  }
+  34% {
+    stroke-dashoffset: 0.5;
+  }
+  51% {
+    stroke-dashoffset: 0.25;
+  }
+  68% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  96% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+  100% {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+}
+
+.review .marker .new-dot {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--new-reply);
+  box-shadow: 0 0 0 2px var(--paper);
+}
+
+.review :is(.marker, .status-line) .pencil {
+  stroke-width: 2.6;
+}
+
+/* A reply draft's still pencil, or a resolved thread's check, in a small badge on the top-right corner,
+   apart from the new reply's dot. It sits mostly off the marker, over the page, so it takes the card's
+   colours, which flip with the theme. */
+.review .marker .badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 1.5px var(--ink);
+  color: var(--ink);
+}
+
+.review .marker .badge .icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3.2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review :is(.marker, .status-line) .hourglass :is(.glass, .sand),
+  .review :is(.marker, .status-line) .send .arrow,
+  .review :is(.marker, .status-line) .pen .nib,
+  .review :is(.marker, .status-line) .pen .line {
+    animation: none;
+  }
+
+  /* Halfway through a turn. */
+  .review :is(.marker, .status-line) .hourglass .sand {
+    clip-path: inset(50% 0 0 0);
+  }
+
+  .review :is(.marker, .status-line) .pen .line {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* On a desktop, a crowded column's cards collapse into these circles, the phone's, each in the column where
+   its card would have been: the card shrinks toward its circle, and grows back from it. */
+.column-box {
+  transform-origin: 0 0;
+  transition:
+    top 0.15s,
+    opacity 0.2s ease-out,
+    scale 0.2s ease-out;
+}
+
+/* Hidden once shrunk, but shown at once as it grows back: still hidden, its reply box would refuse the focus
+   a click on its passage gives it. */
+.column-box.folded {
+  visibility: hidden;
+  opacity: 0;
+  scale: 0.2;
+  transition:
+    top 0.15s,
+    opacity 0.2s ease-out,
+    scale 0.2s ease-out,
+    visibility 0.2s;
+}
+
+/* The open card, which stays where it is on screen while the doc moves, over the cards passing under it. The box is as high
+   as the uncovered part of the window, and heldCard.ts sets where the card is in it. The pointer goes through the
+   box to what shows around the card. */
+.column-box.held {
+  position: fixed;
+  right: auto;
+  z-index: 1;
+  overflow: hidden auto;
+  overflow-anchor: none;
+  pointer-events: none;
+  transition: none;
+}
+
+/* Ends at the bottom of what the box shows where it is scrolled to, so it can scroll that far whatever the card's
+   height. */
+.column-box.held::after {
+  content: '';
+  position: absolute;
+  top: calc(100% + var(--held-scrolled, 0px) - 1px);
+  width: 1px;
+  height: 1px;
+}
+
+/* As wide as in the column, whatever a scrollbar takes, so its lines wrap the same. The room below it is its margin:
+   as the box's padding, it would move the lines. */
+.column-box.held > * {
+  width: var(--held-card-width);
+  margin-bottom: var(--held-room-below, 0px);
+  pointer-events: auto;
+}
+
+/* An exploded circle's cards grow out of its place and slide to theirs in one move. */
+.column-box.out {
+  transition:
+    top 0.2s ease-out,
+    opacity 0.2s ease-out,
+    scale 0.2s ease-out;
+}
+
+.review .threads-column .marker {
+  right: auto;
+  left: 0;
+  animation: circle-in 0.2s ease-out;
+}
+
+@keyframes circle-in {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+
+/* A circle's threads, beside it in the column, over the cards and the Unread stepper. Its transparent left
+   padding bridges the gap from the circle (and the darker one peeking out behind it), so the pointer crossing
+   it stays on the circle or the panel. */
+.circle-panel {
+  position: absolute;
+  left: 44px;
+  right: 0;
+  z-index: 2;
+  padding-left: 16px;
+}
+
+/* Near the window's or the column's end, upward from the circle's bottom. */
+.circle-panel.up {
+  translate: 0 calc(-100% + 44px);
+}
+
+.circle-panel-box {
+  overflow: auto;
+  padding: 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 2px 10px var(--shadow);
+}
+
+.circle-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.circle-panel li + li {
+  border-top: 1px solid var(--line);
+}
+
+.circle-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--text-ui);
+  text-align: left;
+}
+
+.circle-entry:hover {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+
+.circle-entry .entry-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.circle-entry .entry-text {
+  display: -webkit-box;
+  flex: 1;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.4;
+}
+
+.circle-entry .new-badge {
+  flex: none;
+}
+
+.circle-entry .status-line {
+  font-size: var(--text-small);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .column-box,
+  .column-box.folded {
+    transition: top 0.15s;
+  }
+
+  .column-box.out {
+    transition: none;
+  }
+
+  .review .threads-column .marker {
+    animation: none;
+  }
+}
+
+/* Over .review nav, whose margin would lift it off the bottom of the screen. */
+.review .bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  margin: 0;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.5rem max(1rem, env(safe-area-inset-right)) max(0.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  background: var(--surface);
+  border-top: 1px solid var(--line);
+}
+
+.review .bottom-bar[hidden] {
+  display: none;
+}
+
+/* Sheet sets --sheet-lift and --sheet-room while an on-screen keyboard covers the window's bottom: the
+   keyboard's height, and what the browser still shows above it. */
+.sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: var(--sheet-lift, 0px);
+  z-index: 3;
+  max-height: 55vh;
+  max-height: min(55dvh, var(--sheet-room, 55dvh));
+  overflow: auto;
+  /* A scroll on the sheet, or on a box scrolling inside it, never goes on to the doc. */
+  overscroll-behavior: contain;
+  padding: 0 1rem max(1rem, env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  box-shadow: 0 -4px 20px var(--shadow);
+  /* Android's tap highlight covers the whole sheet, which takes touches itself (its header's drag), as if
+     the button tapped were that large; its buttons show their own pressed look instead. */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Full screen, it fills the window under its top safe area, or with a keyboard open what the browser shows
+   above it, as the open sheet keeps to. */
+.sheet.full {
+  height: calc(100vh - env(safe-area-inset-top, 0px));
+  height: min(calc(100dvh - env(safe-area-inset-top, 0px)), var(--sheet-room, 100dvh));
+  max-height: none;
+}
+
+/* Safari contains a scroll only on a box with something to scroll (WebKit bug 243452), so there a sheet
+   whose content fits has a pixel of it. The query matches iOS's browsers alone. */
+@supports (-webkit-touch-callout: none) {
+  .sheet::after,
+  .versions-sheet::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    width: 1px;
+    height: 1px;
+  }
+}
+
+.sheet button:active:not(:disabled) {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, currentColor 15%, transparent);
+}
+
+/* What the agent did, at the bottom of the window; Toast sets its bottom above the bars and sheets there. */
+.toast-region {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  padding: var(--space-3) max(var(--space-3), env(safe-area-inset-right)) var(--space-3) max(var(--space-3), env(safe-area-inset-left));
+  pointer-events: none;
+}
+
+/* The toast is one yellow sticker in the Comment style, its text and its dismiss × two bare buttons inside
+   it, so a reader still gets each on its own. The browser keeps a vertical pan, so a sideways swipe on it
+   is SwipeToast's. */
+.toast {
+  display: flex;
+  align-items: stretch;
+  max-width: 32rem;
+  border-radius: var(--radius-card);
+  background: var(--comment-bg);
+  color: var(--comment-ink);
+  box-shadow:
+    0 2px 0 var(--comment-ink),
+    0 4px 16px var(--shadow);
+  pointer-events: auto;
+  touch-action: pan-y;
+}
+
+.toast button {
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: transparent;
+  color: inherit;
+}
+
+.toast button:focus-visible {
+  outline-color: var(--comment-ink);
+  outline-offset: -4px;
+}
+
+.toast-open {
+  padding-right: var(--space-1);
+  text-align: left;
+}
+
+.toast-dismiss {
+  flex: none;
+  min-width: 44px;
+  padding: 0;
+  font-size: var(--text-icon);
+}
+
+/* Where a swipe let go of the toast: back to where it sits, or off the side, which dismisses it. */
+.toast.settling {
+  transition: transform 0.2s ease-out;
+}
+
+.toast.leaving {
+  transition: transform 0.2s ease-in;
+}
+
+/* It rises in from below the window's bottom and slides back down as it goes. On translate, so a swipe's
+   transform still moves it while it rises. */
+.toast.arriving {
+  animation: toast-in 0.2s ease-out;
+}
+
+.toast.going {
+  pointer-events: none;
+  animation: toast-out 0.2s ease-in forwards;
+}
+
+@keyframes toast-in {
+  from {
+    translate: 0 var(--toast-below);
+    opacity: 0;
+  }
+}
+
+@keyframes toast-out {
+  from {
+    translate: var(--toast-from);
+    opacity: var(--toast-from-opacity);
+  }
+  to {
+    translate: 0 var(--toast-below);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toast.settling {
+    transition: none;
+  }
+}
+
+/* A new version of the app, over any page's own toast: it's rare, and the owner decides when to take it. */
+.new-version {
+  z-index: 4;
+}
+
+/* That this shit needs updating, across the top of every page in the new version offer's yellow: the app
+   of an older line keeps working, so it scrolls away with the page rather than covering the review. */
+.older-line {
+  padding: max(var(--space-2), env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) var(--space-2) max(1rem, env(safe-area-inset-left));
+  background: var(--comment-bg);
+  color: var(--comment-ink);
+  font: 400 var(--text-ui) / 1.45 var(--font-body);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.older-line p {
+  margin: 0;
+}
+
+.older-line code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.older-line + .app-header .app-header-bar {
+  padding-top: 0.75rem;
+}
+
+/* The suggestion to install the app after pairing, at the bottom of a phone's screen, where the thumb is. */
+.install-region {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  padding: var(--space-3) max(var(--space-3), env(safe-area-inset-right)) max(var(--space-3), env(safe-area-inset-bottom))
+    max(var(--space-3), env(safe-area-inset-left));
+}
+
+.install-suggestion {
+  position: relative;
+  max-width: 32rem;
+  margin: 0 auto;
+  padding: var(--space-4) var(--space-4) var(--space-3);
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--marker);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 4px 16px var(--shadow);
+}
+
+.install-suggestion h2 {
+  margin: 0 var(--space-6) var(--space-2) 0;
+  font: 800 var(--text-h3) / 1.15 var(--font-display);
+}
+
+.install-suggestion p {
+  margin: 0 0 var(--space-3);
+}
+
+.install-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.install-actions button {
+  min-height: 44px;
+}
+
+.install-close {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-color: transparent;
+  font-size: var(--text-icon);
+}
+
+/* Above the cards scrolling under it, which are positioned. Over the sheet's side padding too, where a
+   focused box draws its ring. */
+.sheet-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 -1rem;
+  padding: 0.5rem 1rem;
+  background: var(--surface);
+}
+
+.sheet-header h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-base);
+}
+
+/* A header that drags its sheet down, with a grabber line above it. The browser scrolls nothing under a
+   finger on it, so the sheet follows. */
+.sheet-header.grabbable {
+  padding-top: var(--space-4);
+  touch-action: none;
+  cursor: grab;
+}
+
+.sheet .sheet-grabber {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  translate: -50% 0;
+  min-width: 0;
+  min-height: 0;
+  width: 3rem;
+  height: var(--space-4);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.sheet-grabber::before {
+  content: '';
+  display: block;
+  width: 2.25rem;
+  height: 4px;
+  margin: 0 auto;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--muted) 50%, transparent);
+}
+
+.sheet.minimized .sheet-header {
+  cursor: pointer;
+}
+
+/* A thread's sheet, and a new comment's, sit on the bottom bar at every height, and the list's on an open
+   edit's. The bar keeps the window's bottom and its safe area (Sheet sets --sheet-bar to its height), and is
+   drawn over them, so a drag down slides them under it. On a keyboard the bar takes its height from the room
+   above it. */
+.sheet.on-bar {
+  bottom: calc(var(--sheet-lift, 0px) + var(--sheet-bar));
+  max-height: min(55dvh, calc(var(--sheet-room, 100dvh) - var(--sheet-bar)));
+  padding-bottom: 1rem;
+}
+
+.sheet.on-bar.minimized {
+  padding-bottom: 0;
+}
+
+.sheet.on-bar.full {
+  height: calc(100vh - env(safe-area-inset-top, 0px) - var(--sheet-bar));
+  height: min(calc(100dvh - env(safe-area-inset-top, 0px) - var(--sheet-bar)), calc(var(--sheet-room, 100dvh) - var(--sheet-bar)));
+  max-height: none;
+}
+
+.review .bottom-bar.over-sheet {
+  z-index: 4;
+}
+
+/* The open sheet's actions, at the bar's end (ThreadsView.tsx). With the keyboard open the bar holds nothing
+   else, so a sheet without actions has none. */
+.sheet-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.review .sheet-actions button.quiet {
+  text-decoration: none;
+}
+
+/* Faded as any disabled button, and flat. */
+:is(.actions, .sheet-actions) button.comment:disabled {
+  box-shadow: none;
+}
+
+.review .bottom-bar.sheet-bar:not(:has(button)) {
+  display: none;
+}
+
+/* Where a drag let go of the sheet, or its size changed, to where it sits. */
+.sheet.settling {
+  transition: transform 0.2s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet.settling {
+    transition: none;
+  }
+}
+
+/* A thread's header fits on one line in the narrowest phones: its gaps give way first, as the bare icons have room
+   of their own around them. */
+.sheet-header:has(.sheet-go) {
+  gap: clamp(0px, calc((100vw - 360px) / 6), 0.5rem);
+  padding-right: clamp(4px, calc((100vw - 360px) / 3), 1rem);
+}
+
+.sheet-nav {
+  display: flex;
+  gap: 0.25rem;
+}
+
+/* Bare icons in the header's ink, as the toast's ×, 44px for a finger. */
+:is(.sheet, .versions-sheet) .sheet-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-color: transparent;
+}
+
+.sheet-close {
+  font-size: var(--text-icon);
+  line-height: 1;
+}
+
+.sheet-header .thread-number {
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  white-space: nowrap;
+}
+
+.sheet-go .icon,
+.sheet-jumps .icon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* A thread's round buttons (SheetJumps.tsx), at the sheet's bottom right, over its text and taking no room in
+   it. */
+.sheet-jumps {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  height: 0;
+}
+
+.sheet .sheet-jumps button {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 2px 8px var(--shadow);
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.15s ease-out,
+    visibility 0.15s;
+}
+
+/* Above the other, whether or not that shows, so neither moves as the other comes or goes. */
+.sheet .sheet-jumps button:first-child {
+  bottom: 48px;
+}
+
+.sheet .sheet-jumps button.shows {
+  visibility: visible;
+  opacity: 1;
+}
+
+.sheet .sheet-jumps button:active {
+  box-shadow:
+    inset 0 0 0 100vmax color-mix(in srgb, currentColor 15%, transparent),
+    0 0 0 1px var(--line),
+    0 2px 8px var(--shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet .sheet-jumps button {
+    transition: none;
+  }
+}
+
+/* The new replies' button beside them, level with the lower one. */
+.review .sheet .new-below button {
+  bottom: -4px;
+  padding: 0 16px;
+  font-size: var(--text-small);
+}
+
+.review .sheet .new-below button:active {
+  box-shadow:
+    inset 0 0 0 100vmax color-mix(in srgb, currentColor 15%, transparent),
+    0 0 0 1px var(--line),
+    0 2px 8px var(--shadow);
+}
+
+.sheet-full .icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sheet .thread,
+.sheet .composer {
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+
+/* Touch targets on a phone are at least 44 px. */
+.review-body.narrow button,
+.bottom-bar button,
+.sheet button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* The notice sits above the review's body, so it follows the width ThreadsView switches at. */
+:where(:root[data-under~='60rem']) .notice.undelivered button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.sheet textarea {
+  font-size: var(--text-base);
+}
+
+/* On a phone the header keeps the file name and the agent's state. */
+:where(:root[data-under~='40rem']) :is(.review-header .doc-dir, .review-header .state-detail) {
+  display: none;
+}
+
+/* The file name shrinks rather than wrap; the header's actions take a line of their own. */
+:where(:root[data-under~='40rem']) .review-header .doc-path {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:where(:root[data-under~='40rem']) .review-state,
+:where(:root[data-under~='40rem']) .review-header .back {
+  flex-shrink: 0;
+}
+
+/* Everything is touched: targets are at least 44 px. */
+:where(:root[data-under~='40rem']) :is(.review button, .app-header button, .compare select) {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* The way back takes at most this share of the bar, so the file shown keeps its room. */
+:where(:root[data-under~='40rem']) .review-header .back {
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 40%;
+}
+
+:where(:root[data-under~='40rem']) .placeholder-switch {
+  height: 44px;
+}
+
+/* Under a page's own header content; with none, the text size control stays beside the logo. */
+:where(:root[data-under~='40rem']) .header-slots:not(:empty) + .header-actions {
+  flex-basis: 100%;
+}
+
+:where(:root[data-under~='40rem']) .switch label {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* On a phone, the navigator's controls take a line of their own under what it shows, across the bar. */
+:where(:root[data-under~='40rem']) .bottom-bar .changes-controls {
+  flex-basis: 100%;
+  justify-content: space-between;
+}
+
+:where(:root:not([data-under~='40rem'])) .page {
+  padding: 2rem;
+}
+
+:where(:root:not([data-under~='40rem'])) .app-header-bar {
+  padding: 1rem 2rem;
+}
+
+/* The review bar is one line, 48px with its border at the default text size: when the line runs short,
+   the path's folder gives way first, then its file name and the agent's words. */
+:where(:root:not([data-under~='40rem'])) .review-bar .app-header-bar {
+  flex-wrap: nowrap;
+  min-height: calc(3rem - 1px);
+  padding-block: 0;
+  overflow-wrap: normal;
+}
+
+:where(:root:not([data-under~='40rem'])) .review-bar :is(.doc-path, .review-state) {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+:where(:root:not([data-under~='40rem'])) .review-bar .doc-path {
+  display: flex;
+  flex: 0 1000 auto;
+}
+
+:where(:root:not([data-under~='40rem'])) .review-bar :is(.doc-dir, .doc-name) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:where(:root:not([data-under~='40rem'])) .review-bar .doc-dir {
+  flex-shrink: 1000;
+}
+
+:where(:root:not([data-under~='40rem'])) .review-bar :is(.header-actions, .review-header .back) {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
+/* Folding (see the panel's items above). Not on a phone, whose sheet, fixed to the window, a query
+   container would hold. */
+:where(:root:not([data-under~='40rem'])) .review-bar .app-header-bar {
+  container: review-bar / inline-size;
+}
+
+/* Tell Claude takes the room of what folds, which then folds at wider bars, for the file name to keep its own.
+   The agent's words are cut before the name too, whose path shrinks at 1000. */
+:where(:root:not([data-under~='40rem'])) .app-header-bar:has(.tell-agent) .review-header .review-state {
+  flex-shrink: 1000000;
+}
+
+/* Down to the dot and its margin, which stay. */
+:where(:root:not([data-under~='40rem'])) .app-header-bar:has(.tell-agent) .review-header .review-state:not(.read-only) {
+  min-width: 0.875rem;
+}
+
+@container review-bar (width < 86rem) {
+  .app-header-bar:has(.tell-agent) .review-header .doc-dir {
+    display: none;
+  }
+
+  .app-header-bar:has(.tell-agent) .overflow-items > .overflow-path {
+    display: block;
+  }
+}
+
+@container review-bar (width < 74rem) {
+  .app-header-bar:has(.tell-agent) .review-header .review-state:not(.read-only) .state-words {
+    display: none;
+  }
+
+  .app-header-bar:has(.tell-agent) .overflow-items > .overflow-state:not(:has(.read-only)) {
+    display: block;
+  }
+}
+
+@container review-bar (width < 64rem) {
+  .app-header-bar:has(.tell-agent) .version-chip .chip-age {
+    display: none;
+  }
+
+  .app-header-bar:has(.tell-agent) .overflow-items > .overflow-age {
+    display: block;
+  }
+}
+
+@container review-bar (width < 74rem) {
+  .review-header .doc-dir,
+  .tell-agent .icon {
+    display: none;
+  }
+
+  .overflow-items > .overflow-path {
+    display: block;
+  }
+}
+
+/* A linked doc's Read-only stays: it has no dot to stay in its place, and that bar has room for it. */
+@container review-bar (width < 60rem) {
+  :is(.review-header .review-state:not(.read-only) .state-words, .placeholder-words) {
+    display: none;
+  }
+
+  .overflow-items > .overflow-state:not(:has(.read-only)) {
+    display: block;
+  }
+}
+
+@container review-bar (width < 50rem) {
+  .version-chip .chip-age {
+    display: none;
+  }
+
+  .placeholder-chip {
+    width: 3.5rem;
+  }
+
+  .overflow-items > .overflow-age {
+    display: block;
+  }
+}
+
+@container review-bar (width < 42rem) {
+  :is(.bar-switch, .placeholder-switch) {
+    display: none;
+  }
+
+  .overflow-items > .overflow-view {
+    display: block;
+  }
+}
+
+/* A phone's bar is one line: the agent's dot (a linked doc's way back before it), the file name, the
+   version chip without its age, which its sheet says, and ⋯. */
+:where(:root[data-under~='40rem']) .review-bar .app-header-bar {
+  flex-wrap: nowrap;
+  min-height: calc(3rem - 1px);
+  padding-block: env(safe-area-inset-top, 0px) 0;
+}
+
+:where(:root[data-under~='40rem']) .review-bar :is(.app-logo, .review-header .state-words, .bar-switch, .placeholder-words, .placeholder-switch, .version-chip .chip-age) {
+  display: none;
+}
+
+/* By ⋯, where the file name, which takes the line's room, leaves the chip. */
+:where(:root[data-under~='40rem']) .placeholder-chip {
+  width: 3rem;
+  height: 44px;
+  margin-left: auto;
+}
+
+:where(:root[data-under~='40rem']) .app-header-bar:has(.placeholder-chip) > .header-actions {
+  margin-left: 0;
+}
+
+:where(:root[data-under~='40rem']) button.version-chip {
+  padding-inline: calc(0.5rem + 1px);
+}
+
+:where(:root[data-under~='40rem']) button.chip-item {
+  min-height: 44px;
+}
+
+:where(:root[data-under~='40rem']) .review-bar .header-slots + .header-actions {
+  flex: none;
+}
+
+:where(:root[data-under~='40rem']) .review-header .back {
+  order: -2;
+}
+
+:where(:root[data-under~='40rem']) .review-bar :is(.review-header .review-state, .placeholder-state) {
+  order: -1;
+}
+
+:where(:root[data-under~='40rem']) .review-header .state-dot {
+  margin-right: 0;
+}
+
+:where(:root[data-under~='40rem']) .overflow-items > :is(.overflow-path, .overflow-state, .overflow-view) {
+  display: block;
+}
+
+/* Over the threads' bottom bar and sheets, with its backdrop, while open. */
+.review-bar:has(:is(.overflow, .version-chip-box) .sheet) {
+  z-index: 6;
+}
+
+/* As tall as its items, up to the bar: a menu is read whole, and the scrim already covers the doc. */
+:is(.overflow, .version-chip-box) .sheet {
+  z-index: 5;
+  max-height: calc(100vh - var(--bar-height, 3rem));
+  max-height: min(calc(100dvh - var(--bar-height, 3rem)), var(--sheet-room, 100dvh));
+}
+
+/* The home page: what to ask an agent, and a terminal acting it out (HomeDemo.tsx). */
+.home-title {
+  margin: var(--space-5) 0 var(--space-2);
+  font: 800 var(--text-title) / 1.15 var(--font-display);
+}
+
+.home-lead {
+  margin: 0 0 var(--space-5);
+  color: var(--muted);
+}
+
+.home-note {
+  margin: var(--space-4) 0 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+/* In light a sticker, like the Comment button, standing out from the paper. */
+.home-demo {
+  max-width: 37.5rem;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 3px 0 var(--ink);
+  overflow: hidden;
+}
+
+.home-demo-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--line);
+  background: var(--code-bg);
+  color: var(--muted);
+  font: var(--text-xsmall) / 1.4 var(--font-mono);
+}
+
+.home-demo-dots {
+  flex: none;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: 2rem;
+  border-radius: 50%;
+  background: var(--line);
+  box-shadow:
+    1rem 0 var(--line),
+    2rem 0 var(--line);
+}
+
+@media (prefers-color-scheme: dark) {
+  .home-demo {
+    border: 1px solid var(--line);
+    box-shadow: none;
+  }
+
+  .home-demo-bar {
+    background: var(--surface);
+  }
+}
+
+.home-demo-body {
+  padding: var(--space-4);
+  font: var(--text-small) / 1.7 var(--font-mono);
+}
+
+:where(:root[data-under~='40rem']) .home-demo-body {
+  padding: var(--space-3);
+  font-size: var(--text-xsmall);
+}
+
+.home-demo-body.fading {
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+
+.home-demo .unshown {
+  visibility: hidden;
+}
+
+.home-demo-line {
+  display: flex;
+  gap: 1ch;
+  margin: 0;
+}
+
+.home-demo-line + .home-demo-line {
+  margin-top: var(--space-2);
+}
+
+/* Indented under the reply's text. */
+.home-demo-line.link {
+  margin-top: 0;
+  padding-left: 2ch;
+}
+
+.home-demo-prompt,
+.home-demo-dot {
+  flex: none;
+  color: var(--muted);
+}
+
+.home-demo-line.reply .home-demo-dot {
+  color: var(--ink);
+}
+
+/* The work line's texts in one cell, so it's as tall as the longest. */
+.home-demo-work {
+  display: grid;
+}
+
+.home-demo-work > * {
+  grid-area: 1 / 1;
+  color: var(--muted);
+}
+
+.home-demo-work > .shimmer {
+  background: linear-gradient(90deg, var(--muted) 40%, var(--ink) 50%, var(--muted) 60%);
+  background-size: 300% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: home-demo-shimmer 1.4s linear infinite;
+}
+
+@keyframes home-demo-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: 0 0;
+  }
+}
+
+.home-demo code {
+  padding: 0 0.2em;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--link) 12%, transparent);
+  color: var(--link);
+  font: inherit;
+  font-weight: 600;
+}
+
+/* Positioned out of the flow, so the line wraps the same wherever it is. */
+.home-demo-caret {
+  position: relative;
+  visibility: visible;
+}
+
+.home-demo-caret::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 1ch;
+  background: var(--ink);
+  animation: home-demo-blink 1.06s step-end infinite;
+}
+
+@keyframes home-demo-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.home-demo-link {
+  position: relative;
+  color: var(--link);
+  text-decoration: underline;
+}
+
+.home-demo-link.clicked {
+  background: color-mix(in srgb, var(--marker) 60%, transparent);
+}
+
+/* Where the pointer's tip and the tap land. */
+.home-demo-target {
+  position: absolute;
+  top: 60%;
+  left: 55%;
+}
+
+/* As a real pointer is, the same in both themes. */
+.home-demo-pointer {
+  position: absolute;
+  top: -0.0625rem;
+  left: -0.0625rem;
+  width: 1.125rem;
+  height: 1.5rem;
+  overflow: visible;
+  fill: var(--pointer);
+  stroke: var(--pointer-outline);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  transform-origin: 0.0625rem 0.0625rem;
+  transition:
+    opacity 0.3s ease-in,
+    scale 0.1s ease-out;
+}
+
+.home-demo-pointer.gliding {
+  animation: home-demo-glide 0.9s cubic-bezier(0.5, 0, 0.3, 1) both;
+}
+
+@keyframes home-demo-glide {
+  from {
+    opacity: 0;
+    translate: 2rem 2.5rem;
+  }
+}
+
+.home-demo-pointer.pressed {
+  scale: 0.85;
+}
+
+.home-demo-pointer.leaving {
+  opacity: 0;
+}
+
+/* The landing demo's tap mark (demo/taps.css), a pointer's size on the wide layout and a finger's on a phone. */
+.home-demo-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2);
+  border: 2px solid color-mix(in srgb, var(--ink) 50%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--paper) 70%, transparent);
+  animation: home-demo-tap-down 0.2s ease-out;
+  transition:
+    opacity 0.3s ease-in,
+    scale 0.3s ease-in;
+  --size: 1.5rem;
+}
+
+:where(:root[data-under~='40rem']) .home-demo-mark {
+  --size: 2.75rem;
+}
+
+@keyframes home-demo-tap-down {
+  from {
+    opacity: 0;
+    scale: 1.4;
+  }
+}
+
+.home-demo-mark.pressed {
+  scale: 0.85;
+  transition-duration: 0.1s;
+}
+
+.home-demo-mark.lifted {
+  opacity: 0;
+  scale: 1.3;
+}

@@ -1,0 +1,6 @@
+# The dev daemon, for working on S.H.I.T. beside the real installation: `make dev-daemon` runs it
+# (dev/README.md). It never depends on the hosted relay. Its data dir's name names its plugin,
+# shit-dev, which runs the executable the daemon runs, the repo's bin/shit.
+data_dir = "~/.local/share/shit-dev"
+port = 7332
+relay = "none"

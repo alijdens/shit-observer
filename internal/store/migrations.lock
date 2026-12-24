@@ -1,0 +1,222 @@
+# Written by `make generate` from migrations/: don't edit. Each migration's SHA-256, then
+# the schema all of them make.
+
+00001_init.sql c085b08b70f6aaf70943d9ff1ccb11ca7fd8f9fb4b4557a7f8a6261d86a1a869
+00002_applied_migrations.sql 19ef8104b1c8bb2c140008d2c79486a58165b2e6537e849a4719a1e0783b1bed
+00003_render_problems.sql 13e8f9a1de4ceeb398e9840b6cf91d3d79e75bb5a5b97b14491dae1033af8157
+00004_push_subscriptions.sql 1cfe434efcdb5c8963c4f6c549e3149041d383fa1167b12c1fb851ced6785fac
+00005_threads_resolved_once.sql 13166d2e1a1918680a5aca6274c8cdd8032787753a6224d7924d841769242682
+00006_placement_lost_at.sql fb9438f128350110c50e1df0bdbdbdccea69caf58c1c2e25715ffe11040de21e
+00007_review_agent_name.sql 38a3fa51dc3730e2f3678fee3a4525700c677475890edebeb92638bdb8bd722a
+00008_drop_review_events.sql d5e2b41d03f7673c8db007fed6a1f518684a4e177265572f08f750a48df54a92
+00009_review_session_label.sql 728a5f4432893d68b6e4a312f6bd0326736c1083125b4690394b4dbaaaa27a98
+00010_doc_edits.sql ca04883e096223dac5d357c76368fd4d613d39c663aedbbc16f1b5b11c183515
+00011_edit_conflicts.sql 2db69e7171a19e3a0c67b64461d8a64ee733a318164df45f01835ae7072cdd86
+00012_review_files.sql 853fe01185d0db6c2802109247ecbbeab7b48f89f1193326a5a2210eb039c2f7
+00013_review_file_real_path.sql b48cce6274d8801bfc358230b8b459d4528c1f61ffd7a82327cd270048007fb5
+00014_passages.sql e8b2dcea4ee4167f270e8a398e2a28ad557f93c76ef5f5dc0b3478a115b0cec1
+
+CREATE TABLE applied_migrations (
+    version      INTEGER PRIMARY KEY,
+    shit_version TEXT    NOT NULL,
+    applied_at   INTEGER NOT NULL
+);
+
+CREATE TABLE comments (
+    id                 INTEGER PRIMARY KEY,
+    thread_id          INTEGER NOT NULL REFERENCES threads (id) ON DELETE CASCADE,
+    author             TEXT    NOT NULL CHECK (author IN ('owner', 'agent', 'device')),
+    body               TEXT    NOT NULL,
+    created_at         INTEGER NOT NULL,
+    picked_up_at       INTEGER,
+    device_id          TEXT,
+    device_description TEXT,
+    CHECK (author != 'agent' OR picked_up_at IS NULL),
+    CHECK ((author = 'device') = (device_id IS NOT NULL)),
+    CHECK ((device_id IS NULL) = (device_description IS NULL))
+);
+
+CREATE INDEX comments_thread_id ON comments (thread_id);
+
+CREATE TABLE doc_contents (
+    review_id INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    hash      TEXT    NOT NULL,
+    content   BLOB    NOT NULL,
+    PRIMARY KEY (review_id, hash)
+);
+
+CREATE TABLE doc_edits (
+    id             INTEGER PRIMARY KEY,
+    review_id      INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    before_version INTEGER NOT NULL,
+    after_version  INTEGER NOT NULL,
+    range_start    INTEGER NOT NULL,
+    range_end      INTEGER NOT NULL,
+    new_bytes      INTEGER NOT NULL,
+    picked_up_at   INTEGER,
+    told_at        INTEGER,
+    UNIQUE (review_id, after_version),
+    FOREIGN KEY (review_id, before_version) REFERENCES doc_versions (review_id, version) ON DELETE CASCADE,
+    FOREIGN KEY (review_id, after_version) REFERENCES doc_versions (review_id, version) ON DELETE CASCADE,
+    CHECK (before_version < after_version),
+    CHECK (0 <= range_start AND range_start <= range_end),
+    CHECK (new_bytes >= 0)
+);
+
+CREATE TABLE "doc_versions" (
+    review_id          INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    version            INTEGER NOT NULL,
+    hash               TEXT    NOT NULL,
+    recorded_at        INTEGER NOT NULL,
+    author             TEXT    NOT NULL CHECK (author IN ('file', 'owner')),
+    device_id          TEXT,
+    device_description TEXT, file INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (review_id, version),
+    FOREIGN KEY (review_id, hash) REFERENCES doc_contents (review_id, hash) ON DELETE CASCADE,
+    CHECK ((author = 'owner') = (device_id IS NOT NULL)),
+    CHECK ((device_id IS NULL) = (device_description IS NULL))
+);
+
+CREATE INDEX doc_versions_file ON doc_versions (review_id, file, version);
+
+CREATE TABLE goose_db_version (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		version_id INTEGER NOT NULL,
+		is_applied INTEGER NOT NULL,
+		tstamp TIMESTAMP DEFAULT (datetime('now'))
+	);
+
+CREATE TABLE handled_deliveries (
+    sender      BLOB    NOT NULL,
+    delivery_id TEXT    NOT NULL,
+    handled_at  INTEGER NOT NULL,
+    reply       BLOB,
+    PRIMARY KEY (sender, delivery_id)
+);
+
+CREATE INDEX handled_deliveries_handled_at ON handled_deliveries (handled_at);
+
+CREATE TABLE instance (
+    id      INTEGER PRIMARY KEY CHECK (id = 1),
+    key_ref TEXT
+);
+
+CREATE TABLE outbound_deliveries (
+    seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+    delivery_id TEXT    NOT NULL UNIQUE,
+    device      BLOB    NOT NULL,
+    message     BLOB    NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+
+CREATE INDEX outbound_deliveries_device ON outbound_deliveries (device, seq);
+
+CREATE TABLE paired_browsers (
+    id           TEXT    PRIMARY KEY,
+    static_key   BLOB    NOT NULL UNIQUE,
+    description  TEXT    NOT NULL,
+    paired_at    INTEGER NOT NULL,
+    last_seen_at INTEGER
+);
+
+CREATE TABLE passages (
+    id             INTEGER PRIMARY KEY,
+    review_id      INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    file           INTEGER NOT NULL,
+    quote          TEXT    NOT NULL,
+    doc_version    INTEGER NOT NULL,
+    state          TEXT    NOT NULL CHECK (state IN ('unchanged', 'edited', 'rewritten', 'moved', 'detached')),
+    lost_at        INTEGER CHECK (lost_at IS NULL OR state = 'detached'),
+    placed_version INTEGER NOT NULL,
+    range_start    INTEGER NOT NULL,
+    range_end      INTEGER NOT NULL,
+    CHECK ((placed_version = doc_version) = (state <> 'detached'))
+);
+
+CREATE INDEX passages_file ON passages (review_id, file);
+
+CREATE TABLE push_subscriptions (
+    browser_id TEXT    PRIMARY KEY REFERENCES paired_browsers (id) ON DELETE CASCADE,
+    endpoint   TEXT    NOT NULL,
+    p256dh     BLOB    NOT NULL,
+    auth       BLOB    NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE review_events (
+    review_id INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    revision  INTEGER NOT NULL,
+    payload   BLOB    NOT NULL,
+    PRIMARY KEY (review_id, revision)
+);
+
+CREATE TABLE review_files (
+    review_id   INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    ordinal     INTEGER NOT NULL CHECK (ordinal > 0),
+    path        TEXT    NOT NULL,
+    unavailable TEXT, real_path TEXT,
+    PRIMARY KEY (review_id, ordinal),
+    UNIQUE (review_id, path)
+);
+
+CREATE TABLE reviews (
+    id               INTEGER PRIMARY KEY,
+    handle           TEXT    NOT NULL UNIQUE,
+    root_dir         TEXT    NOT NULL,
+    doc_path         TEXT    NOT NULL,
+    agent_connection TEXT    NOT NULL,
+    created_at       INTEGER NOT NULL,
+    ended_at         INTEGER,
+    last_used_at     INTEGER NOT NULL,
+    revision         INTEGER NOT NULL DEFAULT 0,
+    listening        BOOLEAN NOT NULL DEFAULT FALSE,
+    agent_warning    TEXT    NOT NULL DEFAULT '',
+    doc_unavailable  TEXT
+, agent_name TEXT NOT NULL DEFAULT '', session_label TEXT);
+
+CREATE INDEX reviews_last_used_at ON reviews (last_used_at);
+
+CREATE INDEX reviews_session_label ON reviews (session_label) WHERE session_label IS NOT NULL;
+
+CREATE TABLE sqlite_sequence(name,seq);
+
+CREATE TABLE thread_placements (
+    thread_id   INTEGER NOT NULL REFERENCES threads (id) ON DELETE CASCADE,
+    doc_version INTEGER NOT NULL,
+    range_start INTEGER,
+    range_end   INTEGER,
+    state       TEXT    NOT NULL CHECK (state IN ('unchanged', 'edited', 'rewritten', 'moved', 'detached')),
+    lost_at     INTEGER CHECK (lost_at IS NULL OR state = 'detached'),
+    PRIMARY KEY (thread_id, doc_version),
+    CHECK ((range_start IS NULL) = (state = 'detached')),
+    CHECK ((range_start IS NULL) = (range_end IS NULL))
+);
+
+CREATE TABLE "threads" (
+    id                   INTEGER PRIMARY KEY,
+    review_id            INTEGER NOT NULL REFERENCES reviews (id) ON DELETE CASCADE,
+    kind                 TEXT    NOT NULL CHECK (kind IN ('comment', 'render_problem', 'edit_conflict')),
+    anchor_version       INTEGER NOT NULL,
+    anchor_start         INTEGER NOT NULL,
+    anchor_end           INTEGER NOT NULL,
+    anchor_quote         TEXT    NOT NULL,
+    reporter_id          TEXT,
+    reporter_description TEXT,
+    created_at           INTEGER NOT NULL,
+    resolved_at          INTEGER,
+    resolved_by          TEXT CHECK (resolved_by IN ('owner', 'agent', 'device')),
+    resolved_once        INTEGER NOT NULL DEFAULT 0 CHECK (resolved_once IN (0, 1)),
+    conflict_base        TEXT,
+    conflict_mine        TEXT,
+    conflict_theirs      TEXT,
+    picked_up_at         INTEGER, file INTEGER NOT NULL DEFAULT 0,
+    CHECK ((resolved_at IS NULL) = (resolved_by IS NULL)),
+    CHECK ((kind = 'render_problem') = (reporter_id IS NOT NULL)),
+    CHECK ((reporter_id IS NULL) = (reporter_description IS NULL)),
+    CHECK (resolved_by IS NOT 'device' OR kind = 'render_problem'),
+    CHECK ((kind = 'edit_conflict') = (conflict_base IS NOT NULL)),
+    CHECK ((conflict_base IS NULL) = (conflict_mine IS NULL) AND (conflict_base IS NULL) = (conflict_theirs IS NULL)),
+    CHECK (picked_up_at IS NULL OR kind = 'edit_conflict')
+);
+
+CREATE INDEX threads_review_id ON threads (review_id);

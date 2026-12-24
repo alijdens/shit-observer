@@ -1,0 +1,78 @@
+{
+  "comment": "Test vectors of the channel's protocol, written by internal/channel's TestVectors. Bytes are hex, public keys uncompressed P-256 points, private keys P-256 scalars.",
+  "protocol_name": "Noise_IK_P256_AESGCM_SHA256",
+  "prologue": "532e482e492e542e206368616e6e656c",
+  "keys": {
+    "device_ephemeral": {
+      "private": "ac9bd53daad450e2a2d931940aaa566566e230eb97e06c5e8ed272fba3fe2db7",
+      "public": "0404ca838a44d520d70c89cf56cfcb8165a2ae4fc61a9b2835fab47c477c57a27d15135327a1b235c9ad99884c8deb3f8b9a63e18bcf70c26f866f7f1e6aff49fd"
+    },
+    "device_static": {
+      "private": "51e84bd81d19de42ab109c3fc0708c6b2d36ef6a1d594b44f652ad5a26831d3c",
+      "public": "04ad7eabc1f90b3d77e1e406a544db626b4456635b4661d7f52a92101cac84b6fc71eb10ac864b651dcc525000b6e01ed946dd6a9954185198a451ba1c562b5de0"
+    },
+    "instance_ephemeral": {
+      "private": "ea6d2ba603d375c6174a4c656de52aa16c6028cac7f1129ba5fe404a7b78257e",
+      "public": "049f6efc16eb25e7abd0f8f2b45e8859f9498e2ff8f5291ebaf617b81646c5066d9a3bdbbd63028093dee4ba71af0b7d77acfebd85e701dc64bcf61aebda908920"
+    },
+    "instance_static": {
+      "private": "ba227d0eedd1497885be89c26d82abba41aca3cd60207679995efbec538c40b4",
+      "public": "047766847b014b7e838ef99487fd320e39b29a9e976743b28e8b77f61ff6dadd5543ba3d9f489c60d9a992f90cf363169d6982f58d89adf5444a85a399a960eb2e"
+    }
+  },
+  "instance_id": "wmtgt5x9Chjpd0O8B4Nkig",
+  "handshake": {
+    "device_hello": "1008",
+    "initial_hash": "4e6f6973655f494b5f503235365f41455347434d5f5348413235360000000000",
+    "initiation_frame": "0aa4010404ca838a44d520d70c89cf56cfcb8165a2ae4fc61a9b2835fab47c477c57a27d15135327a1b235c9ad99884c8deb3f8b9a63e18bcf70c26f866f7f1e6aff49fd025268c8629af2b63017ff1950018eba857a173fe3e519f3d0d5c2d5e09aeffe674df845725fb590a021da0ad23a65a95aa93db8252652b9a5464286273ed8a429aab0c55fd3b21a25592e9d5074e4e6df3aa27be9a071dd12cb07149c7e5c7ba8d2bc",
+    "initiation_hash": "84980b18dd2cf32223715e1ecbe8221cb7abe2eef729fb816f6fa780bf9e39a3",
+    "instance_hello": "0808",
+    "response_frame": "1253049f6efc16eb25e7abd0f8f2b45e8859f9498e2ff8f5291ebaf617b81646c5066d9a3bdbbd63028093dee4ba71af0b7d77acfebd85e701dc64bcf61aebda908920e82ecdac09591ba86d9e3329b6ff64b92d9a",
+    "connection_id": "d7c77f7039c8804eefcdc6bc4f02a13e23ce8f362d79ff811444a3294ec95adc",
+    "device_key": "539fcf73e99e00b0dc018d515588d973f7334539feaa74bbbad4ee7f5f913ee9",
+    "instance_key": "caa2f753720799996d6e8ab5f6f696dd2c5f2b6a111341529dd70129a11fa526"
+  },
+  "messages": [
+    {
+      "direction": "device_to_instance",
+      "seq": 0,
+      "type_url": "type.googleapis.com/google.protobuf.StringValue",
+      "value": "0a1566697273742066726f6d2074686520646576696365",
+      "plaintext": "0a2f747970652e676f6f676c65617069732e636f6d2f676f6f676c652e70726f746f6275662e537472696e6756616c756512170a1566697273742066726f6d2074686520646576696365",
+      "ad": "d7c77f7039c8804eefcdc6bc4f02a13e23ce8f362d79ff811444a3294ec95adc010000000000000000",
+      "frame": "1a5c125ad6af88fdef9e64e95ae6838e9c0a6e36e7443eb3b104fbab2e3437a3f6b0c43b454dc2ffd5de6dfb42cbe667a4509cdab2095f33e70689c8d6bfb86ac26bce8e2341fcb74b000419dd65a14e691cdaf4968044a2d43ef72f50df"
+    },
+    {
+      "direction": "device_to_instance",
+      "seq": 1,
+      "type_url": "type.googleapis.com/google.protobuf.StringValue",
+      "value": "0a167365636f6e642066726f6d2074686520646576696365",
+      "plaintext": "0a2f747970652e676f6f676c65617069732e636f6d2f676f6f676c652e70726f746f6275662e537472696e6756616c756512180a167365636f6e642066726f6d2074686520646576696365",
+      "ad": "d7c77f7039c8804eefcdc6bc4f02a13e23ce8f362d79ff811444a3294ec95adc010000000000000001",
+      "frame": "1a5f0801125b15af5891bcdc6353970f361c26f77dcc1de24c167d2bf7708977ffa2dfdf09afd264d65c794edc62e4112e5c8adcb639ba19d774b16021ff6e489175ca4b00f2265cc61ab4cd42733a571e3938dc275c9a2137fd5cdcdf8d375bca"
+    },
+    {
+      "direction": "instance_to_device",
+      "seq": 0,
+      "type_url": "type.googleapis.com/google.protobuf.StringValue",
+      "value": "0a1766697273742066726f6d2074686520696e7374616e6365",
+      "plaintext": "0a2f747970652e676f6f676c65617069732e636f6d2f676f6f676c652e70726f746f6275662e537472696e6756616c756512190a1766697273742066726f6d2074686520696e7374616e6365",
+      "ad": "d7c77f7039c8804eefcdc6bc4f02a13e23ce8f362d79ff811444a3294ec95adc020000000000000000",
+      "frame": "1a5e125c239f7d6835250d7567545070569d2803c29c8161d1ee0911bbc92d97ca58aaf134fe84b987fc7ba31c24eac6365fd6313f4c5b1098fe0968d6638c2cc36b3b8af60584299305ee9f694fec9d038cd0f0f5c4e21a4d6a22b34458c4b5"
+    }
+  ],
+  "pairing": {
+    "protocol_name": "Noise_IKpsk2_P256_AESGCM_SHA256",
+    "prologue": "532e482e492e542e2070616972696e67",
+    "secret": "fffefdfcfbfaf9f8f7f6f5f4f3f2f1f0efeeedecebeae9e8e7e6e5e4e3e2e1e0",
+    "fragment": "BHdmhHsBS36DjvmUh_0yDjmymp6XZ0Oyjot39h_22t1VQ7o9n0icYNmpkvkM82MWnWmC9Y2JrfVESoWjmalg6y7__v38-_r5-Pf29fTz8vHw7-7t7Ovq6ejn5uXk4-Lh4A",
+    "offer_id": "6985b38ad88f8e8ca5a1c448118dbd27",
+    "pairing_hello": "0a106985b38ad88f8e8ca5a1c448118dbd2710081a1046697265666f78206f6e204c696e7578",
+    "initiation_frame": "0ac8010404ca838a44d520d70c89cf56cfcb8165a2ae4fc61a9b2835fab47c477c57a27d15135327a1b235c9ad99884c8deb3f8b9a63e18bcf70c26f866f7f1e6aff49fd1241acfa1d8ffde93cd1a5224dbb53b196617eeb17f7c1b48779971e97458c53130dac678fed77e5e6f34fa436d2ddbd275e2af9e4da210d79a291533a209d218c6a8d3090fccef63058af2da7fb8c3b21d76aac5952689e9adf8d34244d6299b02fbce59ddca12aad0c0b8a591a03895d32810622b9609decac75acbf8e88857c1f85a951d00f",
+    "pairing_welcome": "0808120c6275696c6420736572766572",
+    "response_frame": "1261049f6efc16eb25e7abd0f8f2b45e8859f9498e2ff8f5291ebaf617b81646c5066d9a3bdbbd63028093dee4ba71af0b7d77acfebd85e701dc64bcf61aebda90892093834ebfb074c7313f58d4f99be8a577349f178e06390872e3f5b3892169b590",
+    "connection_id": "8b677023bcaf67763f61c42168b1c7a98c82acea6f59efc50209359e5bff8f8f",
+    "first_frame": "1a3d123b3656041af51356db104e26febc8d0c1ae41eec70df9c59dbd062d421eb53f4c4d2d30f2c1085c6be673551212ddee14932abef2a7f5505fe723be5",
+    "code": "4996"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "shit",
+  "version": "{{version}}",
+  "description": "Review the markdown docs Claude writes in your browser: comment on passages, and Claude answers in the threads and revises the doc.",
+  "author": {
+    "name": "S.H.I.T."
+  }
+}

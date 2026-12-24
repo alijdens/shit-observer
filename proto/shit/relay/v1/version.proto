@@ -1,0 +1,14 @@
+// The control connection's number, in a file of its own so the comparison with the last release can leave it out
+// (proto/buf.yaml, "breaking"): raising it deletes a value of its enum.
+syntax = "proto3";
+
+package shit.relay.v1;
+
+// The breaking line of the control connection's messages, which Challenge and Proof carry and registration compares:
+// an instance and a relay with the same number talk, whatever line of the app either speaks. CURRENT is the last
+// release's, or one more once a change since it is incompatible. It started at the number the app's line had when
+// they split, the one a relay or an instance from before then sends, so such a side is compared as any other.
+enum ControlVersion {
+  CONTROL_VERSION_UNSPECIFIED = 0;
+  CONTROL_VERSION_CURRENT = 7;
+}

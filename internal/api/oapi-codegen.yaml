@@ -1,0 +1,10 @@
+package: api
+output: api.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+  client: true
+compatibility:
+  # Enum values keep their type's name, so adding or removing another enum never renames them.
+  always-prefix-enum-values: true

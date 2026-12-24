@@ -1,0 +1,26 @@
+/* The faces the rendered doc uses, inlined: the frame's policy
+   takes data: fonts only. Static instances, since the variable fonts would make the frame's stylesheet
+   several times larger. Written by `make fonts`. */
+@font-face {
+  font-family: 'Inter';
+  src: url('../fonts/frame/Inter-400.woff2?inline') format('woff2');
+  font-weight: 400;
+}
+
+@font-face {
+  font-family: 'Inter';
+  src: url('../fonts/frame/Inter-600.woff2?inline') format('woff2');
+  font-weight: 600;
+}
+
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('../fonts/frame/BricolageGrotesque-800.woff2?inline') format('woff2');
+  font-weight: 800;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  src: url('../fonts/frame/JetBrainsMono-400.woff2?inline') format('woff2');
+  font-weight: 400;
+}

@@ -1,0 +1,60 @@
+/* The demo's marks (taps.ts): soft circles over everything the app draws, a finger's size on a phone and a
+   pointer's on the wide layout, ringed in the page's colour so they read on its yellows too. */
+.demo-taps {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  overflow: hidden;
+  pointer-events: none;
+  --size: 24px;
+}
+
+.demo-taps.phone {
+  --size: 44px;
+}
+
+.demo-tap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2);
+  border: 2px solid color-mix(in srgb, var(--ink) 50%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ink) 18%, transparent);
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--paper) 70%, transparent);
+  animation: demo-tap-down var(--press) ease-out;
+  transition:
+    translate var(--drag) ease-in-out,
+    opacity var(--lift) ease-in,
+    scale var(--lift) ease-in;
+}
+
+.demo-tap.lifted {
+  opacity: 0;
+  scale: 1.3;
+}
+
+@keyframes demo-tap-down {
+  from {
+    opacity: 0;
+    scale: 1.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-taps {
+    display: none;
+  }
+}
+
+/* What the demo presses looks pressed, as the app's sheets' buttons do (styles.css), whatever look of its
+   own it has; the comment button, a sticker, sinks onto the page. */
+[data-demo-pressed] {
+  box-shadow: inset 0 0 0 100vmax color-mix(in srgb, currentColor 15%, transparent) !important;
+}
+
+button.comment[data-demo-pressed] {
+  translate: 0 2px;
+}

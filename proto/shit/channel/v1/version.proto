@@ -1,0 +1,12 @@
+// The protocol number, in a file of its own so the comparison with the last release can leave it out
+// (proto/buf.yaml, "breaking"): raising it deletes a value of its enum.
+syntax = "proto3";
+
+package shit.channel.v1;
+
+// The breaking line both hellos carry, for the channel and every endpoint's messages: ends with the same
+// number talk, and CURRENT is the last release's, or one more once a change since it is incompatible.
+enum ProtocolVersion {
+  PROTOCOL_VERSION_UNSPECIFIED = 0;
+  PROTOCOL_VERSION_CURRENT = 8;
+}

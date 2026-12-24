@@ -1,0 +1,161 @@
+/* The look and feel's tokens, the only place colours are written. Both the
+   app (styles.css) and the doc's frame (frame/frame.css) import it: the frame is a separate document, so
+   it can't inherit them. Custom properties and the glow only: the frame's security policy would block fonts. */
+:root {
+  --paper: #fbfaf7;
+  --surface: #ffffff;
+  --line: #e6e2d8;
+  --ink: #1b1a17;
+  --muted: #6b675e;
+  --marker: #ffe45c;
+  --marker-deep: #ffd60a;
+  --change: #d6e4ff;
+  --live: #1e7b34;
+  --danger: #b42318;
+  --warning: #9a6700;
+  --link: #7a4f00;
+  --code-bg: #f6f4ee;
+  --removed: #fbe1da;
+  --shadow: rgb(27 26 23 / 0.12);
+  --scrim: rgb(27 26 23 / 0.4);
+  --comment-bg: #ffe45c;
+  --comment-ink: #1b1a17;
+  --comment-deep: #f0c000;
+  --status: #8a6a00;
+  --new-reply: #2f6bdb;
+  --pointer: #1b1a17;
+  --pointer-outline: #fbfaf7;
+
+  /* One per highlighting group, at least 4.5:1 on code-bg (tokens.test.ts). */
+  --syntax-comment: #6b675e;
+  --syntax-keyword: #a3361f;
+  --syntax-string: #3f6b21;
+  --syntax-number: #9a4a00;
+  --syntax-title: #6a3c8c;
+  --syntax-meta: #7a5c00;
+  --syntax-deletion: #b42318;
+
+  /* Mermaid's theme variables: plain hex, since it parses no var(), color-mix() or light-dark(). */
+  --diagram-background: #ffffff;
+  --diagram-node: #fff3b0;
+  --diagram-node-border: #8a6a00;
+  --diagram-text: #1b1a17;
+  --diagram-line: #6b675e;
+  --diagram-secondary: #d6e4ff;
+  --diagram-tertiary: #f6f4ee;
+  --diagram-note: #fbe1da;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* The room the doc's frame has on each side of the doc column, where a block being edited is outlined. */
+  --doc-gutter: var(--space-3);
+
+  --radius-field: 8px;
+  --radius-card: 12px;
+  --radius-sheet: 16px;
+  --radius-pill: 999px;
+
+  /* Type sizes by role, in rem: the root font size is the browser's default, left unset, so a reader
+     who raised it gets larger text everywhere. At the default 16px these are 12, 13, 14, 15, 16, 17,
+     19, 20, 25, 31 and 33px. */
+  --text-tiny: 0.75rem;
+  --text-xsmall: 0.8125rem;
+  --text-small: 0.875rem;
+  --text-ui: 0.9375rem;
+  --text-doc: 1rem;
+  --text-base: 1.0625rem;
+  --text-icon: 1.1875rem;
+  --text-h3: 1.25rem;
+  --text-h2: 1.5625rem;
+  --text-title: 1.9375rem;
+  --text-h1: 2.0625rem;
+  --text-pair-code: clamp(3.0625rem, 16vw, 4.5625rem);
+
+  /* The centred page, and the wide review page with the threads column beside the doc. The column is
+     as wide as its cards' text needs; the doc takes the rest of the wide page (its 1rem padding each
+     side and the 2rem gap between the two taken off). */
+  --page-width: 56rem;
+  --page-width-wide: 96rem;
+  --doc-column: 68.5rem;
+  --threads-column: 23.5rem;
+
+  --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --font-body: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #16150f;
+    --surface: #1f1e18;
+    --line: #34322a;
+    --ink: #edeae0;
+    --muted: #a39e90;
+    --marker: #8a6a00;
+    --marker-deep: #8a6a00;
+    --change: #2b3a66;
+    --live: #7bd88f;
+    --danger: #f97066;
+    --warning: #d29922;
+    --link: #e8c25a;
+    --code-bg: #26241d;
+    --removed: #5a2420;
+    --shadow: rgb(0 0 0 / 0.4);
+    --scrim: rgb(0 0 0 / 0.6);
+    --comment-bg: #ffe45c;
+    --comment-ink: #1b1a17;
+    --comment-deep: #f0c000;
+    --status: #ffe45c;
+    --new-reply: #2f6bdb;
+    --pointer: #1b1a17;
+    --pointer-outline: #fbfaf7;
+
+    --syntax-comment: #a39e90;
+    --syntax-keyword: #f28b6e;
+    --syntax-string: #b5cf7a;
+    --syntax-number: #f0b060;
+    --syntax-title: #d6a5e0;
+    --syntax-meta: #e8c25a;
+    --syntax-deletion: #f97066;
+
+    --diagram-background: #1f1e18;
+    --diagram-node: #3a3524;
+    --diagram-node-border: #c9a63a;
+    --diagram-text: #edeae0;
+    --diagram-line: #a39e90;
+    --diagram-secondary: #2b3a66;
+    --diagram-tertiary: #26241d;
+    --diagram-note: #5a2420;
+  }
+}
+
+/* What just changed glows with the marker, fading out. Removing the class and
+   adding it again, or a new element with it, restarts it. */
+.glow {
+  animation: glow 1s ease-out;
+}
+
+@keyframes glow {
+  from {
+    background-color: var(--marker);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glow {
+    animation: glow-tint 1s step-end;
+  }
+}
+
+@keyframes glow-tint {
+  from,
+  to {
+    background-color: var(--marker);
+  }
+}

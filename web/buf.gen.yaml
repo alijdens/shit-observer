@@ -1,0 +1,6 @@
+# TypeScript code for the browser, generated from ../proto by `make generate`, which runs from web/.
+version: v2
+plugins:
+  - local: node_modules/.bin/protoc-gen-es
+    out: src/protogen
+    opt: target=ts

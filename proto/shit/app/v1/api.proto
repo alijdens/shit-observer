@@ -1,0 +1,71 @@
+// The methods of the app API, which a device calls through the envelope (envelope.proto). They are declared
+// here so the comparison with the last release sees them,
+// and the instance's router and the browser's method list are held to this declaration by tests. There is no
+// gRPC: a request names its method by the rpc's name alone, so the names are unique across the package's
+// services.
+syntax = "proto3";
+
+package shit.app.v1;
+
+import "shit/app/v1/edit.proto";
+import "shit/app/v1/linked_doc.proto";
+import "shit/app/v1/open_file.proto";
+import "shit/app/v1/push.proto";
+import "shit/app/v1/review.proto";
+import "shit/app/v1/settings.proto";
+import "shit/app/v1/thread.proto";
+
+// A query is marked NO_SIDE_EFFECTS: it is sent as it is, never from the outbox, though it may change what
+// the instance holds for the connection or the device (a subscription, a push endpoint) or its settings. A
+// method without the mark is a command, sent as a delivery. Each method is documented with its request
+// message.
+service AppService {
+  rpc SubscribeReview(SubscribeReviewRequest) returns (SubscribeReviewResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc UnsubscribeReview(UnsubscribeReviewRequest) returns (UnsubscribeReviewResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc SetReviewVisibility(SetReviewVisibilityRequest) returns (SetReviewVisibilityResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ListDocVersions(ListDocVersionsRequest) returns (ListDocVersionsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetDocVersion(GetDocVersionRequest) returns (GetDocVersionResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ListFileVersions(ListFileVersionsRequest) returns (ListFileVersionsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetFileVersion(GetFileVersionRequest) returns (GetFileVersionResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  // Only for pages older than OpenFile: it goes when the protocol number is next raised.
+  rpc OpenLinkedDoc(OpenLinkedDocRequest) returns (OpenLinkedDocResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc OpenFile(OpenFileRequest) returns (OpenFileResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc RegisterPush(RegisterPushRequest) returns (RegisterPushResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc UnregisterPush(UnregisterPushRequest) returns (UnregisterPushResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetSettings(GetSettingsRequest) returns (GetSettingsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc SetSetting(SetSettingRequest) returns (SetSettingResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc CreateThread(CreateThreadRequest) returns (CreateThreadResponse);
+  rpc CreateFileThread(CreateFileThreadRequest) returns (CreateFileThreadResponse);
+  rpc Reply(ReplyRequest) returns (ReplyResponse);
+  rpc ReportRenderProblem(ReportRenderProblemRequest) returns (ReportRenderProblemResponse);
+  rpc ResolveThread(ResolveThreadRequest) returns (ResolveThreadResponse);
+  rpc ReopenThread(ReopenThreadRequest) returns (ReopenThreadResponse);
+  rpc EditDoc(EditDocRequest) returns (EditDocResponse);
+  rpc TellAgent(TellAgentRequest) returns (TellAgentResponse);
+}
