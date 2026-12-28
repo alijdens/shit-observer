@@ -696,14 +696,17 @@ test('narrowing the bar folds the path’s folder, the agent’s words, the vers
     age: versionChip(page).locator('.chip-age'),
     'view switch': header.locator('.bar-switch'),
   };
-  const threads = { button: page.getByRole('button', { name: 'Threads (2)' }), stepper: page.getByRole('group', { name: 'Unread replies' }) };
-  await expect(threads.stepper).toContainText('Unread 2');
+  const button = page.getByRole('button', { name: 'Threads (2)' });
+  const stepper = page.getByRole('group', { name: 'Unread replies' });
+  await expect(stepper).toContainText('Unread 2');
 
   for (const { window, folded } of FOLDS) {
     await page.setViewportSize({ width: window, height: 720 });
     for (const [item, l] of Object.entries(inBar)) await expect(l, `${item} at ${window}px`).toBeVisible({ visible: !folded.includes(item) });
     // In the bar with the threads column beside the doc, in the bottom bar without it.
     const beside = window >= 960;
+    // The stepper is one button in the bottom bar.
+    const threads = { button, stepper: beside ? stepper : page.getByRole('button', { name: 'Unread 2' }) };
     for (const [item, l] of Object.entries(threads)) {
       await expect(l, `${item} at ${window}px`).toBeVisible();
       await expect(header.locator('.header-actions').filter({ has: l }), `${item} in the bar at ${window}px`).toHaveCount(beside ? 1 : 0);

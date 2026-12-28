@@ -707,8 +707,8 @@ export function ThreadsView({
 
   // Previous and Next, and their keys, which pulse the passage. On a phone they keep the sheet
   // minimized, or at full screen.
-  const step = (t: ShownThread) => {
-    open(t, minimized && !!(activeThread || draft), true);
+  const step = (t: ShownThread, minimize = minimized && !!(activeThread || draft)) => {
+    open(t, minimize, true);
     if (t.where.kind === 'placed' && t.draft !== 'comment') stepped.current = { key: t.key };
   };
 
@@ -1075,13 +1075,16 @@ export function ThreadsView({
   const steps = stepOrder(threads, draft && writingThread(draft, doc.number), active);
   // None without a device, which records what was seen.
   const unread: UnreadSteps = device ? unreadSteps(steps, beside) : { count: 0 };
-  // The stepper's next or previous thread.
+  // The stepper's next or previous thread, stepped to for its reply to be read: a minimized sheet comes up to its
+  // open height, whatever minimized it and from where.
   const stepUnread = (to: 'next' | 'previous') => {
     const t = to === 'next' ? unread.next : unread.previous;
     if (!t) return;
     setListOpen(false);
     versions?.close();
-    step(t);
+    if (minimized) setFull(false);
+    setMinimizedBy(undefined);
+    step(t, false);
   };
   const telling = useTellAgent(state, readOnly ? undefined : commands);
   const agentName = useAgentName();
@@ -1092,7 +1095,7 @@ export function ThreadsView({
     threadsButton.current?.focus();
   };
   const tellButton = telling.edits > 0 && <TellAgentButton edits={telling.edits} phone={!wide} onTell={tell} />;
-  const stepper = unread.count > 0 && <UnreadStepper count={unread.count} phone={!wide} onStep={stepUnread} />;
+  const stepper = unread.count > 0 && <UnreadStepper count={unread.count} onStep={stepUnread} />;
 
   // The shortcut's thread: the next or previous in the doc's order, or with none open the first or the
   // last, or the stepper's, leaving a new comment being written a draft. Not while the list or the versions
@@ -1153,7 +1156,7 @@ export function ThreadsView({
   // thread's does.
   const listSheet = !wide && !sheeted && listOpen;
   const listOnEdit = listSheet && editable && !!editor.field;
-  // While the sheet is open its actions take the bar, but from an edit being typed in the doc.
+  // While the sheet is open its actions are in the bar, but while an edit is typed in the doc.
   const typingEdit = !wide && !!editor.field && keyboard === 'doc';
   // An open sheet minimizes as the owner starts typing in an edit, and comes back once the edit closes.
   const [wasTypingEdit, setWasTypingEdit] = useState(false);
@@ -1518,20 +1521,21 @@ export function ThreadsView({
               {navigator}
             </div>
           ) : (
-            <nav ref={barRef} className={`bottom-bar${overBar ? ' over-sheet' : ''}${actionsInBar ? ' sheet-bar' : ''}`} aria-label="Threads" data-covers="bottom" hidden={!latest || (!!keyboard && !actionsInBar)}>
+            <nav ref={barRef} className={`bottom-bar threads-bar${overBar ? ' over-sheet' : ''}${actionsInBar ? ' sheet-bar' : ''}`} aria-label="Threads" data-covers="bottom" hidden={!latest || (!!keyboard && !actionsInBar)}>
               {!keyboard && (
-                <button ref={threadsButton} type="button" className="small" onClick={() => openList('open')}>
-                  Threads ({openCount})
-                </button>
-              )}
-              {actionsInBar ? (
-                <span className="sheet-actions" ref={setActionsSlot} />
-              ) : (
                 <>
-                  {stepper}
-                  {tellButton}
+                  <button ref={threadsButton} type="button" className="threads-icon" aria-label={`Threads (${openCount})`} onClick={() => openList('open')}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M3 3.5h12.5v8.5H8.5l-3 3v-3H3zM19 8.5h2.5V17H19v3l-3-3h-5" />
+                    </svg>
+                    <span className="threads-count" aria-hidden="true">
+                      {openCount}
+                    </span>
+                  </button>
+                  <UnreadButton count={unread.count} shown={unread.count > 0 && !(actionsInBar && draft)} onNext={() => stepUnread('next')} onGone={() => threadsButton.current?.focus()} />
                 </>
               )}
+              {actionsInBar ? <span className="sheet-actions" ref={setActionsSlot} /> : tellButton}
             </nav>
           )}
         </div>
@@ -1593,21 +1597,39 @@ function StepNav({ steps: { order, at }, onStep }: { steps: Steps; onStep: (t: S
   );
 }
 
-// The Unread stepper: a pill in the Comment button's style that steps through the threads with unseen
-// replies, its middle as its ›. On a desktop an arrow's key shows under it while it's hovered or focused.
-function UnreadStepper({ count, phone, onStep }: { count: number; phone: boolean; onStep: (to: 'next' | 'previous') => void }) {
+// The desktop's Unread stepper: a pill in the Comment button's style that steps through the threads with unseen
+// replies, its middle as its ›. An arrow's key shows under it while it's hovered or focused.
+function UnreadStepper({ count, onStep }: { count: number; onStep: (to: 'next' | 'previous') => void }) {
   return (
     <span className="unread-stepper" role="group" aria-label="Unread replies">
       <button type="button" className="unread-arrow" aria-label="Previous unread" title="Previous unread (Shift+n)" aria-keyshortcuts="Shift+N" onClick={() => onStep('previous')}>
-        ‹{!phone && <KeyHint keys="⇧N" />}
+        ‹
+        <KeyHint keys="⇧N" />
       </button>
       <button type="button" className="unread-count" title="Next unread (n)" aria-keyshortcuts="n" onClick={() => onStep('next')}>
         Unread {count}
       </button>
       <button type="button" className="unread-arrow" aria-label="Next unread" title="Next unread (n)" aria-keyshortcuts="n" onClick={() => onStep('next')}>
-        ›{!phone && <KeyHint keys="N" />}
+        ›
+        <KeyHint keys="N" />
       </button>
     </span>
+  );
+}
+
+// The phone's Unread stepper: one button, which steps on as the desktop's › does. Not shown, it still takes its room
+// in the bar, one digit wide for the end to fit, so nothing moves to where it was, under a finger about to tap it
+// again. onGone: it went with the focus.
+function UnreadButton({ count, shown, onNext, onGone }: { count: number; shown: boolean; onNext: () => void; onGone: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const gone = useEffectEvent(onGone);
+  useLayoutEffect(() => {
+    if (!shown && document.activeElement === button.current) gone();
+  }, [shown]);
+  return (
+    <button ref={button} type="button" className="comment small unread-next" style={shown ? undefined : { visibility: 'hidden' }} title="Next unread (n)" aria-keyshortcuts="n" onClick={onNext}>
+      Unread {shown ? count : 1} <span aria-hidden="true">›</span>
+    </button>
   );
 }
 

@@ -11,7 +11,7 @@ import { bundle, loadBundle } from './bundle';
 import { pair } from './dev';
 import { diagramReported, watchDiagrams } from './diagrams';
 import { LINE } from './line';
-import { press, pressOverFrame } from './comments';
+import { nextUnread, press, pressOverFrame } from './comments';
 import { fromChip, openChip, showAs, versionChip, viewSwitch } from './reviewBar';
 import { share } from './share';
 
@@ -489,7 +489,7 @@ test('a link in a comment opens the file it names, resolved from the file the co
   const { review, doc } = await open(page, { 'docs/specs/spec.md': '# The spec\n\nSome **bold** text.\n', 'docs/foo.md': '# Foo\n' });
   await expect(doc.getByRole('heading', { name: 'The spec' })).toBeVisible();
   await shit('comment', review, 'bold', 'See [foo](docs/foo.md).');
-  await press(page.getByRole('group', { name: 'Unread replies' }).getByRole('button', { name: 'Next unread' }), isMobile);
+  await press(nextUnread(page, isMobile), isMobile);
   const thread = isMobile ? page.getByRole('dialog', { name: 'Thread' }) : page.getByRole('article', { name: 'Thread on “bold”' });
   await press(thread.getByRole('link', { name: 'foo' }), isMobile);
   await expect(doc.getByRole('heading', { name: 'Foo' })).toBeVisible();
@@ -517,7 +517,7 @@ test('a web link in the doc or in a comment opens in a new tab, opened by the vi
   await expect(doc.getByRole('heading', { name: 'The spec' })).toBeVisible();
 
   await shit('comment', review, 'bold', 'See [the docs](https://example.com/docs?a=1) or [a script](javascript:alert(1)).');
-  await press(page.getByRole('group', { name: 'Unread replies' }).getByRole('button', { name: 'Next unread' }), isMobile);
+  await press(nextUnread(page, isMobile), isMobile);
   const thread = isMobile ? page.getByRole('dialog', { name: 'Thread' }) : page.getByRole('article', { name: 'Thread on “bold”' });
   await opens(thread.getByRole('link', { name: 'the docs' }), 'https://example.com/docs?a=1');
   await expect(thread.getByRole('link', { name: 'the docs' })).toBeVisible();

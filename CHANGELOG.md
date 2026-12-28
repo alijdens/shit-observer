@@ -2,6 +2,14 @@
 
 What each release of `shit` changed for the people who run it, newest first. Install or update with `curl -fsSL https://shit.observer/install.sh | sh`, or `shit update`.
 
+## 1.3.1
+
+On a phone:
+
+- Unread stays in the bottom bar while you read a thread, so you go to the next reply without minimizing the thread first. If the thread is minimized, Unread opens it.
+- The bar's buttons keep their places as you open and close threads. Threads is now an icon with the number of open threads, and Unread is a single button that goes to the next one.
+- In the installed app on Android, the bottom bar, where Android's buttons sit, follows dark mode again instead of staying light. An installed app gets this when Chrome next updates it, or at once when you reinstall it.
+
 ## 1.3.0
 
 New harness:

@@ -849,7 +849,7 @@ html.doc-fullscreen {
   outline-offset: -3px;
 }
 
-/* Tell Claude (2): its count in parentheses, as Threads (n) has it. On a phone it's at the bottom bar's end. */
+/* Tell Claude (2): its count in parentheses, as Threads (n) has it on a desktop. On a phone it's at the bottom bar's end. */
 button.tell-agent {
   display: inline-flex;
   align-items: center;
@@ -861,9 +861,57 @@ button.tell-agent {
   margin-left: auto;
 }
 
-/* With the Unread stepper, a phone's bar has no room for the three on one line. */
-.review .bottom-bar:has(.tell-agent) {
-  flex-wrap: wrap;
+/* A phone's bar: what its end holds goes on a line above when they don't all fit, so Threads and Unread stay where
+   they are. By what fits, as the text size counts too. */
+.review .bottom-bar.threads-bar {
+  flex-wrap: wrap-reverse;
+}
+
+/* Threads on a phone: two bubbles, and the count in a badge on them. Placed from the button's middle, so the count's
+   digits widen the badge to the right and move nothing. */
+.bottom-bar button.threads-icon {
+  position: relative;
+  flex-shrink: 0;
+  width: 2.75rem;
+  padding: 0;
+  border: 0;
+}
+
+.threads-icon svg {
+  position: absolute;
+  top: calc(50% - 0.5625rem);
+  left: calc(50% - 1.4375rem);
+  width: 1.75rem;
+  height: 1.75rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.threads-count {
+  position: absolute;
+  top: calc(50% - 1.0625rem);
+  left: calc(50% - 0.3125rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 1.3125rem;
+  height: 1.3125rem;
+  padding: 0 0.3125rem;
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font: 700 var(--text-tiny) / 1 var(--font-body);
+}
+
+.bottom-bar .unread-next {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* An agent's name can be 32 characters long. A box in the label's line, for the space before the count to be
@@ -1854,7 +1902,8 @@ button:is(.unseen, .version-chip.new) {
   padding: 0;
 }
 
-.comment + .comment {
+/* A thread's comments, not the buttons of the comment kind. */
+:where(li).comment + .comment {
   margin-top: 0.5rem;
   padding-top: 0.5rem;
   border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
@@ -3773,6 +3822,11 @@ button:is(.unseen, .version-chip.new) {
   align-items: center;
   gap: 0.5rem;
   margin-left: auto;
+}
+
+/* A read-only thread's has none, and would take a line of its own where the bar is full. */
+.sheet-actions:empty {
+  display: none;
 }
 
 .review .sheet-actions button.quiet {

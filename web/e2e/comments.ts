@@ -83,6 +83,17 @@ export function sheetActions(page: Page, card: Locator, isMobile: boolean): Loca
   return isMobile ? page.getByRole('navigation', { name: 'Threads' }) : card;
 }
 
+// The Unread stepper, which isn't there with nothing to read: one button on a phone.
+export function unreadStepper(page: Page, isMobile: boolean): Locator {
+  return isMobile ? page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: /^Unread \d+$/ }) : page.getByRole('group', { name: 'Unread replies' });
+}
+
+// What steps on to the next unread thread.
+export function nextUnread(page: Page, isMobile: boolean): Locator {
+  const stepper = unreadStepper(page, isMobile);
+  return isMobile ? stepper : stepper.getByRole('button', { name: 'Next unread' });
+}
+
 // Moves the mouse over something just drawn over the doc's frame, or in the frame just scrolled into view,
 // at position in it or its middle, once input there reaches it, and returns where the mouse is. Chrome
 // sends input to the frame, a process of its own, by where things were last drawn, so on a loaded machine

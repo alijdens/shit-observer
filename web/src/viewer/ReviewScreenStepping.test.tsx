@@ -363,10 +363,75 @@ describe('threads step through unseen replies with n and Shift+n', () => {
     expect(Array.from(stepper()!.querySelectorAll('.key-hint'), (h) => h.textContent)).toEqual(['⇧N', 'N']);
   });
 
-  it('on a phone, tell them in the tooltips alone', () => {
+  it('on a phone, tell › ’s in the tooltip alone, on the one button there', () => {
     phone();
     liveScreen(threeThreads());
-    expect(within(stepper()!).getByRole('button', { name: 'Previous unread' })).toHaveAccessibleDescription('Previous unread (Shift+n)');
-    expect(stepper()!.querySelectorAll('.key-hint')).toHaveLength(0);
+    expect(stepper()).not.toBeInTheDocument();
+    const unread = screen.getByRole('button', { name: /unread/i });
+    expect(unread).toHaveTextContent(/^Unread 2 ›$/);
+    expect(unread).toHaveAccessibleDescription('Next unread (n)');
+    expect(unread).toHaveAttribute('aria-keyshortcuts', 'n');
+    expect(unread.querySelectorAll('.key-hint')).toHaveLength(0);
+  });
+
+  describe('on a phone', () => {
+    const sheet = (name = 'Thread') => screen.getByRole('dialog', { name });
+    const press = (name: string, on?: string) => act(() => within(sheet(on)).getByRole('button', { name }).click());
+    const select = (start: number, end: number) =>
+      fromFrame({ kind: 'selection', seq: 1, selection: { start, end, rect: { top: 10, left: 5, width: 10, height: 16 }, focus: { top: 10, left: 15, width: 0, height: 16 }, handles: [] } });
+    const ways = {
+      Unread: () => act(() => screen.getByRole('button', { name: /^Unread/ }).click()),
+      n: () => key('n'),
+      'Shift+n': () => shiftN(),
+    };
+    // How the open thread's sheet, which has nothing unseen, rests before the step.
+    const rests: Record<string, { rest: () => void; minimized?: boolean; full?: boolean }> = {
+      'at the open height': { rest: () => {} },
+      'at full screen': { rest: () => press('Full screen'), full: true },
+      minimized: { rest: () => press('Minimize'), minimized: true },
+      'minimized by a selection': { rest: () => select(2, 6), minimized: true },
+      // Which alone minimizes it from there, but for typing in an edit.
+      'minimized by a selection from full screen': {
+        rest: () => {
+          press('Full screen');
+          select(2, 6);
+        },
+        minimized: true,
+      },
+    };
+    const cases = Object.keys(rests).flatMap((at) => Object.keys(ways).map((by) => ({ at, by: by as keyof typeof ways })));
+
+    it.each(cases)('$by from a sheet $at opens the thread to be read', ({ at, by }) => {
+      phone();
+      liveScreen(threeThreads());
+      fromFrame({ kind: 'highlight-click', id: 't8' });
+      const { rest, minimized = false, full = false } = rests[at];
+      rest();
+      expect(sheet().classList.contains('minimized')).toBe(minimized);
+
+      ways[by]();
+
+      expect(sheet().querySelector('.cut-quote')).toHaveTextContent(by === 'Shift+n' ? 'Spec' : 'Done');
+      expect(sheet()).not.toHaveClass('minimized');
+      expect(sheet().classList.contains('full')).toBe(full);
+    });
+
+    it('open a thread from a new comment’s minimized sheet at the open height, the comment staying a draft', () => {
+      phone();
+      liveScreen(threeThreads());
+      writeOn(0, 1, 'Half a thought');
+      press('Full screen', 'New comment');
+      select(2, 6);
+      expect(sheet('New comment')).toHaveClass('minimized');
+
+      ways.Unread();
+
+      expect(sheet().querySelector('.cut-quote')).toHaveTextContent('Spec');
+      expect(sheet()).not.toHaveClass('minimized');
+      expect(sheet()).not.toHaveClass('full');
+      expect(screen.queryByRole('dialog', { name: 'New comment' })).not.toBeInTheDocument();
+      act(() => screen.getByRole('button', { name: /^Threads \(/ }).click());
+      expect(within(sheet('All threads')).getByRole('button', { name: /Your comment is a draft/ })).toBeInTheDocument();
+    });
   });
 });

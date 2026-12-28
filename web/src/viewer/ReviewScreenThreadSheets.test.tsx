@@ -411,39 +411,53 @@ describe('threads on a phone', () => {
     expect(screen.getByRole('dialog', { name: 'All threads' })).toBeInTheDocument();
   });
 
-  it('show the open sheet’s actions in the bottom bar in place of the stepper and Tell the agent, and Threads alone for a sheet with none', () => {
+  it('show the open sheet’s actions in the bottom bar in place of Tell the agent, after Threads and Unread, which a new comment’s has not', () => {
     phone();
-    const { review } = liveScreen([
-      threadMessage(7n, [commentMessage(1n, Author.OWNER, 'Why?')]),
-      { ...threadMessage(8n, [commentMessage(2n, Author.OWNER, 'And this?', false, 8n)], PlacementState.UNCHANGED, 'Done'), resolvedBy: Author.OWNER },
-      threadMessage(9n, [commentMessage(3n, Author.AGENT, 'Unseen.', false, 9n)], PlacementState.UNCHANGED, 'v2'),
-    ]);
+    const { review } = liveScreen(
+      [
+        threadMessage(7n, [commentMessage(1n, Author.OWNER, 'Why?')]),
+        { ...threadMessage(8n, [commentMessage(2n, Author.OWNER, 'And this?', false, 8n)], PlacementState.UNCHANGED, 'Done'), resolvedBy: Author.OWNER },
+        threadMessage(9n, [commentMessage(3n, Author.AGENT, 'Unseen.', false, 9n)], PlacementState.UNCHANGED, 'v2'),
+      ],
+      { takesEdits: true, unreadEdits: { count: 2, told: false } },
+    );
     const bar = () => screen.getByRole('navigation', { name: 'Threads' });
-    const buttons = () => within(bar()).getAllByRole('button').map((b) => b.textContent);
+    const buttons = () => within(bar()).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent);
     const sheet = (name = 'Thread') => screen.getByRole('dialog', { name });
-    const stepper = () => within(bar()).queryByRole('group', { name: 'Unread replies' });
-    expect(stepper()).toBeInTheDocument();
+    const press = (name: string, on = 'Thread') => act(() => within(sheet(on)).getByRole('button', { name }).click());
+    const resting = ['Threads (2)', 'Unread 1 ›', 'Tell the agent, 2 edits'];
+    expect(buttons()).toEqual(resting);
+    expect(within(bar()).getByRole('button', { name: 'Threads (2)' })).toHaveTextContent(/^2$/);
 
     fromFrame({ kind: 'highlight-click', id: 't7' });
-    expect(buttons()).toEqual(['Threads (2)', 'Resolve', 'Reply']);
+    expect(buttons()).toEqual(['Threads (2)', 'Unread 1 ›', 'Resolve', 'Reply']);
     expect(within(sheet()).queryByRole('button', { name: /^(Resolve|Reply)$/ })).not.toBeInTheDocument();
     expect(within(bar()).getByRole('button', { name: 'Reply' })).toBeDisabled();
+    press('Full screen');
+    expect(buttons()).toEqual(['Threads (2)', 'Unread 1 ›', 'Resolve', 'Reply']);
+    press('Exit full screen');
 
-    act(() => within(sheet()).getByRole('button', { name: 'Minimize' }).click());
-    expect(stepper()).toBeInTheDocument();
-    expect(within(bar()).queryByRole('button', { name: 'Resolve' })).not.toBeInTheDocument();
+    press('Minimize');
+    expect(buttons()).toEqual(resting);
 
     act(() => within(bar()).getByRole('button', { name: /^Threads/ }).click());
     const list = () => screen.getByRole('dialog', { name: 'All threads' });
     act(() => within(list()).getByRole('tab', { name: 'Resolved (1)' }).click());
     act(() => within(list()).getByRole('button', { name: /Done/ }).click());
-    expect(buttons()).toEqual(['Threads (2)', 'Reopen']);
+    expect(buttons()).toEqual(['Threads (2)', 'Unread 1 ›', 'Reopen']);
     expect(within(sheet()).queryByRole('button', { name: 'Reopen' })).not.toBeInTheDocument();
 
-    act(() => within(sheet()).getByRole('button', { name: 'Close' }).click());
+    press('Close');
+    expect(buttons()).toEqual(resting);
     selectSpec();
     act(() => screen.getByRole('button', { name: 'Comment' }).click());
     expect(buttons()).toEqual(['Threads (2)', 'Discard', 'Comment']);
+    press('Full screen', 'New comment');
+    expect(buttons()).toEqual(['Threads (2)', 'Discard', 'Comment']);
+    press('Exit full screen', 'New comment');
+    press('Minimize', 'New comment');
+    expect(buttons()).toEqual(resting);
+    press('Expand', 'New comment');
     // Threads takes the new comment's place, which stays a draft.
     typeInBox(within(sheet('New comment')).getByRole('textbox', { name: 'Comment' }), 'Half a thought');
     act(() => within(bar()).getByRole('button', { name: /^Threads/ }).click());
@@ -452,15 +466,31 @@ describe('threads on a phone', () => {
 
     act(() => within(sheet('All threads')).getByRole('button', { name: 'Close' }).click());
     act(() => review.event({ kind: 'reviewEnded' }));
-    expect(stepper()).toBeInTheDocument();
     fromFrame({ kind: 'highlight-click', id: 't7' });
     expect(sheet()).not.toHaveClass('minimized');
-    expect(buttons()).toEqual(['Threads (2)']);
+    expect(buttons()).toEqual(['Threads (2)', 'Unread 1 ›']);
+  });
+
+  it('keep the focus on Unread as it opens their threads, and give it to Threads once there are none left', async () => {
+    phone();
+    liveScreen([7n, 8n].map((id) => threadMessage(id, [commentMessage(id, Author.AGENT, `Note ${id}.`, false, id)], PlacementState.UNCHANGED, id === 7n ? 'First' : 'Second')));
+    const unread = screen.getByRole('button', { name: 'Unread 2' });
+    act(() => unread.focus());
+    act(() => unread.click());
+    expect(within(screen.getByRole('dialog', { name: 'Thread' })).getByText('Note 7.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unread 1' })).toHaveFocus();
+    act(() => unread.click());
+    expect(within(screen.getByRole('dialog', { name: 'Thread' })).getByText('Note 8.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('button', { name: /^Unread/ })).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Threads (2)' })).toHaveFocus();
   });
 
   it('keep the bottom bar on the keyboard with the sheet’s actions alone, the sheet staying on it', () => {
     phone();
-    liveScreen([threadMessage(7n, [commentMessage(1n, Author.OWNER, 'Why?')])]);
+    liveScreen([
+      threadMessage(7n, [commentMessage(1n, Author.OWNER, 'Why?')]),
+      threadMessage(9n, [commentMessage(3n, Author.AGENT, 'Unseen.', false, 9n)], PlacementState.UNCHANGED, 'v2'),
+    ]);
     fromFrame({ kind: 'positions', seq: 1, positions: [{ id: 't7', rects: [{ top: 100, left: 0, width: 100, height: 16 }] }] });
     act(() => screen.getByRole('button', { name: /^Thread,/ }).click());
     const bar = () => screen.queryByRole('navigation', { name: 'Threads' });
@@ -491,6 +521,7 @@ describe('threads on a phone', () => {
     windowTo(height - 330);
     onBar();
     threads().not.toBeInTheDocument();
+    expect(within(bar()!).getAllByRole('button').map((b) => b.textContent)).toEqual(['Resolve', 'Reply']);
     // Closed with the focus kept in the reply box, as Android's Back does.
     windowTo(height);
     onBar();

@@ -48,13 +48,11 @@ test('the page gives the bars the paper of each scheme', async ({ page }) => {
   expect(new Set(metas.map(([, colour]) => colour)).size).toBe(2);
 });
 
-test('the manifest gives the app the paper of each scheme', async ({ request }) => {
+test('the manifest leaves the bars’ colour to the phone’s scheme', async ({ request }) => {
   const manifest = await (await request.get('/manifest.webmanifest')).json();
-  expect(manifest).toMatchObject({
-    theme_color: token('paper', 'light'),
-    background_color: token('paper', 'light'),
-    user_preferences: { color_scheme_dark: { theme_color: token('paper', 'dark'), background_color: token('paper', 'dark') } },
-  });
+  expect(manifest).toMatchObject({ background_color: token('paper', 'light') });
+  expect(manifest).not.toHaveProperty('theme_color');
+  expect(manifest).not.toHaveProperty('user_preferences');
 });
 
 test('the service worker leaves the endpoints and other paths to the network', async ({ page }) => {

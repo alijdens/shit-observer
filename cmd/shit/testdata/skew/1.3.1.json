@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
+  "version": "1.3.1",
   "api": [
     {
       "method": "GET",
@@ -12,7 +12,7 @@
           "channel": "",
           "newer": false
         },
-        "version": "1.2.0"
+        "version": "1.3.1"
       }
     },
     {
@@ -22,7 +22,7 @@
       "body": {
         "agent_name": "Claude",
         "harness": "claude-code",
-        "plugin_version": "1.2.0"
+        "plugin_version": "1.3.1"
       },
       "status": 201,
       "response": {
@@ -36,7 +36,7 @@
       "body": {
         "agent_name": "Claude",
         "harness": "claude-code",
-        "plugin_version": "1.2.0"
+        "plugin_version": "1.3.1"
       },
       "status": 200,
       "response": {}
@@ -57,7 +57,7 @@
           "channel": "",
           "newer": false
         },
-        "version": "1.2.0"
+        "version": "1.3.1"
       }
     },
     {
@@ -67,7 +67,7 @@
       "body": {
         "agent_name": "Claude",
         "harness": "claude-code",
-        "plugin_version": "1.2.0"
+        "plugin_version": "1.3.1"
       },
       "status": 200,
       "response": {}
@@ -84,7 +84,7 @@
       "status": 201,
       "response": {
         "handle": "{review}",
-        "link": "http://127.0.0.1:37421/v/8/i/gyB5T3tEYXlTMd-HYjlHuA/r/{review}"
+        "link": "http://127.0.0.1:41571/v/8/i/j1BlIHwpH0wpx-i1QiP9qQ/r/{review}"
       }
     },
     {
@@ -96,7 +96,7 @@
           {
             "description": "test browser",
             "id": "{device}",
-            "paired_at": "2026-12-21T19:21:28.095Z"
+            "paired_at": "2026-12-28T15:35:03.366Z"
           }
         ]
       }
@@ -115,7 +115,7 @@
           "channel": "",
           "newer": false
         },
-        "version": "1.2.0"
+        "version": "1.3.1"
       }
     },
     {
@@ -125,7 +125,7 @@
       "body": {
         "agent_name": "Claude",
         "harness": "claude-code",
-        "plugin_version": "1.2.0"
+        "plugin_version": "1.3.1"
       },
       "status": 200,
       "response": {}
@@ -149,7 +149,7 @@
           "channel": "",
           "newer": false
         },
-        "version": "1.2.0"
+        "version": "1.3.1"
       }
     },
     {
@@ -159,7 +159,7 @@
       "body": {
         "agent_name": "Claude",
         "harness": "claude-code",
-        "plugin_version": "1.2.0"
+        "plugin_version": "1.3.1"
       },
       "status": 200,
       "response": {}
@@ -176,7 +176,7 @@
             "comments": [
               {
                 "author": "owner",
-                "created_at": "2026-12-21T19:21:28.149Z",
+                "created_at": "2026-12-28T15:35:03.406Z",
                 "id": 1,
                 "new": true,
                 "text": "Why Redis?"
@@ -205,7 +205,7 @@
           "channel": "",
           "newer": false
         },
-        "version": "1.2.0"
+        "version": "1.3.1"
       }
     },
     {
@@ -215,7 +215,7 @@
       "body": {
         "agent_name": "Claude",
         "harness": "claude-code",
-        "plugin_version": "1.2.0"
+        "plugin_version": "1.3.1"
       },
       "status": 200,
       "response": {}
@@ -230,7 +230,7 @@
       "status": 201,
       "response": {
         "author": "agent",
-        "created_at": "2026-12-21T19:21:28.163Z",
+        "created_at": "2026-12-28T15:35:03.416Z",
         "id": 2,
         "listening": false,
         "new": false,
@@ -248,7 +248,7 @@
           "channel": "",
           "newer": false
         },
-        "version": "1.2.0"
+        "version": "1.3.1"
       }
     },
     {
@@ -258,7 +258,7 @@
       "body": {
         "agent_name": "Claude",
         "harness": "claude-code",
-        "plugin_version": "1.2.0"
+        "plugin_version": "1.3.1"
       },
       "status": 200,
       "response": {}
@@ -271,14 +271,14 @@
         "comments": [
           {
             "author": "owner",
-            "created_at": "2026-12-21T19:21:28.149Z",
+            "created_at": "2026-12-28T15:35:03.406Z",
             "id": 1,
             "new": false,
             "text": "Why Redis?"
           },
           {
             "author": "agent",
-            "created_at": "2026-12-21T19:21:28.163Z",
+            "created_at": "2026-12-28T15:35:03.416Z",
             "id": 2,
             "new": false,
             "text": "Redis is already deployed."
@@ -303,7 +303,7 @@
           "channel": "",
           "newer": false
         },
-        "version": "1.2.0"
+        "version": "1.3.1"
       }
     },
     {
@@ -313,7 +313,7 @@
       "body": {
         "agent_name": "Claude",
         "harness": "claude-code",
-        "plugin_version": "1.2.0"
+        "plugin_version": "1.3.1"
       },
       "status": 200,
       "response": {}
@@ -331,7 +331,7 @@
         "comments": [
           {
             "author": "agent",
-            "created_at": "2026-12-21T19:21:28.171Z",
+            "created_at": "2026-12-28T15:35:03.421Z",
             "id": 3,
             "new": false,
             "text": "Postgres instead?"
@@ -358,7 +358,7 @@
           "channel": "",
           "newer": false
         },
-        "version": "1.2.0"
+        "version": "1.3.1"
       }
     },
     {
@@ -368,7 +368,7 @@
       "body": {
         "agent_name": "Claude",
         "harness": "claude-code",
-        "plugin_version": "1.2.0"
+        "plugin_version": "1.3.1"
       },
       "status": 200,
       "response": {}
@@ -409,7 +409,7 @@
         "tool_response": [
           {
             "type": "text",
-            "text": "Shared spec.md as review {review}.\nLink: http://127.0.0.1:37421/v/8/i/gyB5T3tEYXlTMd-HYjlHuA/r/{review}\n\nShow the user the link. Next, start `SHIT_DAEMON=/tmp/shit-test-4088902456/daemon.sock /tmp/go-build1472949743/b001/shit.test wait {review}` as a background command and end your turn: it exits when the user comments. If you can't run background commands, call wait_for_comments with review {review} instead.\n"
+            "text": "Shared spec.md as review {review}.\nLink: http://127.0.0.1:41571/v/8/i/j1BlIHwpH0wpx-i1QiP9qQ/r/{review}\n\nShow the user the link. Next, start `SHIT_DAEMON=/tmp/shit-test-3723709819/daemon.sock /tmp/go-build235401818/b001/shit.test wait {review}` as a background command and end your turn: it exits when the user comments. If you can't run background commands, call wait_for_comments with review {review} instead.\n"
           }
         ],
         "tool_use_id": "toolu_01GicQLz2jZggJQaqGSBBmSf"
@@ -437,7 +437,7 @@
       "stdout": {
         "hookSpecificOutput": {
           "hookEventName": "Stop",
-          "additionalContext": "S.H.I.T.: nothing waits for the user's comments on your open review, so they won't reach you:\n- spec.md (review c34miabk)\nStart `shit wait \u003creview\u003e` for each as a background command and end your turn, or call wait_for_comments if you can't run background commands. If the user said a doc is done, finish its review instead."
+          "additionalContext": "S.H.I.T.: nothing waits for the user's comments on your open review, so they won't reach you:\n- spec.md (review 4t46jw6w)\nStart `shit wait \u003creview\u003e` for each as a background command and end your turn, or call wait_for_comments if you can't run background commands. If the user said a doc is done, finish its review instead."
         }
       }
     },
@@ -467,7 +467,7 @@
       "--dir",
       "{dir}",
       "--plugin-version",
-      "1.2.0",
+      "1.3.1",
       "--harness",
       "claude-code",
       "--agent-name",
@@ -507,7 +507,7 @@
         "event": "pending",
         "id": "{deny}",
         "offer": "{offer}",
-        "requested_at": "2026-12-21T19:21:28.304399178Z"
+        "requested_at": "2026-12-28T15:35:03.572037923Z"
       },
       {
         "address": "127.0.0.1",
@@ -516,7 +516,7 @@
         "event": "pending",
         "id": "{approve}",
         "offer": "{offer}",
-        "requested_at": "2026-12-21T19:21:28.304399178Z"
+        "requested_at": "2026-12-28T15:35:03.572037923Z"
       },
       {
         "address": "127.0.0.1",
@@ -525,7 +525,7 @@
         "event": "ended",
         "id": "{deny}",
         "offer": "{offer}",
-        "requested_at": "2026-12-21T19:21:28.304399178Z"
+        "requested_at": "2026-12-28T15:35:03.572037923Z"
       },
       {
         "address": "127.0.0.1",
@@ -534,7 +534,7 @@
         "event": "ended",
         "id": "{approve}",
         "offer": "{offer}",
-        "requested_at": "2026-12-21T19:21:28.304399178Z"
+        "requested_at": "2026-12-28T15:35:03.572037923Z"
       }
     ],
     "deny": {

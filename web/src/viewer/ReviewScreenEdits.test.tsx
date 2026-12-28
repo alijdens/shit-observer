@@ -404,7 +404,8 @@ describe('editing from a phone’s tap', () => {
     const buttons = (bar: HTMLElement) => within(bar).getAllByRole('button').map((b) => b.textContent);
     const threads = () => screen.getByRole('navigation', { name: 'Threads' });
     const editBar = () => screen.queryByRole('group', { name: 'Editing' });
-    expect(buttons(threads())).toEqual(['Threads (1)', 'Resolve', 'Reply']);
+    // Threads by its count.
+    expect(buttons(threads())).toEqual(['1', 'Resolve', 'Reply']);
     expect(editBar()).not.toBeInTheDocument();
     // A reply being typed, with the edit still open.
     act(() => within(screen.getByRole('dialog', { name: 'Thread' })).getByRole('textbox', { name: 'Reply' }).focus());

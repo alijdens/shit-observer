@@ -6,7 +6,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { shit } from './agent';
 import { bundle } from './bundle';
-import { openThread, press, sheetActions } from './comments';
+import { openThread, press, sheetActions, unreadStepper } from './comments';
 import { agentThread, lines, openReview, openShared, spec, still } from './passages';
 import { fromChip, versionChip } from './reviewBar';
 
@@ -261,9 +261,6 @@ test('a tap on a toast about the open thread alone scrolls it to the first reply
   if (isMobile) await expect(threadOf(page, true)).toHaveClass(/\bfull\b/);
 });
 
-// The threads with replies to read, by the Unread stepper, which isn't there with none.
-const unread = (page: Page) => page.getByRole('group', { name: 'Unread replies' });
-
 for (const how of ['closing', 'resolving', 'opening another from'] as const) {
   test(`a reply that hasn’t shown stays unread after ${how} its thread, and one that has doesn’t`, async ({ page, isMobile }) => {
     const { review, id } = await openLong(page, isMobile);
@@ -291,7 +288,7 @@ for (const how of ['closing', 'resolving', 'opening another from'] as const) {
     await expect(button(page)).toBeVisible();
     await leave();
     await expect(page.locator('article.active')).toHaveCount(0);
-    await expect(unread(page)).toContainText('Unread 1');
+    await expect(unreadStepper(page, isMobile)).toContainText('Unread 1');
     if (isMobile) await expect(page.getByRole('button', { name: /^(Resolved t|T)hread,.*new reply/ })).toBeVisible();
     else await expect(thread.getByRole('img', { name: '1 new reply' })).toBeVisible();
     await press(page.getByRole('button', { name: /^Threads \(/ }), isMobile);
@@ -303,7 +300,7 @@ for (const how of ['closing', 'resolving', 'opening another from'] as const) {
     await reopen(page, isMobile);
     await press(thread.getByRole('button', { name: 'Close' }), isMobile);
     await expect(page.locator('article.active')).toHaveCount(0);
-    await expect(unread(page)).toHaveCount(0);
+    await expect(unreadStepper(page, isMobile)).toHaveCount(0);
   });
 }
 
@@ -316,7 +313,7 @@ test('a tap on the open thread’s own passage leaves a reply that hasn’t show
   await press(page.getByRole('button', { name: /^Thread,/ }), true);
   await expect(button(page)).toBeVisible();
   await press(threadOf(page, true).getByRole('button', { name: 'Close' }), true);
-  await expect(unread(page)).toContainText('Unread 1');
+  await expect(unreadStepper(page, isMobile)).toContainText('Unread 1');
 });
 
 // What takes the thread out of sight, and what brings it back.

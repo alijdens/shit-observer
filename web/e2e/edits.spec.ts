@@ -821,8 +821,20 @@ test('Tell the agent wakes the agent’s wait, which a save alone doesn’t', as
     await expect(tell).toHaveAccessibleName('Tell the agent, 2 edits');
     expect(await tell.locator('.tell-count').evaluate((c) => getComputedStyle(c).backgroundColor), 'no pill').toBe('rgba(0, 0, 0, 0)');
 
-    // A phone's sheet takes the bar with its actions, until it's minimized.
+    // A phone's sheet takes its place with its actions, until it's minimized.
     if (isMobile) {
+      // On a line above Threads where it doesn't fit beside Unread's place, there or not.
+      const threads = page.getByRole('navigation', { name: 'Threads' }).getByRole('button', { name: /^Threads/ });
+      const full = page.viewportSize()!;
+      const at = (await threads.boundingBox())!;
+      expect((await tell.boundingBox())!.y).toBeCloseTo(at.y, 0);
+      await page.setViewportSize({ width: 300, height: full.height });
+      expect(await threads.boundingBox()).toEqual(at);
+      const box = (await tell.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(at.y);
+      expect(box.x + box.width).toBeLessThanOrEqual(300);
+      await page.setViewportSize(full);
+
       await select(page, 'Memcached', true);
       await pressOverFrame(page.getByRole('button', { name: 'Comment', exact: true }), true);
       const sheet = page.getByRole('dialog', { name: 'New comment' });

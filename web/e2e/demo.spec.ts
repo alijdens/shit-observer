@@ -380,7 +380,7 @@ test('in a phone’s slot the demo plays the same review in the phone layout, th
     return clear(change, [await page.locator('.bottom-bar').boundingBox()]) && change.y >= bar.y + bar.height;
   };
   await expect.poll(inView).toBe(true);
-  await expect(page.locator('.bottom-bar button').first()).toHaveText('Threads (2)');
+  await expect(page.locator('.bottom-bar button').first()).toHaveAccessibleName('Threads (2)');
 
   // Told to play again, it plays from the top.
   await play(page);

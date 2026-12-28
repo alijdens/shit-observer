@@ -84,8 +84,7 @@ function rootFiles(manifest: object): Plugin {
   };
 }
 
-// The installed app's status bar takes the paper of the phone's scheme from these; the manifest's own
-// colours are the light ones, with the dark ones in `user_preferences`.
+// The installed app's status bar takes the paper of the phone's scheme from these.
 const themeColors: Plugin = {
   name: 'theme-colors',
   transformIndexHtml: (_, ctx) =>
@@ -114,12 +113,11 @@ export default defineConfig(({ mode }) => {
     // (src/rootWorker.ts).
     start_url: '/',
     display: 'standalone',
+    // No `theme_color`: Chrome on Android paints the installed app's bottom bar with it in dark mode too,
+    // and the manifest has no dark colour Chrome reads. Without one the bar follows the phone's scheme.
     background_color: token('paper', 'light'),
-    theme_color: token('paper', 'light'),
     lang: 'en',
     scope: '/',
-    // The manifest's own dark colours (Chrome's `user_preferences`).
-    user_preferences: { color_scheme_dark: { theme_color: token('paper', 'dark'), background_color: token('paper', 'dark') } },
     // Made by `make brand`.
     icons: [
       { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },

@@ -7,7 +7,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { background, McpSession, shit } from './agent';
 import type {} from './app-pairing';
 import { bundle, loadBundle } from './bundle';
-import { comment, openThread, press, pressOverFrame, select, sheetActions, wordAt, wordIn } from './comments';
+import { comment, nextUnread, openThread, press, pressOverFrame, select, sheetActions, unreadStepper, wordAt, wordIn } from './comments';
 import { pair } from './dev';
 import { diagramReported, watchDiagrams } from './diagrams';
 import { LINE } from './line';
@@ -313,8 +313,8 @@ test('threads the agent opens with shit comment show at their passages under its
     await expect(page.locator('.toast').getByRole('button', { name: 'Claude commented on a passage' })).toBeVisible();
     await shit('comment', review, 'expires', 'Should it be a day?');
 
-    const stepper = page.getByRole('group', { name: 'Unread replies' });
-    const next = stepper.getByRole('button', { name: 'Next unread' });
+    const stepper = unreadStepper(page, isMobile);
+    const next = nextUnread(page, isMobile);
     await expect(stepper).toContainText('Unread 2');
     const sheet = page.getByRole('dialog', { name: 'Thread' });
     const thread = (quote: string) => (isMobile ? sheet : page.getByRole('article', { name: `Thread on “${quote}”` }));
@@ -332,12 +332,9 @@ test('threads the agent opens with shit comment show at their passages under its
     await press(next, isMobile);
     const asked = thread('Redis').locator('li.comment', { hasText: 'Postgres instead? It is already deployed.' });
     await expect(asked.locator('.comment-author')).toHaveText('Claude');
-    // On a phone the thread's sheet has the bottom bar for its actions until minimized; the steps keep it so.
-    if (isMobile) await press(sheet.getByRole('button', { name: 'Minimize' }), true);
     await expect(stepper).toContainText('Unread 1');
     await press(next, isMobile);
     await expect(stepper).toBeHidden();
-    if (isMobile) await press(sheet.getByRole('button', { name: 'Expand' }), true);
     await expect(thread('expires').locator('li.comment', { hasText: 'Should it be a day?' }).locator('.comment-author')).toHaveText('Claude');
 
     await thread('expires').getByRole('textbox', { name: 'Reply' }).fill('A day is fine.');
@@ -575,7 +572,7 @@ test('the thread list holds a thread on another file of the review, naming the f
   const review = await open(page, undefined, '# Plan\n\nSee [the notes](notes.md).\n');
   await shit('comment', '--file', 'notes.md', review, 'Memcached', 'Why not Redis?');
   const threads = page.getByRole('button', { name: /^Threads/ });
-  await expect(threads).toContainText('(1)');
+  await expect(threads).toHaveAccessibleName('Threads (1)');
 
   await press(threads, isMobile);
   const list = page.getByRole(isMobile ? 'dialog' : 'complementary', { name: 'All threads' });
@@ -1218,17 +1215,15 @@ test('the Unread stepper steps through the agent’s new replies in the doc’s 
   for (const w of words) await shit('reply', review, ids[w], `On ${w}.`);
   await shit('resolve', review, ids.expires);
 
-  const stepper = page.getByRole('group', { name: 'Unread replies' });
-  const next = stepper.getByRole('button', { name: 'Next unread' });
+  const stepper = unreadStepper(page, isMobile);
+  const next = nextUnread(page, isMobile);
   const previous = stepper.getByRole('button', { name: 'Previous unread' });
   const opened = (w: string) =>
     isMobile ? expect(page.getByRole('dialog', { name: 'Thread' })).toContainText(`On ${w}.`) : expect(page.getByRole('article', { name: `Thread on “${w}”` })).toHaveClass(/active/);
   await expect(stepper).toContainText('Unread 3');
   await expect(page.getByRole('button', { name: /^New \(/ })).toHaveCount(0);
 
-  if (isMobile) {
-    await expect(page.getByRole('navigation', { name: 'Threads' }).getByRole('group', { name: 'Unread replies' })).toBeVisible();
-  } else {
+  if (!isMobile) {
     // The toast sits at the window's bottom over the doc, clear of the stepper.
     const toast = await restingToast(page);
     const [t, s, doc] = [(await toast.boundingBox())!, (await stepper.boundingBox())!, (await page.locator('.doc-area').boundingBox())!];
@@ -1259,22 +1254,22 @@ test('the Unread stepper steps through the agent’s new replies in the doc’s 
 
   await press(next, isMobile);
   await opened('Redis');
-  // On a phone the thread's sheet has the bottom bar for its actions until minimized; the steps keep it so.
-  if (isMobile) await press(page.getByRole('dialog', { name: 'Thread' }).getByRole('button', { name: 'Minimize' }), true);
   await expect(stepper).toContainText('Unread 2');
   await press(next, isMobile);
   await opened('expires');
   await expect(stepper).toContainText('Unread 1');
 
-  // A new reply where the owner already read makes it unseen again, and ‹ goes back to it.
+  // A new reply where the owner already read makes it unseen again.
   await shit('reply', review, ids.Redis, 'On Redis, again.');
   await expect(stepper).toContainText('Unread 2');
-  await press(previous, isMobile);
-  await opened('Redis');
+  // ‹ goes back to it, then from the first round to the last. A phone's one button goes on to the last, then round to it.
+  const [then, last] = isMobile ? ['weekly', 'Redis'] : ['Redis', 'weekly'];
+  const round = isMobile ? next : previous;
+  await press(round, isMobile);
+  await opened(then);
   await expect(stepper).toContainText('Unread 1');
-  // ‹ from the first goes round to the last.
-  await press(previous, isMobile);
-  await opened('weekly');
+  await press(round, isMobile);
+  await opened(last);
   await expect(stepper).toBeHidden();
 });
 
@@ -1787,17 +1782,16 @@ test('on a phone, a thread opened with unseen replies opens its sheet at the fir
         return !!(header && box && r) && r.y >= header.y + header.height - 1 && r.y < box.y + box.height;
       })
       .toBe(true);
-  const nextUnread = page.getByRole('group', { name: 'Unread replies' }).getByRole('button', { name: 'Next unread' });
-  await expect(nextUnread).toBeVisible();
+  const unread = nextUnread(page, true);
+  await expect(unread).toBeVisible();
 
-  await press(nextUnread, true);
+  await press(unread, true);
   await shows('On Redis.');
-  // Stepped to while minimized, it shows once the sheet is expanded.
+  // Stepped to from a minimized sheet too, which comes up.
   await press(sheet.getByRole('button', { name: 'Minimize' }), true);
-  await press(nextUnread, true);
+  await press(unread, true);
   await expect(sheet).toContainText('Line 1 of the expiry question.');
-  await expect(sheet).toHaveClass(/minimized/);
-  await press(sheet.getByRole('button', { name: 'Expand' }), true);
+  await expect(sheet).not.toHaveClass(/minimized/);
   await shows('On expiry.');
 
   // A marker's tap, from a sheet scrolled to its top.
@@ -2095,7 +2089,7 @@ test('on a phone, Comment on a selection under a minimized new comment opens ano
   await expect(sheet.getByRole('textbox', { name: 'Comment' })).toHaveText('Why Redis?');
 });
 
-test('on a phone, a thread’s sheet sits on the bottom bar at every height, full screen by its expand button and back, Next and the Unread stepper keeping its height, the stepper in the bar while it’s minimized, and the agent’s toast above the bar over it', async ({
+test('on a phone, a thread’s sheet sits on the bottom bar at every height, full screen by its expand button and back, Next keeping its height, Unread in the bar at each and opening a minimized one, and the agent’s toast above the bar over it', async ({
   page,
   isMobile,
 }) => {
@@ -2112,7 +2106,7 @@ test('on a phone, a thread’s sheet sits on the bottom bar at every height, ful
   for (const w of ['expires', 'weekly']) await shit('reply', review, ids[w], `On ${w}.`);
   const sheet = page.getByRole('dialog', { name: 'Thread' });
   const bar = page.getByRole('navigation', { name: 'Threads' });
-  const nextUnread = bar.getByRole('group', { name: 'Unread replies' }).getByRole('button', { name: 'Next unread' });
+  const unread = nextUnread(page, true);
   const height = page.viewportSize()!.height;
   // Where it is once it slid there: its top, and whether its bottom is on the bar's top, the bar at the
   // window's bottom.
@@ -2134,17 +2128,18 @@ test('on a phone, a thread’s sheet sits on the bottom bar at every height, ful
   await expect.poll(atOpen).toBe(true);
   await barShows();
 
-  // The open sheet's actions take the stepper's place: minimized, the stepper is back, and keeps it so.
-  await expect(nextUnread).toBeHidden();
+  // Unread is beside the open sheet's actions, and opens a minimized one.
+  await expect(unread).toBeVisible();
   await press(sheet.getByRole('button', { name: 'Minimize' }), true);
-  await press(nextUnread, true);
-  await expect(sheet).toContainText('On expires.');
   await expect(sheet).toHaveClass(/minimized/);
-  await press(sheet.getByRole('button', { name: 'Expand' }), true);
+  await press(unread, true);
+  await expect(sheet).toContainText('On expires.');
+  await expect(sheet).not.toHaveClass(/minimized/);
   await expect.poll(atOpen).toBe(true);
 
   await press(sheet.getByRole('button', { name: 'Full screen' }), true);
   await expect.poll(settled).toEqual(fullScreen);
+  await expect(unread).toBeVisible();
   await expect(sheet.getByRole('button', { name: 'Exit full screen' })).toHaveAttribute('aria-expanded', 'true');
   const header = (await sheet.locator('.sheet-header').boundingBox())!;
   expect(Math.round(header.y)).toBe(0);
@@ -2179,6 +2174,106 @@ test('on a phone, a thread’s sheet sits on the bottom bar at every height, ful
   await press(bar.getByRole('button', { name: 'Threads (3)' }), true);
   await expect(page.getByRole('dialog', { name: 'All threads' })).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Thread', exact: true })).toBeHidden();
+});
+
+// Shares a doc and has the agent comment on n of its points, each a thread to read.
+async function pointsToRead(page: Page, n: number) {
+  const points = Array.from({ length: n }, (_, i) => `point-${i + 1}-here`);
+  const review = await open(page, undefined, ['# Plan', '', ...points.flatMap((p) => [`About ${p}.`, ''])].join('\n'));
+  for (const p of points) await shit('comment', review, p, `Is ${p} settled?`);
+  await expect(nextUnread(page, true)).toHaveAccessibleName(`Unread ${n}`);
+  return review;
+}
+
+test('on a phone, Threads and Unread keep their place in the bar as threads open, by a step from a minimized sheet too, the sheet’s actions beside them at 360px and on a line above where they don’t fit', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a desktop’s are in the review bar');
+  await page.setViewportSize({ width: 360, height: 740 });
+  // Two-digit counts, the widest the bar is made for.
+  await pointsToRead(page, 14);
+  const bar = page.getByRole('navigation', { name: 'Threads' });
+  const [threads, unread, resolve, reply] = [bar.getByRole('button', { name: 'Threads (14)' }), nextUnread(page, true), bar.getByRole('button', { name: 'Resolve' }), bar.getByRole('button', { name: 'Reply' })];
+  const sheet = page.getByRole('dialog', { name: 'Thread' });
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const places = async () => {
+    const [t, u] = [await box(threads), await box(unread)];
+    return { threads: t, unread: { x: u.x, y: u.y, width: u.width } };
+  };
+  // The bar's buttons in the window and over none of the others, the sheet's on the line of the two or above it.
+  const holds = async (line: 'one line' | 'a line above') => {
+    const { width } = page.viewportSize()!;
+    const [t, u, a, b] = [await box(threads), await box(unread), await box(resolve), await box(reply)];
+    expect(t.x).toBeGreaterThanOrEqual(0);
+    expect(t.x + t.width).toBeLessThanOrEqual(u.x);
+    expect(a.x + a.width).toBeLessThanOrEqual(b.x);
+    expect(b.x + b.width).toBeLessThanOrEqual(width);
+    expect(u.y).toBeCloseTo(t.y, 0);
+    if (line === 'one line') {
+      expect(a.y).toBeCloseTo(u.y, 0);
+      expect(u.x + u.width).toBeLessThanOrEqual(a.x);
+    } else expect(a.y + a.height).toBeLessThanOrEqual(u.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  };
+
+  const stays = async (line: 'one line' | 'a line above') => {
+    const before = await places();
+    await press(unread, true);
+    await expect(sheet).toBeVisible();
+    expect(await places()).toEqual(before);
+    await holds(line);
+    await press(sheet.getByRole('button', { name: 'Minimize' }), true);
+    await expect(sheet).toHaveClass(/minimized/);
+    expect(await places()).toEqual(before);
+    await press(unread, true);
+    await expect(sheet).not.toHaveClass(/minimized/);
+    expect(await places()).toEqual(before);
+    await press(sheet.getByRole('button', { name: 'Close' }), true);
+    await expect(sheet).toBeHidden();
+    expect(await places()).toEqual(before);
+  };
+  await expectTouchTarget(threads);
+  expect((await box(threads)).width).toBe(44);
+  await stays('one line');
+  // A new comment's actions fit beside Unread's empty place too.
+  await expect(unread).toHaveAccessibleName('Unread 12');
+  await select(page, 'Plan', true);
+  await pressOverFrame(page.getByRole('button', { name: 'Comment', exact: true }), true);
+  expect((await box(bar.getByRole('button', { name: 'Discard' }))).y).toBeCloseTo((await box(threads)).y, 0);
+  await press(page.getByRole('dialog', { name: 'New comment' }).getByRole('button', { name: 'Close' }), true);
+  await page.setViewportSize({ width: 320, height: 740 });
+  await stays('a line above');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.evaluate(() => localStorage.setItem('shit.text-size', 'largest'));
+  await page.reload();
+  await expect(unread).toHaveAccessibleName('Unread 10');
+  await press(unread, true);
+  await holds('a line above');
+});
+
+test('on a phone, nothing comes to where Unread was once it opened the last thread to read, so a second tap there does nothing', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a desktop’s stepper is in the review bar');
+  await page.setViewportSize({ width: 360, height: 740 });
+  const review = await pointsToRead(page, 1);
+  const unread = nextUnread(page, true);
+  const sheet = page.getByRole('dialog', { name: 'Thread' });
+  // At 320px the sheet's actions alone would fit beside Threads, where Unread was.
+  for (const width of [360, 320]) {
+    await page.setViewportSize({ width, height: 740 });
+    if (width === 320) await shit('comment', review, 'Plan', 'Is this the title?');
+    const asks = width === 320 ? 'Is this the title?' : 'Is point-1-here settled?';
+    await expect(unread).toBeVisible();
+    const was = (await unread.boundingBox())!;
+    await press(unread, true);
+    await expect(sheet).toContainText(asks);
+    await expect(unread).toBeHidden();
+    // Anywhere along it, no button takes the tap.
+    for (const part of [0.05, 0.5, 0.95]) {
+      const at = [was.x + was.width * part, was.y + was.height / 2] as const;
+      expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)!.closest('button')?.textContent, at)).toBeUndefined();
+    }
+    await page.touchscreen.tap(was.x + was.width / 2, was.y + was.height / 2);
+    await expect(sheet).not.toHaveClass(/minimized/);
+    await expect(sheet).toContainText(asks);
+  }
 });
 
 test('on a phone, the bottom bar rides on the keyboard with the sheet’s actions alone, the field above it, and holds Threads again once it closes', async ({ page, isMobile }) => {
@@ -2264,7 +2359,7 @@ test('on a phone, a new comment’s sheet is a thread’s: full screen and back,
   const id = await threadId(review);
   await shit('reply', review, id, 'Speed.');
   const bar = page.getByRole('navigation', { name: 'Threads' });
-  const unread = bar.getByRole('group', { name: 'Unread replies' });
+  const unread = nextUnread(page, true);
   await expect(unread).toBeVisible();
 
   await select(page, 'expires', true);
@@ -2272,7 +2367,8 @@ test('on a phone, a new comment’s sheet is a thread’s: full screen and back,
   const sheet = page.getByRole('dialog', { name: 'New comment' });
   await expect(sheet.getByRole('button', { name: 'Previous' })).toBeVisible();
   await expect(unread).toBeHidden();
-  await expect(bar.getByRole('button')).toHaveText(['Threads (1)', 'Discard', 'Comment']);
+  // Threads by its count.
+  await expect(bar.getByRole('button')).toHaveText(['1', 'Discard', 'Comment']);
   await expect(sheet.getByRole('button', { name: 'Comment', exact: true })).toHaveCount(0);
   await expect(bar.getByRole('button', { name: 'Comment' })).toBeDisabled();
   await expectTouchTarget(bar.getByRole('button', { name: 'Discard' }));
