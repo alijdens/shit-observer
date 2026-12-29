@@ -220,6 +220,7 @@ var openFileRefusals = []struct {
 	{files.ErrNotRegular, appv1.OpenFileRefusal_REASON_UNREADABLE},
 	{files.ErrChanged, appv1.OpenFileRefusal_REASON_UNREADABLE},
 	{files.ErrOutsideRoot, appv1.OpenFileRefusal_REASON_UNREADABLE},
+	{files.ErrLeadsElsewhere, appv1.OpenFileRefusal_REASON_UNREADABLE},
 	{ErrTooManyRequests, appv1.OpenFileRefusal_REASON_TOO_MANY_REQUESTS},
 	{ErrNeedsApproval, appv1.OpenFileRefusal_REASON_NEEDS_APPROVAL},
 }

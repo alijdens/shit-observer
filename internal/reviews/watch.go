@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/alijdens/shit-observer/internal/files"
@@ -167,10 +166,10 @@ func (s *Service) endWatch(handle string) {
 func (s *Service) startWatch(r store.Review, rfs []store.ReviewFile) *watch {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &watch{handle: r.Handle, review: r, ctx: ctx, cancel: cancel, subs: map[*Subscription]struct{}{}}
-	doc := &watchedFile{file: rfs[0], name: filepath.Join(r.RootDir, r.DocPath)}
+	doc := &watchedFile{file: rfs[0], name: docFile(r)}
 	// Stat before reading, so a change made after the read is seen on the next poll.
 	doc.last = stat(doc)
-	doc.current = s.read(r.RootDir, r.DocPath)
+	doc.current = s.read(r)
 	doc.pending = errors.Is(doc.current.Err, files.ErrChanged)
 	w.files = append(w.files, doc)
 	for _, f := range rfs[1:] {
@@ -275,20 +274,11 @@ func (s *Service) recordWatched(ctx context.Context, w *watch, f *watchedFile) e
 	})
 }
 
-// read reads the shared doc.
-func (s *Service) read(root, doc string) DocEvent {
-	d, err := s.readWatched(root, doc)
-	if err != nil {
-		return DocEvent{Err: err}
-	}
-	return DocEvent{Content: d.Content}
-}
-
 // readFile reads f, a file of r: the shared doc as read does, another as OpenFile opens a file of the
 // review. One that became an image, which takes no versions, reads as binary.
 func (s *Service) readFile(r store.Review, f store.ReviewFile) DocEvent {
 	if f.Ordinal == store.SharedDoc {
-		return s.read(r.RootDir, r.DocPath)
+		return s.read(r)
 	}
 	o := s.opener(r, map[string]bool{})
 	if f.RealPath != "" {

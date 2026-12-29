@@ -277,8 +277,8 @@ paths:
     post:
       operationId: shareDoc
       summary: >-
-        Shares a markdown doc under the agent's working directory, creating a review of it that belongs
-        to the agent connection.
+        Shares a markdown doc under the agent's working directory, or one outside it that the config's
+        [files] table opens without asking, creating a review of it that belongs to the agent connection.
       requestBody:
         required: true
         content:
@@ -294,8 +294,9 @@ paths:
                 $ref: "#/components/schemas/SharedReview"
         "422":
           description: >-
-            The doc can't be shared: it isn't a regular markdown file inside the working directory, or
-            is too large, or the request is incomplete.
+            The doc can't be shared: it isn't a regular markdown file, is too large, or is outside the
+            working directory and the [files] table asks about it (whether it exists isn't said then), or
+            the request is incomplete.
           content:
             application/json:
               schema:
@@ -843,7 +844,7 @@ components:
       properties:
         doc_path:
           type: string
-          description: The shared doc, relative to the review's root.
+          description: "The shared doc as the owner sees it: from the review's root inside it, ~/… or absolute outside."
         threads:
           type: array
           items:
@@ -1191,7 +1192,7 @@ components:
       type: object
       description: >-
         The config's [files] table as the daemon runs with it: which files a review opens without asking the
-        owner. Only the terminal sets it.
+        owner, and which docs outside its working directory an agent can share. Only the terminal sets it.
       required: [open, ask, open_outside, allow]
       properties:
         open:
@@ -1374,7 +1375,9 @@ components:
           description: The agent's working directory, an absolute path. It becomes the review's root.
         path:
           type: string
-          description: The doc, relative to working_dir or absolute.
+          description: >-
+            The doc, relative to working_dir or absolute. One whose real path is outside working_dir is shared
+            only when files.allow or files.open_outside opens it.
         agent_connection:
           type: string
           description: The agent connection the review belongs to, as registering returned it.
@@ -1458,7 +1461,7 @@ components:
           type: string
         doc_path:
           type: string
-          description: The shared doc, relative to the review's root.
+          description: "The shared doc as the owner sees it: from the review's root inside it, ~/… or absolute outside."
         listening:
           type: boolean
           description: Whether an agent is waiting for the review's comments.

@@ -170,7 +170,8 @@ type ReviewSnapshot struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The review's revision this state is at.
 	Revision uint64 `protobuf:"varint,1,opt,name=revision,proto3" json:"revision,omitempty"`
-	// The shared doc's path relative to the review's root, with slashes.
+	// The shared doc's path as the owner sees it: from the review's root inside it, ~/… or absolute outside,
+	// with slashes.
 	DocPath string `protobuf:"bytes,2,opt,name=doc_path,json=docPath,proto3" json:"doc_path,omitempty"`
 	// The latest version of the shared doc the instance recorded.
 	Doc *DocVersion `protobuf:"bytes,3,opt,name=doc,proto3" json:"doc,omitempty"`

@@ -254,7 +254,7 @@ func (s *Service) notify(handle string) {
 
 // AgentRead is what the agent reads of a review's threads.
 type AgentRead struct {
-	// DocPath is the shared doc, relative to the review's root.
+	// DocPath is the shared doc, as the owner sees it.
 	DocPath string
 	// Threads are on any file of the review, oldest first.
 	Threads []Thread
@@ -294,7 +294,7 @@ func (s *Service) AgentThreads(ctx context.Context, handle string, thread int64)
 		if err != nil {
 			return err
 		}
-		out.DocPath = r.DocPath
+		out.DocPath = ShownDoc(r)
 		rfs, err := st.ReviewFiles(ctx, handle)
 		if err != nil {
 			return err
@@ -516,11 +516,11 @@ func (s *Service) AgentFileComment(ctx context.Context, handle, file, quote, tex
 		if err != nil {
 			return err
 		}
-		path := r.DocPath
+		path := ShownDoc(r)
 		if on.Ordinal != store.SharedDoc {
 			path, out.File = on.Path, on.Path
 		} else if r.DocUnavailable != "" {
-			return &Refusal{fmt.Errorf("%s can't be read now (%s): a thread needs the doc as it is", r.DocPath, r.DocUnavailable)}
+			return &Refusal{fmt.Errorf("%s can't be read now (%s): a thread needs the doc as it is", path, r.DocUnavailable)}
 		}
 		stored, passages, linked, err := s.linkPassages(ctx, st, handle, on.Ordinal, text)
 		if err != nil {

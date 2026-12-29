@@ -9,7 +9,7 @@ The user reads the doc rendered in their browser and comments on exact passages;
 
 ## The loop
 
-1. **Share** the doc: call `share_doc` with its path, which must be inside the project. Print the link it returns so the user can open it.
+1. **Share** the doc: call `share_doc` with its path. A doc outside the project is shared only when the user's `files.allow` or `files.open_outside` setting opens it; when it's refused, ask the user in your conversation, since changing those is their call. Print the link it returns so the user can open it.
 2. **Wait**: start `{{shit}} wait <review>` as a background command and end your turn. It exits when the user comments, which wakes you; while it runs, the user's page shows you're listening. Don't poll or sleep instead. If you can't run background commands, or nothing wakes you when one exits, call wait_for_comments instead. When `share_doc`'s result says you're woken when the user comments, start no wait, now or later: end your turn, unless the result has you do something first. The user may keep talking to you meanwhile.
 3. **Answer**: when it exits, or a notice says the review has something for you, read the threads with `list_threads`. For each new comment, reply in its thread with `reply`. When a comment asks for a change, edit the shared doc first, then reply, so the reply follows the edit. Resolve the threads that are settled with `resolve`.
 4. **Wait again**: start `{{shit}} wait <review>` in the background again and end your turn, or call `wait_for_comments` again where you used it. Where `share_doc` said you're woken, just end your turn, unless a tool result says to call `wait_for_comments`.

@@ -27,7 +27,8 @@ import type { DocImages } from './docImages';
 import { useDocEditor, type ConflictOpen, type EditAt } from './docEditor';
 import { useEditPreview } from './editPreview';
 import { MarginButtons } from './MarginButtons';
-import { cardBarRoom, heldBox, heldToStart, jump, newOpening, passageRevealed, useCardsUnderHeld, useHeldBox, type Opening } from './heldCard';
+import { cardBarRoom, heldBox, heldToStart, jump, newOpening, passageRevealed, showHidden, useCardsUnderHeld, useHeldBox, type Opening } from './heldCard';
+import type { Side } from './heldPlace';
 import { useHeldSet } from './heldSet';
 import { useKeptLength } from './keptLength';
 import type { ShownFrame } from './History';
@@ -361,6 +362,19 @@ export function ThreadsView({
     if (whole !== undefined) setWhole(undefined);
     if (foldAt !== undefined) setFoldAt(undefined);
   }
+  // Which messages stay in place as the folded ones show, those the owner is taken to be reading: a guess from the
+  // last thing they went to or clicked in the open thread. Kept here,
+  // as the thread stays open while the list replaces the column.
+  const reading = useRef<Side>('first');
+  const wentTo = (t: ShownThread, comment: string | undefined) => {
+    reading.current = comment === undefined || comment === t.comments[0]?.key ? 'first' : 'below';
+  };
+  const unfold = () => {
+    const show = () => setFold({ key: active, folded: NONE });
+    const card = active === undefined ? null : columnCard(active);
+    if (card) showHidden(card, reading.current, show);
+    else show();
+  };
 
   // What is in view of the open thread, whose card or sheet tells it (inView.ts); none while it is out of sight.
   const [inView, setInView] = useState<{ key: string; end: boolean }>();
@@ -611,6 +625,7 @@ export function ThreadsView({
     const start = at ?? t?.comments.find((c) => c.isNew)?.key;
     if (!keepSheet || at) setSheetStart({ comment: start });
     if (t && t.key !== active) setOpening(newOpening({ goes: docAt(t) !== undefined, comment: start }));
+    if (t && (at !== undefined || t.key !== active)) wentTo(t, start);
     markSeen(activeThread);
     markSeen(t);
     setActive(t?.key);
@@ -677,6 +692,7 @@ export function ThreadsView({
     if (!wide || !latest || listOpen || versions || active === undefined) return false;
     if (!columnCard(active)?.querySelector('.reply:not([hidden])')) return false;
     setReplyFocus({ key: active, show: true });
+    reading.current = 'below';
     return true;
   };
 
@@ -685,6 +701,7 @@ export function ThreadsView({
     const card = active === undefined ? null : columnCard(active);
     const box = card && heldBox(card);
     if (box) heldToStart(box);
+    reading.current = 'first';
   };
 
   // Scrolls the open thread to the first reply that hasn't shown, which glows then, out from what covers it, a sheet
@@ -700,6 +717,7 @@ export function ThreadsView({
     const card = document.querySelector<HTMLElement>(`:is(.threads-column, .sheet) article[data-thread="${CSS.escape(active)}"]`);
     const item = card && commentItem(card, first);
     if (!card || !item) return false;
+    if (activeThread) wentTo(activeThread, first);
     const box = card.closest<HTMLElement>('.sheet') ?? heldBox(card);
     bringIntoView(item.getBoundingClientRect().top - cardBarRoom(card), card.getBoundingClientRect().bottom, box, () => glow([first]));
     return true;
@@ -725,9 +743,14 @@ export function ThreadsView({
     if (!t) return;
     setListOpen(false);
     versions?.close();
-    open(t, false, false, t.key === active);
+    const again = t.key === active;
+    open(t, false, false, again);
+    // Opened from its passage, a thread is read from its start, whatever is new in it.
+    if (!again) reading.current = 'first';
     // Not on a phone, where the keyboard would open over the sheet. A card as it opens shows from its start.
-    if (wide) setReplyFocus({ key: t.key, show: t.key === active });
+    if (!wide) return;
+    if (again) reading.current = 'below';
+    setReplyFocus({ key: t.key, show: again });
   };
 
   // The selection commented on, scrolled to on a phone once the draft's sheet is drawn over the doc and the
@@ -813,6 +836,7 @@ export function ThreadsView({
   const openAtLink = (t: ShownThread, link: Element) =>
     flushSync(() => {
       open(t);
+      wentTo(t, link.closest<HTMLElement>('li.comment')?.dataset.key);
       setOpening(newOpening({ link: { el: link, top: link.getBoundingClientRect().top } }));
       scrolling.current = undefined;
       setOpened(undefined);
@@ -1411,13 +1435,19 @@ export function ThreadsView({
               onNewBelow={toNewReplies}
               onCardsInWindow={setInWindow}
               folded={fold.folded}
-              onUnfold={() => setFold({ key: active, folded: NONE })}
+              onUnfold={unfold}
+              onMessage={wentTo}
+              onReplyBox={() => {
+                reading.current = 'below';
+              }}
               onCloseCard={closeCard}
               closedFocus={closedFocus}
-              onActivate={(t, all, focusReply) => {
+              onActivate={(t, all, focusReply, circle) => {
                 if (t.key === active) return;
                 if (all) setWhole(t.key);
                 open(t);
+                // As from its passage.
+                if (circle) reading.current = 'first';
                 if (focusReply) setReplyFocus({ key: t.key, card: true });
               }}
               panels={panels}
@@ -2043,8 +2073,11 @@ interface ColumnProps extends NewRepliesProps {
   actions: ThreadActions;
   // whole: the click was on a preview's line for the replies it hides, which opens it with none folded.
   // focusReply: the keyboard opened it, from a circle's panel or its focused preview, so its reply box, or the
-  // card without one, takes the focus.
-  onActivate: (t: ShownThread, whole?: boolean, focusReply?: boolean) => void;
+  // card without one, takes the focus. circle: it opened from its circle.
+  onActivate: (t: ShownThread, whole?: boolean, focusReply?: boolean, circle?: boolean) => void;
+  // A message of t was clicked, by its key, and the active card's reply box used, as ThreadCard has them.
+  onMessage: (t: ShownThread, key: string) => void;
+  onReplyBox: () => void;
   // The active card's Close.
   onCloseCard: () => void;
   // The card Close or Escape closed, which takes the focus, or the circle it collapsed into.
@@ -2114,6 +2147,8 @@ function Column(props: ColumnProps) {
     readOnly,
     actions,
     onActivate,
+    onMessage,
+    onReplyBox,
     onCloseCard,
     closedFocus,
     panels,
@@ -2236,6 +2271,8 @@ function Column(props: ColumnProps) {
       newBelow={newBelow}
       onNewBelow={onNewBelow}
       onActivate={(all, keyboard) => onActivate(t, all, keyboard)}
+      onMessage={(key) => onMessage(t, key)}
+      onReplyBox={onReplyBox}
       onWriting={(w) => onWriting(t.key, w)}
       onClose={t.key === active ? onCloseCard : undefined}
       bar={t.key === active ? { ...bar, onGoToPassage: docAt(t) === undefined ? undefined : bar.onGoToPassage, lost: lostPassage(t, lost) } : undefined}
@@ -2268,7 +2305,7 @@ function Column(props: ColumnProps) {
                   top={tops.get(circleKey(line))!}
                   threads={circles.get(line)!}
                   panels={panels}
-                  onOpen={(t, keyboard) => onActivate(t, false, keyboard)}
+                  onOpen={(t, keyboard) => onActivate(t, false, keyboard, true)}
                   onExplode={(ts, focus) => setExploded({ keys: ts.map((t) => t.key), reason, focus })}
                 />
               )}

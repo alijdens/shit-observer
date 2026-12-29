@@ -18,6 +18,7 @@ import (
 
 	"github.com/alijdens/shit-observer/internal/api"
 	appv1 "github.com/alijdens/shit-observer/internal/protogen/shit/app/v1"
+	"github.com/alijdens/shit-observer/internal/socket"
 	"github.com/alijdens/shit-observer/internal/socket/sockettest"
 	"github.com/alijdens/shit-observer/internal/version"
 )
@@ -182,6 +183,52 @@ func TestHookLabelsAReview(t *testing.T) {
 	}
 	if err := (hookReviews{}).LabelReview(ctx, handle, "S3"); err != nil {
 		t.Errorf("labelling a deleted review = %v, want nothing done", err)
+	}
+}
+
+// The daemon goes by its config when a doc outside the working directory is shared, as it is then, and the
+// agent reads the doc's path as the owner sees it.
+func TestShareOutsideDocOnceTheConfigOpensIt(t *testing.T) {
+	setSocketEnv(t)
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	writeFile(t, filepath.Join(home, "work", "spec.md"), "# Spec")
+	writeFile(t, filepath.Join(home, "other", "plan.md"), "# Plan")
+	startDaemonRun(t, nil)
+	c, err := socket.NewClient(socket.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := "S1"
+	conn := agentConnectionFor(t, c, api.AgentInfo{Session: &session})
+	share := func() *api.ShareDocResponse {
+		t.Helper()
+		res, err := c.ShareDocWithResponse(t.Context(), api.ShareDocRequest{WorkingDir: filepath.Join(home, "work"), Path: "../other/plan.md", AgentConnection: conn})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	if res := share(); res.JSON422 == nil || !strings.Contains(res.JSON422.Message, "files.open_outside") {
+		t.Fatalf("ShareDoc with the defaults = %s %s, want a refusal naming files.open_outside", res.Status(), res.Body)
+	}
+	if out, err := runOutput(t, t.Context(), "config", "set", "files.open_outside", "true"); err != nil {
+		t.Fatalf("config set = %q, %v", out, err)
+	}
+	res := share()
+	if res.JSON201 == nil {
+		t.Fatalf("ShareDoc with files.open_outside = %s %s, want it shared", res.Status(), res.Body)
+	}
+	handle := res.JSON201.Handle
+
+	if got := runStopHook(t, `{"session_id":"S1","stop_hook_active":false}`); !strings.Contains(got, "- ~/other/plan.md (review "+handle+")") {
+		t.Errorf("the Stop hook printed %q, want a reminder of ~/other/plan.md", got)
+	}
+	if out, err := runOutput(t, t.Context(), "threads", handle); err != nil || !strings.Contains(out, "Review "+handle+" of ~/other/plan.md has no threads.") {
+		t.Errorf("threads = %q, %v; want none of ~/other/plan.md", out, err)
 	}
 }
 

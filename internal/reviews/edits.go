@@ -143,7 +143,8 @@ func (s *Service) EditDoc(ctx context.Context, handle string, e Edit, d store.De
 		if err := s.settle(ctx, handle, e.Resolves); err != nil {
 			return err
 		}
-		if err := s.writeDoc(r.RootDir, r.DocPath, []byte(res.Text), sha256.Sum256(latest.Content)); err != nil {
+		dir, name := docAt(r)
+		if err := s.writeDoc(dir, name, []byte(res.Text), sha256.Sum256(latest.Content)); err != nil {
 			if errors.Is(err, files.ErrChanged) {
 				return &Unmet{errors.New("The doc changed as the edit was saved: save it again")}
 			}

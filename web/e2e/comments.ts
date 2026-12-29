@@ -119,11 +119,12 @@ async function mouseOver(locator: Locator, position?: { x: number; y: number }) 
 }
 
 // Presses something mouseOver can wait for, such as Comment at a new selection, or a link in the doc just
-// after a move between files: a click is the mouse pressed where it is. It aims at the middle of the box,
-// which on a wrapped link misses it, so a link that could wrap on a phone needs a line of its own.
-export async function pressOverFrame(locator: Locator, isMobile: boolean) {
-  await mouseOver(locator);
-  if (isMobile) return locator.tap();
+// after a move between files: a click is the mouse pressed where it is. Without a position (wordIn's, for a
+// word), it aims at the middle of the box, which on a wrapped link misses it, so a link that could wrap on a
+// phone needs a line of its own.
+export async function pressOverFrame(locator: Locator, isMobile: boolean, position?: { x: number; y: number }) {
+  await mouseOver(locator, position);
+  if (isMobile) return locator.tap({ position });
   const { mouse } = locator.page();
   await mouse.down();
   await mouse.up();

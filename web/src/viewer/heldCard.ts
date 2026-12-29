@@ -3,19 +3,17 @@
 // scrolls in it: held at an offset in the column instead, a card whose passage is near the doc's start would have
 // its top above the page, out of reach.
 import { createRef, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 
 import type { Rect } from '../frame/messages';
 import { commentItem } from './commentItem';
-import { ENDS_ROOM, heldScrolled, layHeld, opensAt, type HeldPlace } from './heldPlace';
+import { ENDS_ROOM, heldScrolled, keptMessage, layHeld, opensAt, type HeldPlace, type Side } from './heldPlace';
 import { keepReachable } from './keptLength';
 import { bringIntoView, pageScrollTo, passageScroll, scrolledByPage, uncovered } from './scroll';
 
 // The room in the box beside the card, in px, for what the card draws outside itself, which a box that scrolls
-// clips: its step towards the doc, its count of new replies, its shadow, and the scrollbar.
+// clips: its step towards the doc, its count of new replies and its shadow.
 const ROOM = { right: 20, left: 18 };
-
-// How wide the strip where the box's scrollbar is dragged is, in px, where the scrollbar takes no room.
-const SCROLLBAR = 8;
 
 // How long after the box last scrolled that counts as over, in ms, where the browser doesn't tell of the end.
 const SETTLES_MS = 200;
@@ -106,8 +104,9 @@ export function jump(node: HTMLElement): void {
 }
 
 // Lays node, the column box of the open card, out over the column track, as high as the uncovered part of the
-// window. passage: as placed takes it. Returns how to lay it out again, and how to let go of it.
-function holdBox(node: HTMLElement, card: Element, track: HTMLElement, opening: Opening, passage: RefObject<Rect[]>): { fit: () => void; release: () => void } {
+// window. passage: as placed takes it. Returns how to lay it out again, how to keep a part of the card where it is
+// the next time that happens, and how to let go of it.
+function holdBox(node: HTMLElement, card: Element, track: HTMLElement, opening: Opening, passage: RefObject<Rect[]>): Held & { release: () => void } {
   const { place } = opening;
   // The parts of the card that show, under the card's bar when it has one, and how far down the card each is. What
   // the agent does may add to the card above them, such as the note of an edited passage, or take from it. The
@@ -121,7 +120,15 @@ function holdBox(node: HTMLElement, card: Element, track: HTMLElement, opening: 
       return r.height > 0 && r.bottom > top ? [{ part, at: down(part) }] : [];
     });
   };
+  // The part to keep, whatever else shows, by its bottom: a comment's top moves from its text as the divider before
+  // it goes (styles.css, .other-replies).
+  let kept: { part: Element; at: number } | undefined;
+  const foot = (part: Element) => part.getBoundingClientRect().bottom - card.getBoundingClientRect().top;
+  const keep = (part: Element) => {
+    kept = { part, at: foot(part) };
+  };
   const addedAbove = () => {
+    if (kept?.part.isConnected) return foot(kept.part) - kept.at;
     const left = shown.find((s) => s.part.isConnected);
     if (!left) return 0;
     const by = down(left.part) - left.at;
@@ -170,6 +177,7 @@ function holdBox(node: HTMLElement, card: Element, track: HTMLElement, opening: 
     if (moved && node.scrollTop !== before) scrolledByPage(node);
     heldScrolled(held, node.scrollTop);
     keepScrolled();
+    kept = undefined;
     keepShown();
   };
   const settle = () => {
@@ -182,24 +190,16 @@ function holdBox(node: HTMLElement, card: Element, track: HTMLElement, opening: 
     if (!place.current?.laid || node.scrollTop === place.current.laid.scroll || track.getBoundingClientRect().width === 0) return;
     scrolling = true;
     clearTimeout(timer);
-    // Only there: a pause in a drag of the scrollbar isn't its end.
+    // Only there: a pause in a touch scroll, the finger still down, isn't its end.
     if (!('onscrollend' in window)) timer = setTimeout(settle, SETTLES_MS);
     heldScrolled(place.current, node.scrollTop);
     keepScrolled();
     keepShown();
   };
-  // The box lets the pointer through to what shows around the card (styles.css), but on its scrollbar.
-  const onScrollbar = (e: PointerEvent) => {
-    if (e.buttons !== 0) return;
-    const { right, top, bottom } = node.getBoundingClientRect();
-    const strip = node.scrollHeight > node.clientHeight ? Math.max(SCROLLBAR, node.offsetWidth - node.clientWidth) : 0;
-    node.style.pointerEvents = e.clientX >= right - strip && e.clientX < right && e.clientY >= top && e.clientY < bottom ? 'auto' : '';
-  };
   if (place.current) delete place.current.laid;
   fit();
   node.addEventListener('scroll', scrolled, { passive: true });
   node.addEventListener('scrollend', settle);
-  window.addEventListener('pointermove', onScrollbar, { passive: true });
   window.addEventListener('resize', fit);
   const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(fit);
   for (const seen of [card, track, ...document.querySelectorAll('[data-covers]')]) observer?.observe(seen);
@@ -207,26 +207,42 @@ function holdBox(node: HTMLElement, card: Element, track: HTMLElement, opening: 
     clearTimeout(timer);
     node.removeEventListener('scroll', scrolled);
     node.removeEventListener('scrollend', settle);
-    window.removeEventListener('pointermove', onScrollbar);
     window.removeEventListener('resize', fit);
     observer?.disconnect();
     reordered.disconnect();
     // Not its top, which the column has set by now.
-    for (const p of ['left', 'width', 'height', 'padding', 'overscroll-behavior', 'pointer-events', '--held-card-width', '--held-room-above', '--held-room-below', '--held-scrolled']) node.style.removeProperty(p);
+    for (const p of ['left', 'width', 'height', 'padding', 'overscroll-behavior', '--held-card-width', '--held-room-above', '--held-room-below', '--held-scrolled']) node.style.removeProperty(p);
     // Rather than sliding from where it was in the window.
     jump(node);
   };
-  return { fit, release };
+  return { fit, keep, release };
 }
 
-// How to lay out each held box again.
-const fits = new WeakMap<Element, () => void>();
+interface Held {
+  fit: () => void;
+  keep: (part: Element) => void;
+}
+
+const boxes = new WeakMap<Element, Held>();
 
 // Lays out the box el is held in, if it is, for what a render changed. An effect inside the card that scrolls the
 // box calls it first: the box's own effect runs after the card's, and setting its scroll would stop that one.
 export function fitHeldBox(el: Element): void {
   const box = heldBox(el);
-  if (box) fits.get(box)?.();
+  if (box) boxes.get(box)?.fit();
+}
+
+// Shows the messages card hides behind its divider, by show, with those on side staying where they are on screen, or
+// the others when none of side is in view.
+export function showHidden(card: Element, side: Side, show: () => void): void {
+  const box = heldBox(card);
+  const { top, bottom } = uncovered();
+  const view = { top: Math.max(top, card.querySelector('.card-bar')?.getBoundingClientRect().bottom ?? top), bottom };
+  const messages = [...card.querySelectorAll(':scope > .comments > li.comment')];
+  const kept = keptMessage(side, messages.map((li) => li.getBoundingClientRect()), view);
+  if (box && kept !== undefined) boxes.get(box)?.keep(messages[kept]);
+  // Before anything else lays the box out.
+  flushSync(show);
 }
 
 // Holds el, the column box of a card, while it is open. passage: where the card belongs in the column, as placed
@@ -242,10 +258,10 @@ export function useHeldBox(el: RefObject<HTMLElement | null>, opening: Opening |
   useLayoutEffect(() => {
     const node = el.current;
     if (!opening || !node?.firstElementChild || !node.parentElement) return;
-    const { fit, release } = holdBox(node, node.firstElementChild, node.parentElement, opening, at);
-    fits.set(node, fit);
+    const { release, ...held } = holdBox(node, node.firstElementChild, node.parentElement, opening, at);
+    boxes.set(node, held);
     return () => {
-      fits.delete(node);
+      boxes.delete(node);
       release();
     };
   }, [el, opening]);

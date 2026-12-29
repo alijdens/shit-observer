@@ -49,8 +49,9 @@ type Decision struct {
 
 // Decide says whether the file at name opens in a review whose working directory is workdir, under
 // rules, or asks the owner. name is absolute or relative to
-// workdir. Every path that serves a file other than the shared doc goes through it; the shared doc
-// goes through Read alone.
+// workdir. Every path that serves a file other than the shared doc goes through it, and so does sharing a
+// doc outside workdir; a doc shared from inside it goes through Read alone. Base isn't the root of a review
+// of an outside doc: it can be the doc's own folder, whose other files the rules may not open.
 //
 // It decides on the real path, so neither a symlink nor .. gets around the rules: the longest existing
 // prefix is resolved through symlinks and the rest appended and cleaned. It reads nothing but names

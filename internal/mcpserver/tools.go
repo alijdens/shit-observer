@@ -268,7 +268,7 @@ func (t tools) named(req *mcp.CallToolRequest, review string) {
 }
 
 type shareInput struct {
-	Path string `json:"path" jsonschema:"the markdown doc, relative to the session's working directory or absolute; it must be inside the working directory"`
+	Path string `json:"path" jsonschema:"the markdown doc, relative to the session's working directory or absolute; one outside the working directory is shared only when the user's files.allow or files.open_outside setting opens it, and changing those is the user's call"`
 }
 
 func (t tools) share(ctx context.Context, req *mcp.CallToolRequest, in shareInput) (*mcp.CallToolResult, any, error) {

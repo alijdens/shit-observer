@@ -96,7 +96,7 @@ type AccessRequest struct {
 	// Number is short, and names the request to the owner and the agent.
 	Number int
 	Review string
-	// Doc is the review's shared doc, relative to its root.
+	// Doc is the review's shared doc, as the owner sees it.
 	Doc string
 	// Path is the file as the owner sees it, as Opened's.
 	Path string

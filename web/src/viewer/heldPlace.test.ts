@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import { heldScrolled, layHeld, opensAt, type HeldPlace } from './heldPlace';
+import { heldScrolled, keptMessage, layHeld, opensAt, type HeldPlace } from './heldPlace';
+
+describe('the message that stays as those hidden after the first show', () => {
+  const view = { top: 100, bottom: 600 };
+  const at = (top: number, bottom: number) => ({ top, bottom });
+
+  it.each([
+    ['the first', 'first', [at(120, 200), at(230, 300), at(300, 400)], 0],
+    ['the topmost in view of those below', 'below', [at(-300, -200), at(-170, 100.5), at(100.5, 400), at(400, 700)], 2],
+    ['one partly in view', 'below', [at(-300, -200), at(-170, 150), at(150, 400)], 1],
+    ['one below when the first is above the view', 'first', [at(20, 100.5), at(130, 400)], 1],
+    ['the first when those below are under the view', 'below', [at(120, 580), at(610, 700)], 0],
+    ['none with none in view', 'below', [at(-300, -200), at(-170, 90)], undefined],
+  ] as const)('is %s', (_, side, messages, kept) => expect(keptMessage(side, [...messages], view)).toBe(kept));
+});
 
 // The box of the open card as a browser scrolls it, in a window whose uncovered part goes from 50 to 650.
 class Box {

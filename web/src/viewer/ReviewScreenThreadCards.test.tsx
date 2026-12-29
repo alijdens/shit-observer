@@ -23,43 +23,44 @@ describe('threads', () => {
     const shown = (card: HTMLElement) =>
       [...card.querySelectorAll('.comments > li')].map((li) => li.querySelector('.comment-text')?.textContent ?? li.textContent);
     const other = threadMessage(8n, [commentMessage(9n, Author.OWNER, 'And this?', false, 8n)], PlacementState.UNCHANGED, 'Other');
+    const longer = threadMessage(7n, [asked(1n, 'Why?'), asked(2n, 'Well?'), asked(3n, 'Hello?'), answered(4n, 'Speed.'), asked(5n, 'Sure?'), answered(6n, 'Yes.')]);
 
     it('but for new replies, the fold fixed while open, until the button shows them, and again once opened again', async () => {
-      const { review } = liveScreen([threadMessage(7n, [asked(1n, 'Why?'), asked(2n, 'Well?'), answered(3n, 'Speed.'), asked(4n, 'Sure?'), answered(5n, 'Yes.')]), other]);
+      const { review } = liveScreen([longer, other]);
       act(() => card('Spec').click());
-      expect(shown(card('Spec'))).toEqual(['Why?', '1 other reply', 'Speed.', 'Sure?', 'Yes.']);
+      expect(shown(card('Spec'))).toEqual(['Why?', '1 other reply', 'Hello?', 'Speed.', 'Sure?', 'Yes.']);
 
       // Seen once opened, its replies stay; the agent's answer comes after them.
       await waitFor(() => expect(within(card('Spec')).queryByText('New')).not.toBeInTheDocument());
-      expect(review.state.device.seen).toEqual({ '7': 5n });
-      expect(shown(card('Spec'))).toEqual(['Why?', '1 other reply', 'Speed.', 'Sure?', 'Yes.']);
-      act(() => review.event({ kind: 'commentAdded', comment: commentOf(answered(6n, 'Faster.')) }));
-      expect(shown(card('Spec'))).toEqual(['Why?', '1 other reply', 'Speed.', 'Sure?', 'Yes.', 'Faster.']);
+      expect(review.state.device.seen).toEqual({ '7': 6n });
+      expect(shown(card('Spec'))).toEqual(['Why?', '1 other reply', 'Hello?', 'Speed.', 'Sure?', 'Yes.']);
+      act(() => review.event({ kind: 'commentAdded', comment: commentOf(answered(7n, 'Faster.')) }));
+      expect(shown(card('Spec'))).toEqual(['Why?', '1 other reply', 'Hello?', 'Speed.', 'Sure?', 'Yes.', 'Faster.']);
 
       act(() => within(card('Spec')).getByRole('button', { name: '1 other reply' }).click());
-      expect(shown(card('Spec'))).toEqual(['Why?', 'Well?', 'Speed.', 'Sure?', 'Yes.', 'Faster.']);
+      expect(shown(card('Spec'))).toEqual(['Why?', 'Well?', 'Hello?', 'Speed.', 'Sure?', 'Yes.', 'Faster.']);
 
       act(() => card('Other').click());
       act(() => card('Spec').click());
-      expect(shown(card('Spec'))).toEqual(['Why?', '4 other replies', 'Faster.']);
+      expect(shown(card('Spec'))).toEqual(['Why?', '4 other replies', 'Yes.', 'Faster.']);
     });
 
     it('the same after the list of threads takes the column’s place and gives it back, as the thread stays open', async () => {
-      const { review } = liveScreen([threadMessage(7n, [asked(1n, 'Why?'), asked(2n, 'Well?'), answered(3n, 'Speed.'), asked(4n, 'Sure?'), answered(5n, 'Yes.')]), other]);
+      const { review } = liveScreen([longer, other]);
       act(() => card('Spec').click());
       await waitFor(() => expect(within(card('Spec')).queryByText('New')).not.toBeInTheDocument());
-      expect(review.state.device.seen).toEqual({ '7': 5n });
+      expect(review.state.device.seen).toEqual({ '7': 6n });
       const throughList = () => {
         act(() => screen.getByRole('button', { name: /^Threads \(/ }).click());
         act(() => screen.getByRole('button', { name: /^Threads \(/, pressed: true }).click());
       };
       throughList();
       expect(card('Spec')).toHaveClass('active');
-      expect(shown(card('Spec'))).toEqual(['Why?', '1 other reply', 'Speed.', 'Sure?', 'Yes.']);
+      expect(shown(card('Spec'))).toEqual(['Why?', '1 other reply', 'Hello?', 'Speed.', 'Sure?', 'Yes.']);
 
       act(() => within(card('Spec')).getByRole('button', { name: '1 other reply' }).click());
       throughList();
-      expect(shown(card('Spec'))).toEqual(['Why?', 'Well?', 'Speed.', 'Sure?', 'Yes.']);
+      expect(shown(card('Spec'))).toEqual(['Why?', 'Well?', 'Hello?', 'Speed.', 'Sure?', 'Yes.']);
     });
 
     it('none when opened from a preview’s line for the replies it hides', () => {
@@ -70,15 +71,15 @@ describe('threads', () => {
 
       act(() => card('Other').click());
       act(() => card('Spec').click());
-      expect(shown(card('Spec'))).toEqual(['Why?', '2 other replies', 'Now?']);
+      expect(shown(card('Spec'))).toEqual(['Why?', '1 other reply', 'Sure?', 'Now?']);
     });
 
     it('as a resolved thread opened from the list', () => {
-      liveScreen([{ ...threadMessage(7n, [asked(1n, 'Why?'), asked(2n, 'Well?'), asked(3n, 'Sure?')], PlacementState.DETACHED), resolvedBy: Author.AGENT }]);
+      liveScreen([{ ...threadMessage(7n, [asked(1n, 'Why?'), asked(2n, 'Well?'), asked(3n, 'Sure?'), asked(4n, 'Now?')], PlacementState.DETACHED), resolvedBy: Author.AGENT }]);
       act(() => screen.getByRole('button', { name: /^Threads \(/ }).click());
       act(() => screen.getByRole('tab', { name: 'Resolved (1)' }).click());
       act(() => screen.getByRole('button', { name: /Spec/ }).click());
-      expect(shown(card('Spec'))).toEqual(['Why?', '1 other reply', 'Sure?']);
+      expect(shown(card('Spec'))).toEqual(['Why?', '1 other reply', 'Sure?', 'Now?']);
     });
   });
 

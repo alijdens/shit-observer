@@ -326,21 +326,22 @@ export function besideDoc(t: ShownThread, active: string | undefined, seenKept =
   return !t.resolved || t.key === active || (seenKept && newReplies(t) > 0);
 }
 
-// The keys of the comments a card opened in the desktop column folds: those between the first and the
-// latest, or the oldest new reply when that comes before the latest, as folding a new reply would hide what
-// the owner should notice. at: the comment a reference led
-// to, which isn't folded either, nor those after it.
+// The keys of the comments a card opened in the desktop column folds: those between the first and the one before
+// the latest, which it often answers, or before the oldest new reply when that comes before the latest, as folding a
+// new reply would hide what the owner should notice. at: the comment
+// a reference led to, which isn't folded either, nor the one before it and those after it.
 export function foldedComments(comments: ShownComment[], at?: string): ReadonlySet<string> {
   const latest = comments.length - 1;
   const after = (i: number) => (i > 0 ? i : Infinity);
   const shownFrom = Math.min(latest, after(comments.findIndex((c, i) => i > 0 && c.isNew)), after(comments.findIndex((c) => c.key === at)));
-  return new Set(comments.slice(1, shownFrom).map((c) => c.key));
+  return new Set(comments.slice(1, Math.max(1, shownFrom - 1)).map((c) => c.key));
 }
 
-// What an open card keeps folded of folded once a reference shows at: those before it, all when it isn't folded.
+// What an open card keeps folded of folded once a reference shows at: those before the one before it, all when at
+// isn't folded.
 export function foldedBefore(folded: ReadonlySet<string>, comments: ShownComment[], at: string): ReadonlySet<string> {
   if (!folded.has(at)) return folded;
-  return new Set(comments.slice(0, comments.findIndex((c) => c.key === at)).flatMap((c) => (folded.has(c.key) ? [c.key] : [])));
+  return new Set(comments.slice(0, comments.findIndex((c) => c.key === at) - 1).flatMap((c) => (folded.has(c.key) ? [c.key] : [])));
 }
 
 // Where a thread's back-and-forth stands, as a phone's marker shows it: whose turn it is, or that a reply

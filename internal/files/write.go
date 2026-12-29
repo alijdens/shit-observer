@@ -16,7 +16,8 @@ import (
 // Write replaces the file at rel under root with content, if the file's content still hashes to was
 // (SHA-256), the content the caller last read. It is the one write the package makes: the shared doc,
 // for an owner's edit. rel is the file's real path relative to root, as Read's
-// Doc.Path gives it, and root is a real path, as for Read.
+// Doc.Path gives it, and root is a real path, as for Read. A doc outside the review's root is written
+// through its own folder, by its name.
 //
 // The file is refused, nothing written, when it is a link, isn't a regular markdown file, is outside
 // root or isn't the content the caller read. The new content goes to a temp file in the file's

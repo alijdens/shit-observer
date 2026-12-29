@@ -32,7 +32,8 @@ message SubscribeReviewResponse {
 message ReviewSnapshot {
   // The review's revision this state is at.
   uint64 revision = 1;
-  // The shared doc's path relative to the review's root, with slashes.
+  // The shared doc's path as the owner sees it: from the review's root inside it, ~/… or absolute outside,
+  // with slashes.
   string doc_path = 2;
   // The latest version of the shared doc the instance recorded.
   DocVersion doc = 3;

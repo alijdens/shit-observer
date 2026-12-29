@@ -2144,7 +2144,7 @@ button:is(.unseen, .version-chip.new) {
   pointer-events: none;
 }
 
-/* A long comment, a reply or comment box past 15 lines and the open card scroll with a thin rounded thumb in muted ink, with
+/* A long comment and a reply or comment box past 15 lines scroll with a thin rounded thumb in muted ink, with
    no track, border or arrows.
    Chromium draws the shape only with its own pseudo-elements, which setting the standard properties turns
    off, so those are for the browsers without them (Firefox). */
@@ -2152,26 +2152,25 @@ button:is(.unseen, .version-chip.new) {
   .thread.scrolls-long :is(.comment-text, .report-text),
   .reply-box,
   .review .reply-part textarea,
-  .rich-text,
-  .column-box.held {
+  .rich-text {
     scrollbar-width: thin;
     scrollbar-color: var(--muted) transparent;
   }
 }
 
-:is(.thread.scrolls-long :is(.comment-text, .report-text), .reply-box, .review .reply-part textarea, .rich-text, .column-box.held)::-webkit-scrollbar {
+:is(.thread.scrolls-long :is(.comment-text, .report-text), .reply-box, .review .reply-part textarea, .rich-text)::-webkit-scrollbar {
   width: 0.5rem;
   height: 0.5rem;
   background: transparent;
 }
 
-:is(.thread.scrolls-long :is(.comment-text, .report-text), .reply-box, .review .reply-part textarea, .rich-text, .column-box.held)::-webkit-scrollbar-thumb {
+:is(.thread.scrolls-long :is(.comment-text, .report-text), .reply-box, .review .reply-part textarea, .rich-text)::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 999px;
   background: var(--muted) padding-box;
 }
 
-:is(.thread.scrolls-long :is(.comment-text, .report-text), .reply-box, .review .reply-part textarea, .rich-text, .column-box.held)::-webkit-scrollbar-corner {
+:is(.thread.scrolls-long :is(.comment-text, .report-text), .reply-box, .review .reply-part textarea, .rich-text)::-webkit-scrollbar-corner {
   background: transparent;
 }
 
@@ -3347,12 +3346,13 @@ button:is(.unseen, .version-chip.new) {
 
 /* The open card, which stays where it is on screen while the doc moves, over the cards passing under it. The box is as high
    as the uncovered part of the window, and heldCard.ts sets where the card is in it. The pointer goes through the
-   box to what shows around the card. */
+   box to what shows around the card. It shows no scrollbar, which would float in the gap beside the card. */
 .column-box.held {
   position: fixed;
   right: auto;
   z-index: 1;
   overflow: hidden auto;
+  scrollbar-width: none;
   overflow-anchor: none;
   pointer-events: none;
   transition: none;
@@ -3368,7 +3368,7 @@ button:is(.unseen, .version-chip.new) {
   height: 1px;
 }
 
-/* As wide as in the column, whatever a scrollbar takes, so its lines wrap the same. The room below it is its margin:
+/* As wide as in the column, not as the wider box, so its lines wrap the same. The room below it is its margin:
    as the box's padding, it would move the lines. */
 .column-box.held > * {
   width: var(--held-card-width);

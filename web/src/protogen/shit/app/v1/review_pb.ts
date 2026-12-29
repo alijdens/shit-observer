@@ -100,7 +100,8 @@ export type ReviewSnapshot = Message<"shit.app.v1.ReviewSnapshot"> & {
   revision: bigint;
 
   /**
-   * The shared doc's path relative to the review's root, with slashes.
+   * The shared doc's path as the owner sees it: from the review's root inside it, ~/… or absolute outside,
+   * with slashes.
    *
    * @generated from field: string doc_path = 2;
    */

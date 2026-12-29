@@ -1656,8 +1656,9 @@ test('on a desktop, an opened thread folds its earlier replies, and a long comme
   await expect(thread.locator('li.comment').last()).toContainText('Line 1 of the long answer.');
   await thread.click();
 
-  // The first comment, the divider for the two seen since, and the new reply, with the reply box in the window.
-  const earlier = thread.getByRole('button', { name: '2 other replies' });
+  // The first comment, the divider for the first seen since, the reply before the new one, and the new one, with the
+  // reply box in the window.
+  const earlier = thread.getByRole('button', { name: '1 other reply' });
   await expect(earlier).toBeVisible();
   // A rule across the card, not a pill, seen with the pointer away from it.
   await page.mouse.move(0, 0);
@@ -1675,6 +1676,7 @@ test('on a desktop, an opened thread folds its earlier replies, and a long comme
   });
   expect(divider).toEqual({ width: divider.across, across: divider.across, background: 'rgba(0, 0, 0, 0)', border: '0px', rule: '1px' });
   await expect(thread.getByText('Speed.')).toHaveCount(0);
+  await expect(thread.getByText('And it expires sessions.')).toBeVisible();
   await expect(thread.getByText('Why Redis?')).toBeVisible();
   await expect(thread.getByRole('textbox', { name: 'Reply' })).toBeInViewport();
 
@@ -2787,7 +2789,7 @@ test('clicking or tapping highlighted text opens its thread, in the rendered doc
   const pressWord = async (word: string) => {
     await page.evaluate(() => window.scrollTo(0, 0));
     const { holder, position } = await wordIn(page, word);
-    await (isMobile ? holder.tap({ position }) : holder.click({ position }));
+    await pressOverFrame(holder, isMobile, position);
   };
 
   // Once the instance has the thread: while it's being sent there's none to open.
@@ -4054,7 +4056,7 @@ test('a link to a comment opens its thread at that comment, unfolded, in view an
   await openCard('expires', 1);
   await close();
   await openCard('expires', 1);
-  if (!isMobile) await expect(thread('expires').getByRole('button', { name: '2 other replies' })).toBeVisible();
+  if (!isMobile) await expect(thread('expires').getByRole('button', { name: '1 other reply' })).toBeVisible();
   await expect(thread('expires')).toContainText('As I said.');
 
   // A link to a comment of the open thread itself.

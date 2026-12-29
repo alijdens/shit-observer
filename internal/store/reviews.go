@@ -34,6 +34,7 @@ type Review struct {
 	// Handle is the review's id, unique in the instance; it needn't be unguessable.
 	Handle  string
 	RootDir string
+	// DocPath is the shared doc's path from RootDir, or its absolute real path when it's outside it.
 	DocPath string
 	// AgentConnection is the agent connection the review belongs to.
 	AgentConnection string

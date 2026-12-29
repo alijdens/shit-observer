@@ -1,8 +1,9 @@
 // Package files is the only way S.H.I.T. reaches the file system on behalf of a review: it serves
 // regular markdown files inside the review's root, and writes only the shared doc, for the owner's
 // edits. Code that reads a file of a review calls Read, never os.Open on a review path, and code that
-// writes the shared doc calls Write. Decide says whether a file other than the shared doc opens without
-// the owner's approval, and Open reads one it opens.
+// writes the shared doc calls Write. Decide says whether a file other than a doc shared from inside the
+// root opens without the owner's approval, and Open reads one it opens. A doc shared from outside the
+// root is decided once, when it's shared, and read with ReadReal from then on.
 package files
 
 import (
@@ -20,7 +21,7 @@ import (
 // MaxSize is the largest file Read serves, in bytes.
 const MaxSize = 1 << 20
 
-// Every error Read, Open or Write returns wraps exactly one of these.
+// Every error Read, ReadReal, Open or Write returns wraps exactly one of these.
 var (
 	ErrFolder      = errors.New("a folder, not a file")
 	ErrBinary      = errors.New("neither text nor an image")
@@ -38,6 +39,8 @@ var (
 	// ErrUnresolvable means the path's symlinks couldn't be followed to a file (a loop, a directory
 	// that can't be searched), so where it leads isn't known.
 	ErrUnresolvable = errors.New("can't be resolved")
+	// ErrLeadsElsewhere means what was a file's real path now goes through a symlink.
+	ErrLeadsElsewhere = errors.New("leads to another file now")
 )
 
 // Doc is a file Read served.
@@ -47,7 +50,7 @@ type Doc struct {
 	Content []byte
 }
 
-// testHook, when set, runs at each point of Read and Write where an agent could swap files, so tests
+// testHook, when set, runs at each point of Read, ReadReal and Write where an agent could swap files, so tests
 // can swap them there: "opened root", "verified root", "checked", "stat" and Write's "written".
 var testHook func(at string)
 
@@ -82,6 +85,37 @@ func Read(root, name string) (Doc, error) {
 		return Doc{}, fmt.Errorf("%s: %w", name, err)
 	}
 	return Doc{Path: filepath.ToSlash(rel), Content: content}, nil
+}
+
+// ReadReal returns the markdown file at path, a real path outside the review's root, by Read's rules but
+// the root's. The caller decided that the file at that very path may be read, so no symlink is followed,
+// not even to a file beside it: once one is on the path, it is ErrLeadsElsewhere. The errors don't name
+// the file: the caller names it as the owner sees it.
+func ReadReal(path string) ([]byte, error) {
+	if !IsMarkdown(path) {
+		return nil, ErrNotMarkdown
+	}
+	r, err := openRoot(filepath.Dir(path))
+	if errors.Is(err, ErrOutsideRoot) {
+		return nil, ErrLeadsElsewhere
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	name := filepath.Base(path)
+	info, err := r.Lstat(name)
+	if err != nil {
+		return nil, resolveError(err)
+	}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return nil, ErrLeadsElsewhere
+	}
+	if err := checkFile(info); err != nil {
+		return nil, err
+	}
+	hook("checked")
+	return readChecked(r, name)
 }
 
 // openRoot opens root and makes sure the directory opened is the one reached from / through root's

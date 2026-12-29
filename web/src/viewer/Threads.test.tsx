@@ -1097,10 +1097,11 @@ describe('quoting a comment in the reply', () => {
   ) {
     const onReply = vi.fn(over.onReply ?? (() => Promise.resolve()));
     const onActivate = vi.fn();
-    const props = { thread: over.thread ?? quotable, readOnly: over.readOnly ?? false, onActivate, onReply, onResolve: () => {}, onReopen: () => {}, links: over.links };
+    const onReplyBox = vi.fn();
+    const props = { thread: over.thread ?? quotable, readOnly: over.readOnly ?? false, onActivate, onReplyBox, onReply, onResolve: () => {}, onReopen: () => {}, links: over.links };
     const { container, rerender } = render(<ThreadCard {...props} active={over.active ?? true} collapsed={over.collapsed} />);
     const setActive = (active: boolean) => rerender(<ThreadCard {...props} active={active} collapsed={over.collapsed && !active} />);
-    return { container, onReply, onActivate, setActive };
+    return { container, onReply, onActivate, onReplyBox, setActive };
   }
 
   // The text node of the piece of comment that starts at offset.
@@ -1177,11 +1178,13 @@ describe('quoting a comment in the reply', () => {
   });
 
   it('puts the selection in the reply box as a quote, focusing the text under it, and sends it as markdown', async () => {
-    const { onReply } = renderCard();
+    const { onReply, onReplyBox } = renderCard();
     typeInBox(field('Reply'), 'Two things.');
     await selectIn('c2', 0, 3, 17);
+    onReplyBox.mockClear();
     act(() => quoteButton()!.click());
 
+    expect(onReplyBox).toHaveBeenCalledTimes(1);
     expect(quotesInBox()).toEqual(['every instance']);
     expect(field('Reply')).toHaveAttribute('aria-placeholder', 'Reply…');
     const under = field('Reply under quote 1');

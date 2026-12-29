@@ -96,6 +96,17 @@ export function layHeld(place: HeldPlace, { view, height, bar, added, scroll }: 
   return { above, below: whole ? Math.max(0, gap - 1) : Math.max(room, Math.ceil(gap)), scroll: to, whole, moved };
 }
 
+// Which messages of a card stay in place as those hidden after its first show: the first, or the ones below them.
+export type Side = 'first' | 'below';
+
+// The message that stays in place, by its index among those the card shows, the first and then the ones below the
+// hidden: the topmost of side in view, or of the other side when none of side is. None with no message in view.
+export function keptMessage(side: Side, messages: { top: number; bottom: number }[], view: Seen['view']): number | undefined {
+  // One that ends where the view starts may overlap it by a fraction.
+  const inView = messages.flatMap((m, i) => (m.bottom > view.top + 1 && m.top < view.bottom - 1 ? [i] : []));
+  return inView.find((i) => (i === 0) === (side === 'first')) ?? inView[0];
+}
+
 // The box was scrolled to scroll.
 export function heldScrolled(place: HeldPlace, scroll: number): void {
   if (!place.laid) return;

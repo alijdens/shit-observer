@@ -2,6 +2,18 @@
 
 What each release of `shit` changed for the people who run it, newest first. Install or update with `curl -fsSL https://shit.observer/install.sh | sh`, or `shit update`.
 
+## 1.3.2
+
+Reading long threads on a desktop:
+
+- An open thread also shows the message before the one it opens at, so you see what a new reply answers. The ones between it and the first message stay behind "n other replies".
+- Showing those hidden replies keeps what you are reading where it is on screen, instead of pushing it out of the window. It goes by what you last went to or clicked in the thread.
+- No scrollbar floats beside a thread taller than the window any more. The wheel, a trackpad and the keyboard scroll it as before.
+
+Docs outside the project:
+
+- The agent can share a markdown doc from outside the folder it works in when your settings open that file: list it, or its folder, in `files.allow`, or set `files.open_outside = true`. By default it is still refused, and the agent is told which setting would open it. Sharing one doesn't open the other files in its folder.
+
 ## 1.3.1
 
 On a phone:

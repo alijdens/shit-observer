@@ -42,7 +42,7 @@ type Opened struct {
 // access request.
 type needsApproval struct {
 	review string
-	// doc is the review's shared doc, relative to its root.
+	// doc is the review's shared doc, as the owner sees it.
 	doc string
 	// path is the file as the owner sees it, as Opened's.
 	path string
@@ -136,7 +136,7 @@ func (s *Service) OpenFile(ctx context.Context, handle, from, link string, by st
 type opener struct {
 	review store.Review
 	rules  config.Files
-	// sharedDoc is the shared doc's real path.
+	// sharedDoc is the shared doc's path: its real path when it was shared.
 	sharedDoc string
 	// joined are the real paths the review's other files joined with, which open whatever the rules say.
 	joined map[string]bool
@@ -150,7 +150,7 @@ type opener struct {
 // opener opens the files of r's links under the rules in use and the owner's approvals, joined being the
 // real paths r's other files joined with.
 func (s *Service) opener(r store.Review, joined map[string]bool) opener {
-	o := opener{review: r, rules: s.fileRules(), sharedDoc: filepath.Join(r.RootDir, r.DocPath), joined: joined}
+	o := opener{review: r, rules: s.fileRules(), sharedDoc: docFile(r), joined: joined}
 	o.approved = func(real string) (string, bool) { return s.approvedBase(r.Handle, real) }
 	// Without a home, ~ leads nowhere.
 	o.home, _ = os.UserHomeDir()
@@ -169,8 +169,11 @@ func (o opener) openDecided(shown string, d files.Decision) (Opened, error) {
 	approvedBase, approved := o.approved(d.Path)
 	switch {
 	case d.Path == o.sharedDoc:
-		// The agent shared it, so it doesn't go through the decision.
-		base = o.review.RootDir
+		// The agent shared it, so it doesn't go through the decision again.
+		base, _ = docAt(o.review)
+	case isOutside(o.review) && shown == o.shown(o.sharedDoc):
+		// Its path is the shared doc's, so what it leads to now would show in the doc's place.
+		return Opened{}, &openFileError{shown, files.ErrLeadsElsewhere}
 	case !d.Opens && approved:
 		// Read through the base of the decision the owner approved. A missing file is told only now.
 		base = approvedBase
@@ -180,7 +183,7 @@ func (o opener) openDecided(shown string, d files.Decision) (Opened, error) {
 		// own folder. A shown path that now leads elsewhere is decided again.
 		base = filepath.Dir(d.Path)
 	case !d.Opens:
-		return Opened{}, &needsApproval{review: o.review.Handle, doc: o.review.DocPath, path: shown, decision: d}
+		return Opened{}, &needsApproval{review: o.review.Handle, doc: o.shown(o.sharedDoc), path: shown, decision: d}
 	case d.Err != nil:
 		return Opened{}, &openFileError{shown, d.Err}
 	}
@@ -206,12 +209,16 @@ func (o opener) abs(p, dir string) (string, bool) {
 func isHome(p string) bool { return p == "~" || strings.HasPrefix(p, "~/") }
 
 // shown is the clean absolute path p as the owner sees it.
-func (o opener) shown(p string) string {
-	if rel, err := filepath.Rel(o.review.RootDir, p); err == nil && filepath.IsLocal(rel) {
+func (o opener) shown(p string) string { return shownPath(o.review.RootDir, o.home, p) }
+
+// shownPath is the clean absolute path p as the owner of the home folder home, empty when unknown, sees it in
+// a review rooted at root.
+func shownPath(root, home, p string) string {
+	if rel, err := filepath.Rel(root, p); err == nil && filepath.IsLocal(rel) {
 		return filepath.ToSlash(rel)
 	}
-	if o.home != "" {
-		if rel, err := filepath.Rel(o.home, p); err == nil && filepath.IsLocal(rel) {
+	if home != "" {
+		if rel, err := filepath.Rel(home, p); err == nil && filepath.IsLocal(rel) {
 			return filepath.ToSlash(filepath.Join("~", rel))
 		}
 	}

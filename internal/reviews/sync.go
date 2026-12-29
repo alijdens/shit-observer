@@ -204,7 +204,7 @@ func (s *Service) writingDoc(ctx context.Context, handle string, run func(contex
 	r, err := st.Review(ctx, handle)
 	switch {
 	case err == nil:
-		if err := s.recordLocked(ctx, handle, sharedDoc, s.read(r.RootDir, r.DocPath)); err != nil {
+		if err := s.recordLocked(ctx, handle, sharedDoc, s.read(r)); err != nil {
 			return err
 		}
 	case !errors.Is(err, store.ErrNotFound):
@@ -249,7 +249,7 @@ func (s *Service) RecordDocVersion(ctx context.Context, handle string) error {
 	if err != nil {
 		return err
 	}
-	return s.recordDoc(ctx, handle, sharedDoc, func() DocEvent { return s.read(r.RootDir, r.DocPath) })
+	return s.recordDoc(ctx, handle, sharedDoc, func() DocEvent { return s.read(r) })
 }
 
 // SetListening records whether an agent is waiting for comments on the review, and emits
@@ -583,7 +583,7 @@ func (s *Service) snapshot(ctx context.Context, st *store.Store, handle string) 
 	}
 	snap := &appv1.ReviewSnapshot{
 		Revision:       uint64(r.Revision),
-		DocPath:        r.DocPath,
+		DocPath:        ShownDoc(r),
 		Listening:      r.Listening,
 		Ended:          r.Ended(),
 		AgentWarning:   r.AgentWarning,

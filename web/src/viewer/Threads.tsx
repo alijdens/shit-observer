@@ -485,6 +485,10 @@ interface ThreadCardProps extends ThreadActions {
   // whole: the click was on a preview's line for the replies it hides, which asks for all of them. keyboard:
   // Enter or Space on the preview, which holds the focus, opened it.
   onActivate?: (whole?: boolean, keyboard?: boolean) => void;
+  // A message was clicked, by its key: at once in the active card, and in a preview after onActivate.
+  onMessage?: (key: string) => void;
+  // The reply box was clicked, typed in or quoted into, or its reply sent; not when it only takes the focus.
+  onReplyBox?: () => void;
   // In the desktop column, where open, it folds the comments in folded behind a button that calls onUnfold,
   // and a long comment scrolls inside itself, so its reply box stays near its passage.
   inColumn?: boolean;
@@ -777,6 +781,8 @@ export function ThreadCard(props: ThreadCardProps) {
     onReplyFocusTaken,
     focusable,
     onActivate,
+    onMessage,
+    onReplyBox,
     inColumn,
     folded,
     onUnfold,
@@ -921,6 +927,7 @@ export function ThreadCard(props: ThreadCardProps) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!sendable) return;
+    onReplyBox?.();
     const sent = parts;
     const text = serialise(sent);
     undrawn.current = [...undrawn.current, text];
@@ -934,6 +941,7 @@ export function ThreadCard(props: ThreadCardProps) {
     setNotKept(false);
   };
   const quote = () => {
+    onReplyBox?.();
     const at = caretPart.current;
     const editor = at === undefined ? undefined : editors.current[at];
     if (comment && selected) change(addQuote(parts, selected, comment.text, editor ? { part: at!, ...editor.caret() } : undefined));
@@ -958,6 +966,10 @@ export function ThreadCard(props: ThreadCardProps) {
       Resolve
     </button>
   );
+  const messageClicked = (e: MouseEvent) => {
+    const key = e.target instanceof Element && e.target.closest<HTMLElement>('.comments > li.comment')?.dataset.key;
+    if (key) onMessage?.(key);
+  };
   return (
     <article
       ref={card}
@@ -973,8 +985,11 @@ export function ThreadCard(props: ThreadCardProps) {
         onActivate?.(false, true);
       }}
       onPointerDown={tap.onPointerDown}
+      // Captured, as a link in a message keeps its click, and may go on to another message.
+      onClickCapture={(e) => active && messageClicked(e)}
       onClick={(e) => {
         onActivate?.();
+        if (!active) messageClicked(e);
         tap.onTap(e);
       }}
     >
@@ -1048,7 +1063,7 @@ export function ThreadCard(props: ThreadCardProps) {
       {closeAlone && <div className="actions">{close}</div>}
       {(replies || keepsReply) && (
         <form className="reply" id={replyId} hidden={!replies} onSubmit={submit}>
-          <div className="reply-box rich-box">
+          <div className="reply-box rich-box" onClick={onReplyBox}>
             {parts.map((p, i) =>
               p.kind === 'quote' ? (
                 <div key={i} className="reply-quote">
@@ -1070,7 +1085,10 @@ export function ThreadCard(props: ThreadCardProps) {
                       editors.current[i] = e;
                     }}
                     initial={p.text}
-                    onChange={(text) => setBox((now) => ({ ...now, parts: now.parts.map((q, j) => (j === i ? { kind: 'text', text } : q)) }))}
+                    onChange={(text) => {
+                      onReplyBox?.();
+                      setBox((now) => ({ ...now, parts: now.parts.map((q, j) => (j === i ? { kind: 'text', text } : q)) }));
+                    }}
                     label={i === 0 ? 'Reply' : `Reply under quote ${i / 2}`}
                     placeholder={i === 0 ? 'Reply…' : 'Answer this part…'}
                     shortcut={sendShortcut()}

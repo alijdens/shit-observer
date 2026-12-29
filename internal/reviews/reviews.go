@@ -1,6 +1,6 @@
-// Package reviews shares docs as reviews and serves a review's files: the shared doc and the markdown
-// files next to it, read through files.Read, and the files its links name, decided on by files.Decide
-// and read through files.Open. Devices follow a review through its endpoints: its state,
+// Package reviews shares docs as reviews and serves a review's files: the shared doc, read through
+// files.Read, or files.ReadReal when it's outside the review's root, and the files its links name, decided
+// on by files.Decide and read through files.Open. Devices follow a review through its endpoints: its state,
 // the shared doc's versions, and every change as an event, and comment on
 // its passages in threads.
 package reviews
@@ -41,7 +41,7 @@ type Service struct {
 	polled func()
 	// listened, when set, runs once a wait counts as listening; tests wait on it.
 	listened func()
-	// readWatched reads a watched doc. It is files.Read; tests make it fail.
+	// readWatched reads a shared doc inside its review's root. It is files.Read; tests make it fail.
 	readWatched func(root, name string) (files.Doc, error)
 	// writeDoc writes the shared doc for the owner's edit. It is files.Write; tests change the file
 	// before it.
@@ -51,7 +51,7 @@ type Service struct {
 	// agentMerges is whether an edit conflict goes to the agent as a thread, as the owner's setting says
 	// when it happens.
 	agentMerges func() bool
-	// fileRules are the [files] settings in use, read at each OpenFile.
+	// fileRules are the [files] settings in use, read at each OpenFile and Share.
 	fileRules func() config.Files
 	// fileSettings saves a change to the [files] settings an approval makes; nil when none can be saved.
 	fileSettings FileSettings
@@ -109,7 +109,8 @@ func WithAgentMerges(merges func() bool) Option {
 	return func(s *Service) { s.agentMerges = merges }
 }
 
-// WithFileRules decides which files OpenFile opens by rules, read at each request, so a change of the
+// WithFileRules decides which files OpenFile opens, and which docs outside the working directory Share
+// shares, by rules, read at each request, so a change of the
 // settings applies at once. Without it, the built-in defaults decide.
 func WithFileRules(rules func() config.Files) Option {
 	return func(s *Service) { s.fileRules = rules }
@@ -227,8 +228,8 @@ func (u *Unmet) Error() string { return u.Err.Error() }
 func (u *Unmet) Unwrap() error { return u.Err }
 
 // Share creates a review of the doc at sh.Path, rooted at sh.WorkingDir, with the doc as it is now as
-// its first version. It refuses a doc that files.Read wouldn't serve. The review records the root and
-// the doc by their real paths.
+// its first version. It refuses a doc that files.Read wouldn't serve, and one outside sh.WorkingDir unless
+// the [files] settings open it without asking. The review records the root and the doc by their real paths.
 func (s *Service) Share(ctx context.Context, sh Share) (Shared, error) {
 	if sh.AgentConnection == "" {
 		return Shared{}, &Refusal{errors.New("the agent connection is missing")}
@@ -237,7 +238,7 @@ func (s *Service) Share(ctx context.Context, sh Share) (Shared, error) {
 	if err != nil {
 		return Shared{}, &Refusal{err}
 	}
-	doc, err := files.Read(root, sh.Path)
+	doc, err := s.docToShare(root, sh.Path)
 	if err != nil {
 		return Shared{}, &Refusal{err}
 	}
@@ -301,6 +302,9 @@ func (s *Service) OpenLinkedDoc(ctx context.Context, handle, path string) (Doc, 
 		return Doc{}, fmt.Errorf("%s: %w", path, files.ErrOutsideRoot)
 	}
 	name := filepath.Join(filepath.Dir(r.DocPath), path)
+	if rel, err := filepath.Rel(r.RootDir, name); isOutside(r) && err == nil {
+		name = rel
+	}
 	if !filepath.IsLocal(name) {
 		return Doc{}, fmt.Errorf("%s: %w", name, files.ErrOutsideRoot)
 	}

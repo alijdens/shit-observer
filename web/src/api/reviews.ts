@@ -78,7 +78,7 @@ export interface DocVersion extends DocVersionInfo {
 
 export interface ReviewSnapshot {
   revision: bigint;
-  // The shared doc's path relative to the review's root.
+  // The shared doc's path as the owner sees it: from the review's root inside it, ~/… or absolute outside.
   docPath: string;
   // The latest version the instance recorded.
   doc?: DocVersion;

@@ -414,27 +414,31 @@ describe('the comments a card opened in the column folds', () => {
   it.each([
     ['none of one comment', ['a'], []],
     ['none of two', ['a', 'b'], []],
-    ['the one between the first and the latest', ['a', 'b', 'c'], ['b']],
-    ['those between the first and the latest', ['a', 'b', 'c', 'd', 'e'], ['b', 'c', 'd']],
-    ['those before the oldest new reply', ['a', 'b', 'c', 'new1', 'd', 'new2'], ['b', 'c']],
+    ['none of three', ['a', 'b', 'c'], []],
+    ['the one between the first and the one before the latest', ['a', 'b', 'c', 'd'], ['b']],
+    ['those between the first and the one before the latest', ['a', 'b', 'c', 'd', 'e'], ['b', 'c']],
+    ['those before the one before the oldest new reply', ['a', 'b', 'c', 'd', 'new1', 'e', 'new2'], ['b', 'c']],
     ['none when the oldest new reply comes second', ['a', 'new1', 'b', 'c'], []],
-    ['those before the latest when it is the only new reply', ['a', 'b', 'c', 'new1'], ['b', 'c']],
-    ['those before the latest whatever the first is', ['new0', 'b', 'c', 'd'], ['b', 'c']],
+    ['none when the oldest new reply comes third', ['a', 'b', 'new1', 'c'], []],
+    ['those before the one before the latest when it is the only new reply', ['a', 'b', 'c', 'd', 'new1'], ['b', 'c']],
+    ['those before the one before the latest whatever the first is', ['new0', 'b', 'c', 'd', 'e'], ['b', 'c']],
   ])('are %s', (_, keys, folded) => {
     expect(folds(...keys)).toEqual(folded);
   });
 
   it.each([
-    ['those before the comment a reference led to', ['a', 'b', 'c', 'd', 'e'], 'c', ['b']],
-    ['those before the oldest new reply when it comes before that comment', ['a', 'b', 'new1', 'd', 'e'], 'd', ['b']],
-    ['those before the latest when that comment is the first', ['a', 'b', 'c', 'd'], 'a', ['b', 'c']],
-    ['those before the latest when that comment is the latest', ['a', 'b', 'c', 'd'], 'd', ['b', 'c']],
+    ['those before the one before the comment a reference led to', ['a', 'b', 'c', 'd', 'e', 'f'], 'd', ['b']],
+    ['none when that comment is the third', ['a', 'b', 'c', 'd', 'e'], 'c', []],
+    ['those before the one before the oldest new reply when it comes before that comment', ['a', 'b', 'c', 'new1', 'd', 'e'], 'd', ['b']],
+    ['those before the one before the latest when that comment is the first', ['a', 'b', 'c', 'd', 'e'], 'a', ['b', 'c']],
+    ['those before the one before the latest when that comment is the latest', ['a', 'b', 'c', 'd', 'e'], 'e', ['b', 'c']],
   ])('are %s', (_, keys, at, folded) => {
     expect([...foldedComments(keys.map(shown), at)]).toEqual(folded);
   });
 
   it.each([
-    ['those before the comment a reference shows in the open card', ['b', 'c', 'd'], 'c', ['b']],
+    ['those before the one before the comment a reference shows in the open card', ['b', 'c', 'd'], 'd', ['b']],
+    ['none when that comment is the second', ['b', 'c', 'd'], 'b', []],
     ['all of them when that comment is the first, never folded', ['b', 'c', 'd'], 'a', ['b', 'c', 'd']],
     ['all of them when that comment is the latest, never folded', ['b', 'c', 'd'], 'e', ['b', 'c', 'd']],
   ])('keep %s', (_, folded, at, kept) => {

@@ -513,7 +513,7 @@ type DaemonConfig struct {
 	// FileFound Whether the daemon read a config file; without one, every setting has its default.
 	FileFound bool `json:"file_found"`
 
-	// Files The config's [files] table as the daemon runs with it: which files a review opens without asking the owner. Only the terminal sets it.
+	// Files The config's [files] table as the daemon runs with it: which files a review opens without asking the owner, and which docs outside its working directory an agent can share. Only the terminal sets it.
 	Files FilesConfig `json:"files"`
 
 	// IgnoredKeys The config file's keys this version doesn't know, such as a newer version's, which it ignores; a table's, not each of its keys.
@@ -581,7 +581,7 @@ type EditPlace struct {
 	LostAtLine *int `json:"lost_at_line,omitempty"`
 }
 
-// FilesConfig The config's [files] table as the daemon runs with it: which files a review opens without asking the owner. Only the terminal sets it.
+// FilesConfig The config's [files] table as the daemon runs with it: which files a review opens without asking the owner, and which docs outside its working directory an agent can share. Only the terminal sets it.
 type FilesConfig struct {
 	// Allow The full paths of the files and folders the owner allowed, with ~/ expanded.
 	Allow []string `json:"allow"`
@@ -961,7 +961,7 @@ type SessionLabel struct {
 
 // SessionReview defines model for SessionReview.
 type SessionReview struct {
-	// DocPath The shared doc, relative to the review's root.
+	// DocPath The shared doc as the owner sees it: from the review's root inside it, ~/… or absolute outside.
 	DocPath string `json:"doc_path"`
 	Handle  string `json:"handle"`
 
@@ -1015,7 +1015,7 @@ type ShareDocRequest struct {
 	// AgentConnection The agent connection the review belongs to, as registering returned it.
 	AgentConnection string `json:"agent_connection"`
 
-	// Path The doc, relative to working_dir or absolute.
+	// Path The doc, relative to working_dir or absolute. One whose real path is outside working_dir is shared only when files.allow or files.open_outside opens it.
 	Path string `json:"path"`
 
 	// SessionLabel The harness session the doc is shared from, which its hooks find the review by. Without one, or empty, the review is labelled with the session the agent connection gave.
@@ -1059,7 +1059,7 @@ type ThreadList struct {
 	// AccessRequests As in WaitResult: the access requests no wait told the agent of, which this read tells it of.
 	AccessRequests *[]AccessRequest `json:"access_requests,omitempty"`
 
-	// DocPath The shared doc, relative to the review's root.
+	// DocPath The shared doc as the owner sees it: from the review's root inside it, ~/… or absolute outside.
 	DocPath string `json:"doc_path"`
 
 	// Edits The owner's edits of the doc the agent hadn't read, oldest first, which this read marks as read; absent when there are none.
@@ -1483,14 +1483,14 @@ type ClientInterface interface {
 	// Corresponds with GET /pairings/{id} (the `GetPairingOffer` operationId).
 	GetPairingOffer(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ShareDocWithBody Shares a markdown doc under the agent's working directory, creating a review of it that belongs to the agent connection.
+	// ShareDocWithBody Shares a markdown doc under the agent's working directory, or one outside it that the config's [files] table opens without asking, creating a review of it that belongs to the agent connection.
 	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /reviews (the `ShareDoc` operationId).
 	ShareDocWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// ShareDoc Shares a markdown doc under the agent's working directory, creating a review of it that belongs to the agent connection.
+	// ShareDoc Shares a markdown doc under the agent's working directory, or one outside it that the config's [files] table opens without asking, creating a review of it that belongs to the agent connection.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2090,7 +2090,7 @@ func (c *Client) GetPairingOffer(ctx context.Context, id string, reqEditors ...R
 	return c.Client.Do(req)
 }
 
-// ShareDocWithBody Shares a markdown doc under the agent's working directory, creating a review of it that belongs to the agent connection.
+// ShareDocWithBody Shares a markdown doc under the agent's working directory, or one outside it that the config's [files] table opens without asking, creating a review of it that belongs to the agent connection.
 //
 // Takes any type of body and a specified content type.
 //
@@ -2107,7 +2107,7 @@ func (c *Client) ShareDocWithBody(ctx context.Context, contentType string, body 
 	return c.Client.Do(req)
 }
 
-// ShareDoc Shares a markdown doc under the agent's working directory, creating a review of it that belongs to the agent connection.
+// ShareDoc Shares a markdown doc under the agent's working directory, or one outside it that the config's [files] table opens without asking, creating a review of it that belongs to the agent connection.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -3902,14 +3902,14 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /pairings/{id} (the `GetPairingOffer` operationId).
 	GetPairingOfferWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*GetPairingOfferResponse, error)
 
-	// ShareDocWithBodyWithResponse Shares a markdown doc under the agent's working directory, creating a review of it that belongs to the agent connection.
+	// ShareDocWithBodyWithResponse Shares a markdown doc under the agent's working directory, or one outside it that the config's [files] table opens without asking, creating a review of it that belongs to the agent connection.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /reviews (the `ShareDoc` operationId).
 	ShareDocWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ShareDocResponse, error)
 
-	// ShareDocWithResponse Shares a markdown doc under the agent's working directory, creating a review of it that belongs to the agent connection.
+	// ShareDocWithResponse Shares a markdown doc under the agent's working directory, or one outside it that the config's [files] table opens without asking, creating a review of it that belongs to the agent connection.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6029,7 +6029,7 @@ func (c *ClientWithResponses) GetPairingOfferWithResponse(ctx context.Context, i
 	return ParseGetPairingOfferResponse(rsp)
 }
 
-// ShareDocWithBodyWithResponse Shares a markdown doc under the agent's working directory, creating a review of it that belongs to the agent connection.
+// ShareDocWithBodyWithResponse Shares a markdown doc under the agent's working directory, or one outside it that the config's [files] table opens without asking, creating a review of it that belongs to the agent connection.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -6042,7 +6042,7 @@ func (c *ClientWithResponses) ShareDocWithBodyWithResponse(ctx context.Context, 
 	return ParseShareDocResponse(rsp)
 }
 
-// ShareDocWithResponse Shares a markdown doc under the agent's working directory, creating a review of it that belongs to the agent connection.
+// ShareDocWithResponse Shares a markdown doc under the agent's working directory, or one outside it that the config's [files] table opens without asking, creating a review of it that belongs to the agent connection.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -7418,7 +7418,7 @@ type ServerInterface interface {
 	// GetPairingOffer How an offer stands, with its pending requests while it is open.
 	// (GET /pairings/{id})
 	GetPairingOffer(w http.ResponseWriter, r *http.Request, id string)
-	// ShareDoc Shares a markdown doc under the agent's working directory, creating a review of it that belongs to the agent connection.
+	// ShareDoc Shares a markdown doc under the agent's working directory, or one outside it that the config's [files] table opens without asking, creating a review of it that belongs to the agent connection.
 	// (POST /reviews)
 	ShareDoc(w http.ResponseWriter, r *http.Request)
 	// FinishReview Finishes the review: deletes it with its versions, threads and comments. Refused while the review has owner or device comments the agent hasn't read, so none is lost unread.
@@ -9639,7 +9639,7 @@ type StrictServerInterface interface {
 	// GetPairingOffer How an offer stands, with its pending requests while it is open.
 	// (GET /pairings/{id})
 	GetPairingOffer(ctx context.Context, request GetPairingOfferRequestObject) (GetPairingOfferResponseObject, error)
-	// ShareDoc Shares a markdown doc under the agent's working directory, creating a review of it that belongs to the agent connection.
+	// ShareDoc Shares a markdown doc under the agent's working directory, or one outside it that the config's [files] table opens without asking, creating a review of it that belongs to the agent connection.
 	// (POST /reviews)
 	ShareDoc(ctx context.Context, request ShareDocRequestObject) (ShareDocResponseObject, error)
 	// FinishReview Finishes the review: deletes it with its versions, threads and comments. Refused while the review has owner or device comments the agent hasn't read, so none is lost unread.

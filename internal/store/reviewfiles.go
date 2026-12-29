@@ -19,7 +19,7 @@ const SharedDoc int64 = 0
 type ReviewFile struct {
 	// Ordinal is SharedDoc for the shared doc, and numbers the others in the order they joined, from 1.
 	Ordinal int64
-	// Path is the shared doc's path, or another file's path as opening it answered it.
+	// Path is the shared doc's DocPath, or another file's path as opening it answered it.
 	Path string
 	// Unavailable says why the file can't be read, while it can't; empty otherwise.
 	Unavailable string

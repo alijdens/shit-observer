@@ -155,6 +155,7 @@ func TestOpenLinkedDocDecidesByTheTextFirst(t *testing.T) {
 	}{
 		{"climbing out to a file", "../../outside/secret.md", "../outside/secret.md: outside the review's directory", appv1.LinkedDocRefusal_REASON_OUTSIDE_ROOT},
 		{"climbing out to no file", "../../outside/gone.md", "../outside/gone.md: outside the review's directory", appv1.LinkedDocRefusal_REASON_OUTSIDE_ROOT},
+		{"climbing out and back in", "../../work/docs/other.md", "../work/docs/other.md: outside the review's directory", appv1.LinkedDocRefusal_REASON_OUTSIDE_ROOT},
 		{"absolute to a file", filepath.Join(h.outside, "secret.md"), filepath.Join(h.outside, "secret.md") + ": outside the review's directory", appv1.LinkedDocRefusal_REASON_OUTSIDE_ROOT},
 		{"absolute to no file", filepath.Join(h.outside, "gone.md"), filepath.Join(h.outside, "gone.md") + ": outside the review's directory", appv1.LinkedDocRefusal_REASON_OUTSIDE_ROOT},
 		{"not markdown, a file", "../notes.txt", "notes.txt: not a markdown (.md) file", appv1.LinkedDocRefusal_REASON_NOT_MARKDOWN},

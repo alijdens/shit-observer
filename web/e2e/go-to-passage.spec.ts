@@ -245,11 +245,15 @@ test('an open card stays as the doc scrolls, scrolls inside itself to its first 
 });
 
 // Opens the thread on expires with its card's top top from the window's, and takes the doc to its start. One with
-// replies, read before, opens with them folded, and is then unfolded, which makes it run past the window's bottom:
-// it fits the window with 2, and doesn't with 6.
+// replies, long ones and then two short, read before, opens with the long ones folded, and is then unfolded, which
+// makes it run past the window's bottom: it fits the window with 1, and doesn't with 6.
 async function openAt(page: Page, review: string, replies: number, top: number) {
-  await thread(page, review, 'expires', replies);
+  const id = await thread(page, review, 'expires', replies);
   const card = cardOn(page, 'expires');
+  if (replies > 0) {
+    for (const text of ['Short.', 'Shorter.']) await shit('reply', review, id, text);
+    await expect(card).toContainText('Shorter.');
+  }
   // Over the window's bottom, it would take the click on the card.
   await page.locator('.toast').getByRole('button', { name: 'Dismiss' }).click();
   if (replies > 0) {
@@ -270,6 +274,111 @@ async function openAt(page: Page, review: string, replies: number, top: number) 
   expect((await card.boundingBox())!.y).toBeCloseTo(top, 0);
   return card;
 }
+
+// A thread the agent opened on word with the replies earlier, read and closed, and fresh come since.
+async function threadRead(page: Page, review: string, word: string, earlier: string[], fresh: string[]) {
+  const id = await thread(page, review, word, 0);
+  const card = cardOn(page, word);
+  const dismissToast = () => page.locator('.toast').getByRole('button', { name: 'Dismiss' }).click();
+  for (const text of earlier) await shit('reply', review, id, text);
+  await expect(card).toContainText(earlier.at(-1)!.split('\n')[0]);
+  await dismissToast();
+  await openCard(page, word);
+  await page.keyboard.press('Escape');
+  await expect(card).not.toHaveClass(/\bactive\b/);
+  for (const text of fresh) await shit('reply', review, id, text);
+  await expect(card).toContainText(fresh.at(-1)!.split('\n')[0]);
+  await expect(card.locator('.new-count')).toHaveText(`${fresh.length}`);
+  return card;
+}
+
+const five = (what: string) => Array.from({ length: 5 }, (_, i) => `${what}, line ${i + 1}.`).join('\n\n');
+const divider = (card: Locator) => card.getByRole('button', { name: /other repl/ });
+
+// Opens the thread on word with the Unread stepper.
+async function stepToUnread(page: Page, card: Locator, word: string) {
+  await openThread(page, () => page.getByRole('button', { name: 'Next unread' }).click());
+  await expect(card).toHaveClass(/\bactive\b/);
+  await expect.poll(() => passageShows(page, word)).toBe(true);
+  await still(page);
+}
+
+async function clickPassage(page: Page, card: Locator, word: string) {
+  const { x, y } = await wordAt(page, word);
+  await openThread(page, () => page.mouse.click(x, y));
+  await expect(card).toHaveClass(/\bactive\b/);
+  await still(page);
+}
+
+// Shows the replies card hides: the message holding text stays where it is on screen, and the doc too.
+async function showsHiddenKeeping(page: Page, card: Locator, text: string) {
+  const line = { text, top: await topOf(card, text) };
+  const doc = await scrollY(page);
+  await expect(divider(card)).toBeInViewport({ ratio: 1 });
+  await clickAt(page, divider(card));
+  await expect(divider(card)).toHaveCount(0);
+  await still(page);
+  await expectAt(card, line);
+  expect(await scrollY(page)).toBe(doc);
+}
+
+for (const [where, earlier] of [
+  ['in the window', ['One.', 'Two.', 'Three.']],
+  ['past the window’s top', ['One', 'Two', 'Three', 'Four', 'Five'].map(five).concat('Six.')],
+] as const) {
+  test(`the replies an open card hides show above the new reply the Unread stepper went to, which stays, the card’s top then ${where}`, async ({ page }) => {
+    const review = await open(page);
+    const card = await threadRead(page, review, 'expires', [...earlier], ['The new one.']);
+    await stepToUnread(page, card, 'expires');
+    // The first, and the one before the new one, with it.
+    await expect(card.locator('li.comment')).toHaveCount(3);
+    await expect(card.locator('li.comment').nth(1)).toContainText(earlier.at(-1)!);
+    const [bar, before] = [await barBottom(page), (await card.boundingBox())!];
+    await showsHiddenKeeping(page, card, 'The new one.');
+    const { y } = (await card.boundingBox())!;
+    expect(y).toBeLessThan(before.y - 20);
+    if (where === 'in the window') return expect(y).toBeGreaterThan(bar);
+    expect(y).toBeLessThan(0);
+    // The rest is reached by scrolling the card.
+    const doc = await scrollY(page);
+    await overCard(page, card);
+    await wheel(page, -5000);
+    await expect(card.getByText('About expires')).toBeInViewport({ ratio: 1 });
+    expect(await scrollY(page)).toBe(doc);
+  });
+}
+
+test('the replies an open card hides show below its first message, which stays, opened from its passage, or once clicked after the Unread stepper', async ({ page }) => {
+  const review = await open(page);
+  const card = await threadRead(page, review, 'expires', [five('One'), five('Two'), 'Three.'], ['The new one.']);
+  await stepToUnread(page, card, 'expires');
+  await card.getByText('About expires').click();
+  await showsHiddenKeeping(page, card, 'About expires');
+  await page.keyboard.press('Escape');
+  await expect(card).not.toHaveClass(/\bactive\b/);
+  await still(page);
+
+  const id = (await card.getAttribute('data-thread'))!.slice(1);
+  await shit('reply', review, id, 'Newer still.');
+  await expect(card).toContainText('Newer still.');
+  await clickPassage(page, card, 'expires');
+  await expect(replyBox(card)).toBeFocused();
+  await showsHiddenKeeping(page, card, 'About expires');
+});
+
+test('the replies an open card hides show above the reply in view when its first message, which it was opened to read from, is scrolled out of view', async ({ page }) => {
+  const review = await open(page);
+  const card = await threadRead(page, review, 'Redis', [five('One'), five('Two'), five('Three')], [five('Four'), five('Five'), five('Six')]);
+  await clickPassage(page, card, 'Redis');
+  // Its bar over the first message, and the divider right under it.
+  const bar = (await cardBar(card).boundingBox())!;
+  await scrollCard(page, (await divider(card).boundingBox())!.y - (await barBottom(page)) - bar.height - 2);
+  await still(page);
+  const under = (await cardBar(card).boundingBox())!;
+  const first = (await card.locator('li.comment').first().boundingBox())!;
+  expect(first.y + first.height).toBeLessThanOrEqual(under.y + under.height);
+  await showsHiddenKeeping(page, card, 'Three, line 1.');
+});
 
 // Puts the mouse over the card, beside its comments, which may scroll inside themselves.
 async function overCard(page: Page, card: Locator) {
@@ -325,7 +434,7 @@ test('an open card with more below the window rises as it is scrolled, up to the
 
 test('an open card that fits the window stays where it rose to, showing whole, and then the wheel and PageDown on it scroll the doc', async ({ page }) => {
   const review = await open(page);
-  const card = await openAt(page, review, 2, 250);
+  const card = await openAt(page, review, 1, 250);
   const { height } = page.viewportSize()!;
   const at = async () => (await card.boundingBox())!.y;
   expect(250 + (await card.boundingBox())!.height).toBeGreaterThan(height);
@@ -403,62 +512,25 @@ async function withScrollbars({ playwright, baseURL }: Pick<PlaywrightWorkerArgs
   }
 }
 
-// Presses the mouse on the open card's scrollbar. Returns where.
-async function grabScrollbar(page: Page) {
-  const box = (await scrollBox(page).boundingBox())!;
-  const grip = { x: box.x + box.width - 4, y: box.y + 20 };
-  await page.mouse.move(grip.x, grip.y);
-  await page.mouse.down();
-  return grip;
-}
-
-test('an open card’s scrollbar can be dragged, the doc and the thread staying as they are, and its lines too when it gets shorter meanwhile', ({ playwright, baseURL }) =>
+test('an open card taller than the window has no scrollbar beside it and scrolls by the wheel, and the wheel in the gap beside it scrolls the doc', ({ playwright, baseURL }) =>
   withScrollbars({ playwright, baseURL }, async (page) => {
     const review = await open(page);
     const card = await openAt(page, review, 6, 250);
+    // The page's own shows, so the browser does draw them.
+    expect(await page.evaluate(() => window.innerWidth - document.documentElement.clientWidth)).toBeGreaterThan(0);
+    expect(await scrollBox(page).evaluate((b: HTMLElement) => ({ more: b.scrollHeight > b.clientHeight, bar: b.offsetWidth - b.clientWidth }))).toEqual({ more: true, bar: 0 });
     const doc = await scrollY(page);
-    const grip = await grabScrollbar(page);
-    // Off the strip too, as a hand drags it.
-    await page.mouse.move(grip.x - 40, grip.y + 150, { steps: 5 });
-    await still(page);
-    expect(await scrollBox(page).evaluate((b) => b.scrollTop)).toBeGreaterThan(300);
-    expect((await card.boundingBox())!.y).toBeLessThan(0);
-    await page.mouse.move(grip.x - 40, grip.y + 700, { steps: 5 });
-    await still(page);
-    const line = await firstLine(page, card);
-    await shit('resolve', review, (await card.getAttribute('data-thread'))!.slice(1));
-    await expect(replyBox(card)).toHaveCount(0);
-    await still(page);
-    await expectAt(card, line);
-    await page.mouse.up();
-    await still(page);
-    await expectAt(card, line);
+    await overCard(page, card);
+    await wheel(page, 400);
+    const top = (await card.boundingBox())!.y;
+    expect(top).toBeCloseTo(-150, 0);
     expect(await scrollY(page)).toBe(doc);
-    await expect(card).toHaveClass(/\bactive\b/);
-  }));
 
-test('an open card that fits the window rises only as far as its scrollbar is dragged, with a pause in the drag', ({ playwright, baseURL }) =>
-  withScrollbars({ playwright, baseURL }, async (page) => {
-    await page.clock.install();
-    const review = await open(page);
-    const card = await openAt(page, review, 2, 250);
-    const top = async () => (await card.boundingBox())!.y;
-    const from = await top();
-    const grip = await grabScrollbar(page);
-    await page.mouse.move(grip.x, grip.y + 10);
-    await expect.poll(top).toBeLessThan(from - 5);
-    await still(page);
-    const rose = from - (await top());
-    await page.clock.fastForward(1000);
-    await page.mouse.move(grip.x, grip.y + 20);
-    await expect.poll(top).toBeLessThan(from - rose - 5);
-    await still(page);
-    expect(Math.abs(from - (await top()) - 2 * rose)).toBeLessThan(3);
-    // Let go, it stays there.
-    const at = await top();
-    await page.mouse.up();
-    await expect.poll(() => scrollBox(page).evaluate((b) => b.scrollTop)).toBe(0);
-    expect(await top()).toBeCloseTo(at, 0);
+    const box = (await scrollBox(page).boundingBox())!;
+    await page.mouse.move(box.x + box.width - 4, box.y + box.height / 2);
+    await wheel(page, 300);
+    expect(await scrollY(page)).toBeCloseTo(doc + 300, 0);
+    expect((await card.boundingBox())!.y).toBeCloseTo(top, 0);
   }));
 
 test('an open card near the window’s bottom rises as a reply is typed, its caret staying in view, and shows whole a comment sent or the agent’s, the doc staying', async ({ page }) => {
@@ -584,7 +656,7 @@ test('an open card is where it was once the list or the versions took the column
 
 test('an open card that rose is back where it was after the versions, with its reply’s text, caret and undo, and after the list, with its text', async ({ page }) => {
   const review = await open(page);
-  const card = await openAt(page, review, 2, 250);
+  const card = await openAt(page, review, 1, 250);
   const reply = replyBox(card);
   await reply.click();
   await page.keyboard.type('Fast enogh');

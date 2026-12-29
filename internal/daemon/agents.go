@@ -10,6 +10,7 @@ import (
 
 	"github.com/alijdens/shit-observer/internal/agents"
 	"github.com/alijdens/shit-observer/internal/api"
+	"github.com/alijdens/shit-observer/internal/reviews"
 )
 
 // The agent connections reviews are shared through, whose end ends them.
@@ -121,7 +122,7 @@ func (s *server) ListSessionReviews(ctx context.Context, req api.ListSessionRevi
 	}
 	res := api.ListSessionReviews200JSONResponse{Reviews: []api.SessionReview{}}
 	for _, r := range rs {
-		res.Reviews = append(res.Reviews, api.SessionReview{Handle: r.Handle, DocPath: r.DocPath, Listening: r.Listening})
+		res.Reviews = append(res.Reviews, api.SessionReview{Handle: r.Handle, DocPath: reviews.ShownDoc(r), Listening: r.Listening})
 	}
 	return res, nil
 }

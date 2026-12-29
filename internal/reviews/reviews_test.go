@@ -379,7 +379,6 @@ func TestShareRefuses(t *testing.T) {
 		{name: "missing working directory", share: Share{WorkingDir: h.path("nope"), Path: "docs/spec.md", AgentConnection: "c"}},
 		{name: "working directory is a file", share: Share{WorkingDir: h.path("file"), Path: "spec.md", AgentConnection: "c"}},
 		{name: "no agent connection", share: Share{WorkingDir: h.work, Path: "docs/spec.md"}},
-		{name: "doc outside the working directory", share: Share{WorkingDir: h.work, Path: "../outside/secret.md", AgentConnection: "c"}, want: files.ErrOutsideRoot},
 		{name: "not markdown", share: Share{WorkingDir: h.work, Path: "notes.txt", AgentConnection: "c"}, want: files.ErrNotMarkdown},
 	}
 	for _, tt := range tests {

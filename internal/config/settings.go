@@ -132,7 +132,8 @@ var settings = []setting{
 	{
 		table: "files", key: "open_outside", kind: boolKind, by: byTerminal,
 		about: "Whether files outside both the project (the agent's working directory) and the folders in files.allow\n" +
-			"open by files.open and files.ask too (true), or ask (false).",
+			"open by files.open and files.ask too (true), or ask (false). The agent can share a doc from there only\n" +
+			"when it opens without asking.",
 		example: settingExample{true, "open files outside the project too, under the same rules"},
 		def:     constant(false),
 		field:   func(c *Config) any { return &c.Files.OpenOutside },
@@ -141,7 +142,7 @@ var settings = []setting{
 		table: "files", key: "allow", kind: listKind, by: byTerminal,
 		about: "The files and folders you always allow, as full paths, which may start with ~/.\n" +
 			"A file listed always opens, even when files.ask matches it. A folder listed is treated like the\n" +
-			"project: files.open and files.ask decide in it.",
+			"project: files.open and files.ask decide in it. The agent can share the docs this opens too.",
 		example: settingExample{[]string{"~/other"}, "open the files of the project in ~/other too, under the same rules"},
 		def:     constant([]string{}),
 		field:   func(c *Config) any { return &c.Files.Allow },

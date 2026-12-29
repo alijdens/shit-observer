@@ -545,6 +545,50 @@ func TestReadSwapBetweenCheckAndRead(t *testing.T) {
 	}
 }
 
+func TestReadReal(t *testing.T) {
+	tr := newTree(t)
+	path := filepath.Join(tr.outside, "secret.md")
+	if got, err := ReadReal(path); err != nil || string(got) != secret {
+		t.Fatalf("ReadReal = %q, %v; want %q", got, err, secret)
+	}
+
+	tr.write(t, filepath.Join(tr.outside, "notes.txt"), secret)
+	tr.write(t, filepath.Join(tr.outside, "big.md"), strings.Repeat("a", MaxSize+1))
+	tr.mkdir(t, filepath.Join(tr.outside, "dir.md"))
+	symlink(t, "secret.md", filepath.Join(tr.outside, "beside.md"))
+	symlink(t, "gone.md", filepath.Join(tr.outside, "dangling.md"))
+	symlink(t, tr.outside, filepath.Join(filepath.Dir(tr.outside), "alias"))
+	for name, want := range map[string]error{
+		"outside/beside.md":   ErrLeadsElsewhere,
+		"outside/dangling.md": ErrLeadsElsewhere,
+		"alias/secret.md":     ErrLeadsElsewhere,
+		"outside/notes.txt":   ErrNotMarkdown,
+		"outside/big.md":      ErrTooLarge,
+		"outside/dir.md":      ErrNotRegular,
+		"outside/gone.md":     ErrMissing,
+		"gone/secret.md":      ErrMissing,
+	} {
+		if got, err := ReadReal(filepath.Join(filepath.Dir(tr.outside), name)); !errors.Is(err, want) || got != nil {
+			t.Errorf("ReadReal of %s = %q, %v; want %v", name, got, err, want)
+		}
+	}
+}
+
+func TestReadRealSwapBetweenCheckAndRead(t *testing.T) {
+	tr := newTree(t)
+	path := filepath.Join(tr.outside, "doc.md")
+	tr.write(t, path, "# Doc")
+	swapAt(t, "checked", func() {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		symlink(t, "secret.md", path)
+	})
+	if got, err := ReadReal(path); !errors.Is(err, ErrChanged) || got != nil {
+		t.Fatalf("ReadReal = %q, %v; want %v", got, err, ErrChanged)
+	}
+}
+
 func TestReadErrorNamesThePathAsGiven(t *testing.T) {
 	tr := newTree(t)
 	symlink(t, filepath.Join(tr.outside, "secret.md"), tr.in("link.md"))
