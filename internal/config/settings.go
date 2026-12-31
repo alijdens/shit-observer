@@ -35,6 +35,16 @@ type setting struct {
 	// check, when not nil, turns a value of the setting's kind into what field holds, resolving a relative
 	// path against dir, or says why the setting can't take it.
 	check func(v any, dir string) (any, error)
+	// trimmed is a text whose surrounding spaces aren't part of it, nor saved.
+	trimmed bool
+}
+
+// tidy is v, a value of the setting's kind, as the setting keeps it.
+func (s setting) tidy(v any) any {
+	if t, ok := v.(string); ok && s.trimmed {
+		return strings.TrimSpace(t)
+	}
+	return v
 }
 
 // settingExample is a value to set a setting to, and what that does.
@@ -107,6 +117,35 @@ var settings = []setting{
 		def:     constant(true),
 		field:   func(c *Config) any { return &c.Edits.AgentMergesConflicts },
 	},
+	{
+		table: "owner", key: "name", kind: stringKind, by: byBrowser, trimmed: true,
+		about: "Your name, as the people you share a review with see it. It's used only in the reviews you share.\n" +
+			"At most 60 characters; \"\" is no name.",
+		example: settingExample{"Sam Lee", "have the people you share a review with see you as Sam Lee"},
+		def:     constant(""),
+		field:   func(c *Config) any { return &c.Owner.Name },
+		check:   checkPersonName,
+	},
+	// It widens who gets into a review, so no browser changes it.
+	{
+		table: "sharing", key: "approve_guests", kind: boolKind, by: byTerminal,
+		about: "Whether you're asked, in the review page, about each person who opens the link of a review you share\n" +
+			"(true), or whoever has the link gets in at once, to that review alone (false). It's on because links get\n" +
+			"forwarded. Turning it off answers nobody who already waits, and turning it on puts nobody out.",
+		example: settingExample{false, "let in whoever has a review's link, without asking you"},
+		def:     constant(true),
+		field:   func(c *Config) any { return &c.Guests.Approve },
+	},
+	// It widens whose words reach the agent, so no browser changes it.
+	{
+		table: "sharing", key: "send_guest_comments", kind: boolKind, by: byTerminal,
+		about: "Whether what the guests of a review you share write goes to the agent as it arrives (true), or waits\n" +
+			"until you send it from the review page (false). It's off because anyone with a review's link could then\n" +
+			"steer the agent, with nobody checking first what they wrote. Turning it on sends nothing that waits.",
+		example: settingExample{true, "send guests' comments to the agent as they arrive, unchecked"},
+		def:     constant(false),
+		field:   func(c *Config) any { return &c.Guests.SendComments },
+	},
 	// Nothing sent through a review changes which files open.
 	{
 		table: "files", key: "open", kind: listKind, by: byTerminal,
@@ -168,7 +207,7 @@ func (s setting) set(c *Config, v any, dir string) error {
 	if s.check != nil {
 		var err error
 		if v, err = s.check(v, dir); err != nil {
-			return fmt.Errorf("%s: %w", s.name(), err)
+			return &ValueRefused{Setting: s.name(), Err: err}
 		}
 	}
 	if l, ok := v.([]string); ok {
@@ -335,6 +374,15 @@ var (
 	ErrWrongSettingType = errors.New("a value of another type than the setting's")
 )
 
+// ValueRefused is the error for a value of the setting's type that the setting can't take; Err says why.
+type ValueRefused struct {
+	Setting string
+	Err     error
+}
+
+func (e *ValueRefused) Error() string { return e.Setting + ": " + e.Err.Error() }
+func (e *ValueRefused) Unwrap() error { return e.Err }
+
 // FilePlacement says where in the config file the lines of a SettingHelp go, since a key's place in the file
 // decides its table.
 const FilePlacement = "A line with no [table] above it goes before the file's first [table], and each [table] appears once."
@@ -385,10 +433,11 @@ func (s setting) lines() string {
 	return "[" + s.table + "]\n" + line
 }
 
-// BrowserSettingNames are the names of the settings a browser may change.
+// BrowserSettingNames are the names of the settings a browser may change, for help.
 func BrowserSettingNames() []string { return names(byBrowser) }
 
-// TerminalSettingNames are the names of the settings the terminal changes and a paired browser doesn't.
+// TerminalSettingNames are the names of the settings the terminal changes and a paired browser doesn't, for
+// help.
 func TerminalSettingNames() []string { return names(byTerminal) }
 
 func names(by changedBy) []string {
@@ -413,6 +462,8 @@ type SettingHelp struct {
 	// Example is a value to set it to, as the config file writes it, ExampleLines the file's lines that do,
 	// and ExampleDoes what that does. They are empty for a setting without an example.
 	Example, ExampleLines, ExampleDoes string
+	// ExampleArg is Example as `shit config set` takes it, before quoting it for the shell.
+	ExampleArg string
 }
 
 // BrowserSettingsHelp is the help of the settings a paired browser may change, and the terminal too.
@@ -431,12 +482,19 @@ func settingsHelp(by changedBy) []SettingHelp {
 			continue
 		}
 		h := SettingHelp{Name: s.name(), About: s.about, Takes: s.kind.takes()}
+		if s.kind == stringKind && s.by != byFile {
+			h.Takes = "text"
+		}
 		if def, err := s.def(); err == nil {
 			h.Default, _ = Literal(def)
 		}
 		if s.example.value != nil {
 			h.Example, _ = Literal(s.example.value)
 			h.ExampleLines, h.ExampleDoes = s.lines(), s.example.does
+			h.ExampleArg = h.Example
+			if text, ok := s.example.value.(string); ok {
+				h.ExampleArg = text
+			}
 		}
 		out = append(out, h)
 	}

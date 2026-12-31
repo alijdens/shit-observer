@@ -21,8 +21,8 @@ const UnusedReviewLifetime = 30 * 24 * time.Hour
 const BackupLifetime = 24 * time.Hour
 
 // SweepInterval is how often the daemon deletes unused reviews, old deliveries and old backups. Much
-// shorter than BackupLifetime, so a backup outlives it by little.
-const SweepInterval = time.Hour
+// shorter than BackupLifetime, so a backup outlives it by little. Only a test sets it.
+var SweepInterval = time.Hour
 
 // handleTries is how many handles CreateReview tries: with 40 random bits, several taken in a row mean
 // the generator is broken.
@@ -228,6 +228,8 @@ type DeletedReview struct {
 	Handle string
 	// Revision is the review's revision when it was deleted.
 	Revision int64
+	// Guests are the keys of the guests of its share, wherever they stood, whose open connections are still open.
+	Guests [][]byte
 }
 
 // WithReviewsDeleted has the sweeps call f with the reviews they deleted.
@@ -238,18 +240,34 @@ func WithReviewsDeleted(f func([]DeletedReview)) Option {
 // DeleteUnusedReviews deletes the reviews, open or ended, last used more than UnusedReviewLifetime
 // ago, and returns how many.
 func (s *Store) DeleteUnusedReviews(ctx context.Context) (int64, error) {
-	rows, err := s.queries(ctx).reviews.DeleteReviewsUnusedSince(ctx, ms(s.now().Add(-UnusedReviewLifetime)))
+	since := ms(s.now().Add(-UnusedReviewLifetime))
+	var deleted []DeletedReview
+	err := s.tx(ctx, func(q queries) error {
+		// Read first: they go with their reviews.
+		guests, err := q.shares.ListGuestKeysOfReviewsUnusedSince(ctx, since)
+		if err != nil {
+			return err
+		}
+		keys := map[string][][]byte{}
+		for _, g := range guests {
+			keys[g.Handle] = append(keys[g.Handle], g.StaticKey)
+		}
+		rows, err := q.reviews.DeleteReviewsUnusedSince(ctx, since)
+		if err != nil {
+			return err
+		}
+		for _, r := range rows {
+			deleted = append(deleted, DeletedReview{Handle: r.Handle, Revision: r.Revision, Guests: keys[r.Handle]})
+		}
+		return nil
+	})
 	if err != nil {
 		return 0, err
 	}
-	if len(rows) > 0 && s.reviewsDeleted != nil {
-		deleted := make([]DeletedReview, len(rows))
-		for i, r := range rows {
-			deleted[i] = DeletedReview{Handle: r.Handle, Revision: r.Revision}
-		}
+	if len(deleted) > 0 && s.reviewsDeleted != nil {
 		s.reviewsDeleted(deleted)
 	}
-	return int64(len(rows)), nil
+	return int64(len(deleted)), nil
 }
 
 // RunSweeps deletes unused reviews, old deliveries, handled or unacknowledged, and old backups, now and

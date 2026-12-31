@@ -1,24 +1,32 @@
-// What the viewer shows of a review's threads: those the instance sent, with the owner's comments this
+// What the viewer shows of a review's threads: those the instance sent, with the reader's comments this
 // device sent merged in, each drawn only where the instance placed it in the version shown.
 import { PlacementState, type Author, type Comment, type EditConflictTexts, type Thread, type ThreadKind } from '../api/threads';
 import type { CachedReview, Drafts, SeenComments } from '../cache/reviewCache';
 import type { Rect } from '../frame/messages';
 import type { AnsweredComment, PendingComment } from '../cache/sentComments';
+import { isMine, isNews, OWNER, type Reader } from './reader';
 
-// sending: the instance hasn't acknowledged it. waiting: acknowledged, not picked up by the agent yet.
-// pickedUp: the agent read it.
-export type Delivery = 'sending' | 'waiting' | 'pickedUp';
+// sending: the instance hasn't acknowledged it, or a guest's that the owner sent to the agent, until the review says
+// so. held: a guest's, which waits for the owner to send it to the agent. waiting: acknowledged, not picked up by the agent yet. pickedUp: the agent read it.
+export type Delivery = 'sending' | 'held' | 'waiting' | 'pickedUp';
 
 export interface ShownComment {
   key: string;
+  // Unset while the instance doesn't have it.
+  id?: bigint;
   author: Author;
   // Shown as text, never as HTML.
   text: string;
   // A device report's device, as it describes itself ("Chrome on Android").
   device?: string;
-  // Set on the owner's comments and the devices' reports.
+  // A guest's: the name it came with, and whether this browser's guest wrote it (../api/threads.ts, Comment).
+  guestName?: string;
+  own?: boolean;
+  // Set on the comments that go to the agent, but to a guest on its own alone, as it isn't told of others'.
   delivery?: Delivery;
-  // An agent comment the owner hasn't seen yet.
+  // A guest's, sent to the agent after the agent's last comment, though that one follows it.
+  sentLate?: boolean;
+  // One the reader hasn't seen yet of those that are news to them (reader.ts, isNews).
   isNew: boolean;
 }
 
@@ -51,10 +59,10 @@ export interface ShownThread {
   // An edit conflict's: the passage as the owner started it, their text, and the passage when it conflicted.
   conflict?: EditConflictTexts;
   comments: ShownComment[];
-  // The agent picked up the latest owner comment and hasn't replied since, and isn't listening.
+  // The agent picked up the latest comment sent to it and hasn't replied since, and isn't listening.
   agentWorking: boolean;
-  // The id of its latest agent comment, recorded as seen once the owner opened the thread.
-  latestAgent?: bigint;
+  // The id of its latest comment that is news to the reader, recorded as seen once they opened the thread.
+  latestNews?: bigint;
   // The owner's reply to it is a draft, or it is a new comment the owner hasn't sent, whose one comment is
   // the draft's text.
   draft?: 'reply' | 'comment';
@@ -84,6 +92,8 @@ export interface ThreadsInput {
   review: CachedReview;
   pending: PendingComment[];
   answered: AnsweredComment[];
+  // The guests' comments this device sent to the agent.
+  guestsSent?: ReadonlySet<bigint>;
   seen: SeenComments;
 }
 
@@ -95,20 +105,37 @@ function where(t: Thread, review: CachedReview): Where {
   return { kind: 'placed', start: p.start, end: p.end, state: p.state };
 }
 
-// The agent picks up the owner's comments and the devices' reports, which wait for it until then.
-const forAgent = (c: Comment) => c.author === 'owner' || c.author === 'device';
+// The agent picks up the owner's and the guests' comments and the devices' reports, which wait for it until then.
+const forAgent = (c: Comment) => c.author === 'owner' || c.author === 'device' || c.author === 'guest';
 
-function delivered(c: Comment): Delivery | undefined {
-  if (!forAgent(c)) return undefined;
+function delivered(c: Comment, reader: Reader, guestsSent?: ReadonlySet<bigint>): Delivery | undefined {
+  if (reader.guest ? !isMine(c, reader) : !forAgent(c)) return undefined;
+  if (c.waiting) return guestsSent?.has(c.id) ? 'sending' : 'held';
   return c.pickedUp ? 'pickedUp' : 'waiting';
 }
 
+// Whether the owner sent this guest's comment, delivered so, to the agent after latestAgent, the thread's last comment
+// of the agent's, which then doesn't answer it though it is newer.
+const sentLate = (c: Comment, delivery: Delivery | undefined, latestAgent: bigint): boolean =>
+  c.author === 'guest' && delivery !== 'held' && (!c.pickedUp || (c.sentAfter !== undefined && latestAgent <= c.sentAfter));
+
+// The comment the agent has to answer: the latest one sent to it, sending included, that its last comment
+// doesn't answer. One the owner holds isn't, but what came before it still is.
+function forAgentToAnswer(comments: ShownComment[]): ShownComment | undefined {
+  const answer = comments.findLastIndex((c) => c.author === 'agent');
+  return comments.findLast((c, i) => c.delivery !== undefined && c.delivery !== 'held' && (i > answer || c.sentLate));
+}
+
+// The reader's comment as this device shows it before the instance has it.
+const mine = ({ guest }: Reader): Pick<ShownComment, 'author' | 'own'> => (guest ? { author: 'guest', own: true } : { author: 'owner' });
+
 // The threads to show, oldest first. Their content is the review's only: a comment this device sent shows
 // as sending until the review holds it.
-export function shownThreads({ review, pending: sent, answered, seen }: ThreadsInput): ShownThread[] {
+export function shownThreads({ review, pending: sent, answered, guestsSent, seen }: ThreadsInput): ShownThread[] {
+  const reader = review.sharing ?? OWNER;
   const held = new Set(review.threads.flatMap((t) => t.comments.map((c) => c.id)));
   // The instance's event for a comment can come before its acknowledgement: a sent comment the review
-  // already holds, as an owner comment with its text that came after it was sent and that no answer
+  // already holds, as a comment of the reader's with its text that came after it was sent and that no answer
   // claims, is shown as that one.
   const claimed = new Set(answered.map((a) => a.id));
   const arrived = (c: Comment | undefined) => {
@@ -119,7 +146,7 @@ export function shownThreads({ review, pending: sent, answered, seen }: ThreadsI
   const tookPlaceOf = new Map(answered.flatMap((a) => (a.comment.kind === 'thread' ? [[a.thread, a.delivery] as const] : [])));
   const unanswered = sent.filter(({ delivery, comment: s, after }) => {
     const theirs = (c: Comment | undefined): c is Comment =>
-      c !== undefined && after !== undefined && c.id > after && c.author === 'owner' && c.text === s.text && !claimed.has(c.id);
+      c !== undefined && after !== undefined && c.id > after && isMine(c, reader) && c.text === s.text && !claimed.has(c.id);
     if (s.kind === 'reply') {
       const t = review.threads.find((t) => t.id === s.thread);
       return !arrived(t?.comments.findLast(theirs));
@@ -134,28 +161,26 @@ export function shownThreads({ review, pending: sent, answered, seen }: ThreadsI
   const out: ShownThread[] = [...review.threads].sort(byId).map((t) => {
     const comments = [...t.comments].sort(byId);
     const lastSeen = seen[t.id.toString()] ?? 0n;
-    const shown: ShownComment[] = comments.map((c) => ({
-      key: commentKey(c.id),
-      author: c.author,
-      text: c.text,
-      ...(c.author === 'device' && { device: c.device?.description ?? '' }),
-      delivery: delivered(c),
-      isNew: c.author === 'agent' && c.id > lastSeen,
-    }));
+    const latestAgent = comments.findLast((c) => c.author === 'agent')?.id ?? 0n;
+    const shown = comments.map((c): ShownComment => {
+      const delivery = delivered(c, reader, guestsSent);
+      return {
+        key: commentKey(c.id),
+        id: c.id,
+        author: c.author,
+        text: c.text,
+        ...(c.author === 'device' && { device: c.device?.description ?? '' }),
+        ...(c.author === 'guest' && { guestName: c.guestName, own: c.own, sentLate: sentLate(c, delivery, latestAgent) }),
+        delivery,
+        isNew: isNews(c, reader) && c.id > lastSeen,
+      };
+    });
     for (const p of pending) {
       if (p.comment.kind === 'reply' && p.comment.thread === t.id) {
-        shown.push({ key: sendingKey(p.delivery), author: 'owner', text: p.comment.text, delivery: 'sending', isNew: false });
+        shown.push({ key: sendingKey(p.delivery), ...mine(reader), text: p.comment.text, delivery: 'sending', isNew: false });
       }
     }
-    const lastForAgent = comments.findLastIndex(forAgent);
-    const agentWorking =
-      !t.resolved &&
-      !review.listening &&
-      !review.ended &&
-      lastForAgent >= 0 &&
-      comments[lastForAgent].pickedUp &&
-      !comments.slice(lastForAgent + 1).some((c) => c.author === 'agent') &&
-      !shown.some((c) => c.delivery === 'sending');
+    const agentWorking = !t.resolved && !review.listening && !review.ended && forAgentToAnswer(shown)?.delivery === 'pickedUp';
     const w = where(t, review);
     return {
       key: threadKey(t.id),
@@ -171,7 +196,7 @@ export function shownThreads({ review, pending: sent, answered, seen }: ThreadsI
       ...(t.conflict && { conflict: t.conflict }),
       comments: shown,
       agentWorking,
-      latestAgent: comments.findLast((c) => c.author === 'agent')?.id,
+      latestNews: comments.findLast((c) => isNews(c, reader))?.id,
     };
   });
   for (const p of pending) {
@@ -189,17 +214,17 @@ export function shownThreads({ review, pending: sent, answered, seen }: ThreadsI
       quote: anchor.quote,
       version: anchor.version,
       where: w,
-      comments: [{ key: sendingKey(p.delivery), author: 'owner', text, delivery: 'sending', isNew: false }],
+      comments: [{ key: sendingKey(p.delivery), ...mine(reader), text, delivery: 'sending', isNew: false }],
       agentWorking: false,
     });
   }
   return out;
 }
 
-// The threads with the owner's drafts: an open one with a reply
+// The threads with the reader's drafts: an open one with a reply
 // draft is marked, and each new comment not sent but the one being written, writing, follows as a thread,
 // drawn on its selection only on the version it was made on.
-export function withDrafts(threads: ShownThread[], drafts: Drafts, version: bigint | undefined, writing?: string): ShownThread[] {
+export function withDrafts(threads: ShownThread[], drafts: Drafts, version: bigint | undefined, writing?: string, reader: Reader = OWNER): ShownThread[] {
   const out = threads.map((t): ShownThread => (t.id !== undefined && !t.resolved && t.id.toString() in drafts.replies ? { ...t, draft: 'reply' } : t));
   for (const [id, { anchor, text }] of Object.entries(drafts.comments)) {
     if (id === writing) continue;
@@ -210,7 +235,7 @@ export function withDrafts(threads: ShownThread[], drafts: Drafts, version: bigi
       quote: anchor.quote,
       version: anchor.version,
       where: version === anchor.version ? { kind: 'placed', start: anchor.start, end: anchor.end, state: PlacementState.UNCHANGED } : { kind: 'placing' },
-      comments: [{ key, author: 'owner', text, isNew: false }],
+      comments: [{ key, ...mine(reader), text, isNew: false }],
       agentWorking: false,
       draft: 'comment',
     });
@@ -308,11 +333,11 @@ export function newReplies(t: ShownThread): number {
 // Whether the agent opened the thread, which then reads as the agent's, never the owner's.
 export const byAgent = (t: ShownThread): boolean => t.comments[0]?.author === 'agent';
 
-// What an unseen agent comment is called: a comment while the one that opened the thread is unseen, since
+// What an unseen comment is called: a comment while the one that opened the thread is unseen, since
 // that one replies to nothing, or else a reply.
 export const newNoun = (t: ShownThread): 'comment' | 'reply' => (t.comments[0]?.isNew ? 'comment' : 'reply');
 
-// "1 new reply", "3 new replies", or "1 new comment" for a thread the agent opened that the owner hasn't.
+// "1 new reply", "3 new replies", or "1 new comment" for a thread another opened that the reader hasn't.
 export function newLabel(t: ShownThread): string {
   const n = newReplies(t);
   const noun = newNoun(t);
@@ -346,18 +371,27 @@ export function foldedBefore(folded: ReadonlySet<string>, comments: ShownComment
 
 // Where a thread's back-and-forth stands, as a phone's marker shows it: whose turn it is, or that a reply
 // waits to be read, or that it is a new comment not sent. A device's report waits on the agent as the owner's
-// comments do.
+// comments do, and a guest's comment once the owner sent it.
 export type ThreadState = 'draft' | 'sending' | 'waiting' | 'agentOnIt' | 'newReply' | 'quiet';
 
 export function threadState(t: ShownThread): ThreadState {
   if (t.draft === 'comment') return 'draft';
-  const last = t.comments.at(-1);
-  if (last?.delivery === 'sending') return 'sending';
-  if (last?.delivery === 'waiting') return 'waiting';
-  if (last?.delivery === 'pickedUp') return 'agentOnIt';
-  // An edit conflict starts with no comment, the agent merging it.
-  if (t.kind === 'edit_conflict' && !last && !t.resolved) return 'agentOnIt';
-  return newReplies(t) > 0 ? 'newReply' : 'quiet';
+  // Ahead of what the agent has, as a guest may write while it is at work.
+  if (t.comments.at(-1)?.isNew) return 'newReply';
+  return onItsWay(t) ?? (agentHasIt(t) ? 'agentOnIt' : newReplies(t) > 0 ? 'newReply' : 'quiet');
+}
+
+// Whether the agent picked up what it has to answer in the thread. An edit conflict starts with no comment, the
+// agent merging it.
+export function agentHasIt(t: ShownThread): boolean {
+  if (t.kind === 'edit_conflict' && !t.comments.length) return !t.resolved;
+  return forAgentToAnswer(t.comments)?.delivery === 'pickedUp';
+}
+
+// The delivery of what the agent has to answer in the thread, until it picks it up.
+export function onItsWay(t: ShownThread): 'sending' | 'waiting' | undefined {
+  const delivery = forAgentToAnswer(t.comments)?.delivery;
+  return delivery === 'sending' || delivery === 'waiting' ? delivery : undefined;
 }
 
 // Most pressing first: a reply to read, then what's on its way to the agent, then what the agent has, then
@@ -386,10 +420,10 @@ export const STACK_GAP = 8;
 
 // Stacks the boxes of a column so none overlaps, each as close below its passage as the ones above
 // allow; the active one sits level with its passage, and those above it move up to make room. None sits
-// above the column's top.
-export function stack(boxes: Box[], active?: string, gap = STACK_GAP): Map<string, number> {
+// above start, where the column's cards do.
+export function stack(boxes: Box[], active?: string, gap = STACK_GAP, start = 0): Map<string, number> {
   const sorted = [...boxes].sort((a, b) => a.top - b.top);
-  const tops = sorted.map((b) => Math.max(0, b.top));
+  const tops = sorted.map((b) => Math.max(start, b.top));
   const down = (from: number) => {
     for (let i = Math.max(from, 1); i < sorted.length; i++) {
       tops[i] = Math.max(tops[i], tops[i - 1] + sorted[i - 1].height + gap);
@@ -398,11 +432,11 @@ export function stack(boxes: Box[], active?: string, gap = STACK_GAP): Map<strin
   const a = sorted.findIndex((b) => b.key === active);
   if (a < 0) down(1);
   else {
-    tops[a] = Math.max(0, sorted[a].top);
+    tops[a] = Math.max(start, sorted[a].top);
     down(a + 1);
     for (let i = a - 1; i >= 0; i--) tops[i] = Math.min(tops[i], tops[i + 1] - gap - sorted[i].height);
-    if (tops[0] < 0) {
-      tops[0] = 0;
+    if (tops[0] < start) {
+      tops[0] = start;
       down(1);
     }
   }
@@ -418,6 +452,8 @@ export interface Card extends Box {
   keep?: boolean;
   // A collapsed line's circle, which takes its room in the column but never counts as crowded.
   circle?: boolean;
+  // It has a reply the owner hasn't seen.
+  unread?: boolean;
 }
 
 // A collapsed card's circle in the column: a phone's marker, at its size.
@@ -472,17 +508,39 @@ export function exploding(cards: Card[], out: string[]): Card[] {
   return cards.flatMap((c) => (c === first ? group : out.includes(c.key) ? [] : [c]));
 }
 
+// How much further from the point of interest one card's passage has to be than another's to matter less: about a
+// preview's height. Within it they count as near, which leaves a cluster's cards to collapse by how far they land
+// from their own passages, the choice that keeps the most of them.
+export const NEARNESS = 120;
+
+export interface Collapsing {
+  // Where the owner is looking or heading to (pointOfInterest.ts), as far down the column as the cards' tops are.
+  point: number;
+  active?: string;
+  limit?: number;
+  gap?: number;
+  // As stack takes it.
+  start?: number;
+}
+
 // The cards that collapse into circles, each in the column where its card would have been. The cards are
-// stacked first; while one lands more than `limit` from its passage, or the active one off its own, the
-// card furthest from its passage among those stacked against it collapses, and the rest are stacked again
-// with its circle. Cards with room around them stay.
-export function collapsing(cards: Card[], active?: string, limit = CROWDED, gap = STACK_GAP): Set<string> {
+// stacked first; while one lands more than `limit` from its passage, or the active one off its own, one of those
+// stacked against it collapses, and the rest are stacked again with its circle: the one whose passage is furthest
+// from the point, an unread one counting as half as far, or among those as near, the one furthest from its own
+// passage. Those that turn out to fit come back then, the nearest to the point first. Cards with room around them
+// stay.
+export function collapsing(cards: Card[], { point, active, limit = CROWDED, gap = STACK_GAP, start = 0 }: Collapsing): Set<string> {
+  const far = (c: Card) => Math.abs(c.top - point) * (c.unread ? 0.5 : 1);
+  const laid = (out: ReadonlySet<string>) => {
+    const left = withCircles(cards, out).sort((a, b) => a.top - b.top);
+    const tops = stack(left, active, gap, start);
+    const off = (c: Card) => Math.abs(tops.get(c.key)! - Math.max(start, c.top));
+    const crowded = (c: Card) => !c.circle && off(c) > (c.key === active ? 1 : limit);
+    return { left, tops, off, crowded };
+  };
   const out = new Set<string>();
   for (;;) {
-    const left = withCircles(cards, out).sort((a, b) => a.top - b.top);
-    const tops = stack(left, active, gap);
-    const off = (c: Card) => Math.abs(tops.get(c.key)! - Math.max(0, c.top));
-    const crowded = (c: Card) => !c.circle && off(c) > (c.key === active ? 1 : limit);
+    const { left, tops, off, crowded } = laid(out);
     // Cards stacked against each other: each starts where the one above it leaves off.
     const runs: Card[][] = [];
     left.forEach((c, i) => {
@@ -491,7 +549,22 @@ export function collapsing(cards: Card[], active?: string, limit = CROWDED, gap 
       else runs.push([c]);
     });
     const candidates = runs.filter((r) => r.some(crowded)).flatMap((r) => r.filter((c) => !c.keep && c.key !== active));
-    if (candidates.length === 0) return out;
-    out.add(candidates.reduce((far, c) => (off(c) > off(far) ? c : far)).key);
+    if (candidates.length === 0) break;
+    const furthest = Math.max(...candidates.map(far));
+    out.add(candidates.filter((c) => far(c) > furthest - NEARNESS).reduce((most, c) => (off(c) > off(most) ? c : most)).key);
   }
+  const crowds = (out: ReadonlySet<string>) => {
+    const { left, crowded } = laid(out);
+    return left.filter(crowded).length;
+  };
+  let most = crowds(out);
+  for (const { key } of cards.filter((c) => out.has(c.key)).sort((a, b) => far(a) - far(b))) {
+    const without = new Set(out);
+    without.delete(key);
+    const now = crowds(without);
+    if (now > most) continue;
+    most = now;
+    out.delete(key);
+  }
+  return out;
 }

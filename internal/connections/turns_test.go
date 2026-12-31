@@ -185,7 +185,7 @@ func TestADeliveryThatStopsWaitingGivesItsTurnBack(t *testing.T) {
 		c.deliver(t, "dropped")
 		synctest.Wait()
 		// As the instance closes a connection that fell behind on events.
-		for _, conn := range f.reg.find(func(*Conn) bool { return true }) {
+		for _, conn := range f.reg.find(func(*link) bool { return true }) {
 			conn.Close()
 		}
 		c.drop(t)

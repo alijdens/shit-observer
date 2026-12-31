@@ -20,6 +20,13 @@ describe('a move to the instance’s line', () => {
     expect(Object.values({ ...sessionStorage })).toEqual([`/v/${PROTOCOL_VERSION + 1}/pair?review=PUBQAFNG`]);
   });
 
+  it('takes a fragment the page took out of its address, and marks nothing of it', () => {
+    const moves = at(`${own}/join`);
+    expect(moveToLine(PROTOCOL_VERSION + 1, '#secret')).toBe(true);
+    expect(moves).toHaveBeenCalledExactlyOnceWith(`/v/${PROTOCOL_VERSION + 1}/join#secret`);
+    expect(Object.values({ ...sessionStorage })).toEqual([`/v/${PROTOCOL_VERSION + 1}/join`]);
+  });
+
   it('isn’t made again by the page it opened', () => {
     const moves = at(`${own}${page}?thread=12`, true);
     expect(moveToLine(PROTOCOL_VERSION + 1)).toBe(false);

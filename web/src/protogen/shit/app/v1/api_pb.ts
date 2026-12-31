@@ -22,6 +22,8 @@ import type { GetDocVersionRequestSchema, GetDocVersionResponseSchema, GetFileVe
 import { file_shit_app_v1_review } from "./review_pb";
 import type { GetSettingsRequestSchema, GetSettingsResponseSchema, SetSettingRequestSchema, SetSettingResponseSchema } from "./settings_pb";
 import { file_shit_app_v1_settings } from "./settings_pb";
+import type { AnswerGuestRequestSchema, AnswerGuestResponseSchema, GetDocImageRequestSchema, GetDocImageResponseSchema, GetShareRequestSchema, GetShareResponseSchema, RemoveGuestRequestSchema, RemoveGuestResponseSchema, SendGuestCommentsRequestSchema, SendGuestCommentsResponseSchema, ShareReviewRequestSchema, ShareReviewResponseSchema, StopSharingRequestSchema, StopSharingResponseSchema } from "./share_pb";
+import { file_shit_app_v1_share } from "./share_pb";
 import type { CreateFileThreadRequestSchema, CreateFileThreadResponseSchema, CreateThreadRequestSchema, CreateThreadResponseSchema, ReopenThreadRequestSchema, ReopenThreadResponseSchema, ReplyRequestSchema, ReplyResponseSchema, ReportRenderProblemRequestSchema, ReportRenderProblemResponseSchema, ResolveThreadRequestSchema, ResolveThreadResponseSchema } from "./thread_pb";
 import { file_shit_app_v1_thread } from "./thread_pb";
 
@@ -29,13 +31,13 @@ import { file_shit_app_v1_thread } from "./thread_pb";
  * Describes the file shit/app/v1/api.proto.
  */
 export const file_shit_app_v1_api: GenFile = /*@__PURE__*/
-  fileDesc("ChVzaGl0L2FwcC92MS9hcGkucHJvdG8SC3NoaXQuYXBwLnYxMvwOCgpBcHBTZXJ2aWNlEmEKD1N1YnNjcmliZVJldmlldxIjLnNoaXQuYXBwLnYxLlN1YnNjcmliZVJldmlld1JlcXVlc3QaJC5zaGl0LmFwcC52MS5TdWJzY3JpYmVSZXZpZXdSZXNwb25zZSIDkAIBEmcKEVVuc3Vic2NyaWJlUmV2aWV3EiUuc2hpdC5hcHAudjEuVW5zdWJzY3JpYmVSZXZpZXdSZXF1ZXN0GiYuc2hpdC5hcHAudjEuVW5zdWJzY3JpYmVSZXZpZXdSZXNwb25zZSIDkAIBEm0KE1NldFJldmlld1Zpc2liaWxpdHkSJy5zaGl0LmFwcC52MS5TZXRSZXZpZXdWaXNpYmlsaXR5UmVxdWVzdBooLnNoaXQuYXBwLnYxLlNldFJldmlld1Zpc2liaWxpdHlSZXNwb25zZSIDkAIBEmEKD0xpc3REb2NWZXJzaW9ucxIjLnNoaXQuYXBwLnYxLkxpc3REb2NWZXJzaW9uc1JlcXVlc3QaJC5zaGl0LmFwcC52MS5MaXN0RG9jVmVyc2lvbnNSZXNwb25zZSIDkAIBElsKDUdldERvY1ZlcnNpb24SIS5zaGl0LmFwcC52MS5HZXREb2NWZXJzaW9uUmVxdWVzdBoiLnNoaXQuYXBwLnYxLkdldERvY1ZlcnNpb25SZXNwb25zZSIDkAIBEmQKEExpc3RGaWxlVmVyc2lvbnMSJC5zaGl0LmFwcC52MS5MaXN0RmlsZVZlcnNpb25zUmVxdWVzdBolLnNoaXQuYXBwLnYxLkxpc3RGaWxlVmVyc2lvbnNSZXNwb25zZSIDkAIBEl4KDkdldEZpbGVWZXJzaW9uEiIuc2hpdC5hcHAudjEuR2V0RmlsZVZlcnNpb25SZXF1ZXN0GiMuc2hpdC5hcHAudjEuR2V0RmlsZVZlcnNpb25SZXNwb25zZSIDkAIBElsKDU9wZW5MaW5rZWREb2MSIS5zaGl0LmFwcC52MS5PcGVuTGlua2VkRG9jUmVxdWVzdBoiLnNoaXQuYXBwLnYxLk9wZW5MaW5rZWREb2NSZXNwb25zZSIDkAIBEkwKCE9wZW5GaWxlEhwuc2hpdC5hcHAudjEuT3BlbkZpbGVSZXF1ZXN0Gh0uc2hpdC5hcHAudjEuT3BlbkZpbGVSZXNwb25zZSIDkAIBElgKDFJlZ2lzdGVyUHVzaBIgLnNoaXQuYXBwLnYxLlJlZ2lzdGVyUHVzaFJlcXVlc3QaIS5zaGl0LmFwcC52MS5SZWdpc3RlclB1c2hSZXNwb25zZSIDkAIBEl4KDlVucmVnaXN0ZXJQdXNoEiIuc2hpdC5hcHAudjEuVW5yZWdpc3RlclB1c2hSZXF1ZXN0GiMuc2hpdC5hcHAudjEuVW5yZWdpc3RlclB1c2hSZXNwb25zZSIDkAIBElUKC0dldFNldHRpbmdzEh8uc2hpdC5hcHAudjEuR2V0U2V0dGluZ3NSZXF1ZXN0GiAuc2hpdC5hcHAudjEuR2V0U2V0dGluZ3NSZXNwb25zZSIDkAIBElIKClNldFNldHRpbmcSHi5zaGl0LmFwcC52MS5TZXRTZXR0aW5nUmVxdWVzdBofLnNoaXQuYXBwLnYxLlNldFNldHRpbmdSZXNwb25zZSIDkAIBElMKDENyZWF0ZVRocmVhZBIgLnNoaXQuYXBwLnYxLkNyZWF0ZVRocmVhZFJlcXVlc3QaIS5zaGl0LmFwcC52MS5DcmVhdGVUaHJlYWRSZXNwb25zZRJfChBDcmVhdGVGaWxlVGhyZWFkEiQuc2hpdC5hcHAudjEuQ3JlYXRlRmlsZVRocmVhZFJlcXVlc3QaJS5zaGl0LmFwcC52MS5DcmVhdGVGaWxlVGhyZWFkUmVzcG9uc2USPgoFUmVwbHkSGS5zaGl0LmFwcC52MS5SZXBseVJlcXVlc3QaGi5zaGl0LmFwcC52MS5SZXBseVJlc3BvbnNlEmgKE1JlcG9ydFJlbmRlclByb2JsZW0SJy5zaGl0LmFwcC52MS5SZXBvcnRSZW5kZXJQcm9ibGVtUmVxdWVzdBooLnNoaXQuYXBwLnYxLlJlcG9ydFJlbmRlclByb2JsZW1SZXNwb25zZRJWCg1SZXNvbHZlVGhyZWFkEiEuc2hpdC5hcHAudjEuUmVzb2x2ZVRocmVhZFJlcXVlc3QaIi5zaGl0LmFwcC52MS5SZXNvbHZlVGhyZWFkUmVzcG9uc2USUwoMUmVvcGVuVGhyZWFkEiAuc2hpdC5hcHAudjEuUmVvcGVuVGhyZWFkUmVxdWVzdBohLnNoaXQuYXBwLnYxLlJlb3BlblRocmVhZFJlc3BvbnNlEkQKB0VkaXREb2MSGy5zaGl0LmFwcC52MS5FZGl0RG9jUmVxdWVzdBocLnNoaXQuYXBwLnYxLkVkaXREb2NSZXNwb25zZRJKCglUZWxsQWdlbnQSHS5zaGl0LmFwcC52MS5UZWxsQWdlbnRSZXF1ZXN0Gh4uc2hpdC5hcHAudjEuVGVsbEFnZW50UmVzcG9uc2ViBnByb3RvMw", [file_shit_app_v1_edit, file_shit_app_v1_linked_doc, file_shit_app_v1_open_file, file_shit_app_v1_push, file_shit_app_v1_review, file_shit_app_v1_settings, file_shit_app_v1_thread]);
+  fileDesc("ChVzaGl0L2FwcC92MS9hcGkucHJvdG8SC3NoaXQuYXBwLnYxMooTCgpBcHBTZXJ2aWNlEmEKD1N1YnNjcmliZVJldmlldxIjLnNoaXQuYXBwLnYxLlN1YnNjcmliZVJldmlld1JlcXVlc3QaJC5zaGl0LmFwcC52MS5TdWJzY3JpYmVSZXZpZXdSZXNwb25zZSIDkAIBEmcKEVVuc3Vic2NyaWJlUmV2aWV3EiUuc2hpdC5hcHAudjEuVW5zdWJzY3JpYmVSZXZpZXdSZXF1ZXN0GiYuc2hpdC5hcHAudjEuVW5zdWJzY3JpYmVSZXZpZXdSZXNwb25zZSIDkAIBEm0KE1NldFJldmlld1Zpc2liaWxpdHkSJy5zaGl0LmFwcC52MS5TZXRSZXZpZXdWaXNpYmlsaXR5UmVxdWVzdBooLnNoaXQuYXBwLnYxLlNldFJldmlld1Zpc2liaWxpdHlSZXNwb25zZSIDkAIBEmEKD0xpc3REb2NWZXJzaW9ucxIjLnNoaXQuYXBwLnYxLkxpc3REb2NWZXJzaW9uc1JlcXVlc3QaJC5zaGl0LmFwcC52MS5MaXN0RG9jVmVyc2lvbnNSZXNwb25zZSIDkAIBElsKDUdldERvY1ZlcnNpb24SIS5zaGl0LmFwcC52MS5HZXREb2NWZXJzaW9uUmVxdWVzdBoiLnNoaXQuYXBwLnYxLkdldERvY1ZlcnNpb25SZXNwb25zZSIDkAIBEmQKEExpc3RGaWxlVmVyc2lvbnMSJC5zaGl0LmFwcC52MS5MaXN0RmlsZVZlcnNpb25zUmVxdWVzdBolLnNoaXQuYXBwLnYxLkxpc3RGaWxlVmVyc2lvbnNSZXNwb25zZSIDkAIBEl4KDkdldEZpbGVWZXJzaW9uEiIuc2hpdC5hcHAudjEuR2V0RmlsZVZlcnNpb25SZXF1ZXN0GiMuc2hpdC5hcHAudjEuR2V0RmlsZVZlcnNpb25SZXNwb25zZSIDkAIBElsKDU9wZW5MaW5rZWREb2MSIS5zaGl0LmFwcC52MS5PcGVuTGlua2VkRG9jUmVxdWVzdBoiLnNoaXQuYXBwLnYxLk9wZW5MaW5rZWREb2NSZXNwb25zZSIDkAIBEkwKCE9wZW5GaWxlEhwuc2hpdC5hcHAudjEuT3BlbkZpbGVSZXF1ZXN0Gh0uc2hpdC5hcHAudjEuT3BlbkZpbGVSZXNwb25zZSIDkAIBElgKDFJlZ2lzdGVyUHVzaBIgLnNoaXQuYXBwLnYxLlJlZ2lzdGVyUHVzaFJlcXVlc3QaIS5zaGl0LmFwcC52MS5SZWdpc3RlclB1c2hSZXNwb25zZSIDkAIBEl4KDlVucmVnaXN0ZXJQdXNoEiIuc2hpdC5hcHAudjEuVW5yZWdpc3RlclB1c2hSZXF1ZXN0GiMuc2hpdC5hcHAudjEuVW5yZWdpc3RlclB1c2hSZXNwb25zZSIDkAIBElUKC0dldFNldHRpbmdzEh8uc2hpdC5hcHAudjEuR2V0U2V0dGluZ3NSZXF1ZXN0GiAuc2hpdC5hcHAudjEuR2V0U2V0dGluZ3NSZXNwb25zZSIDkAIBElIKClNldFNldHRpbmcSHi5zaGl0LmFwcC52MS5TZXRTZXR0aW5nUmVxdWVzdBofLnNoaXQuYXBwLnYxLlNldFNldHRpbmdSZXNwb25zZSIDkAIBElMKDENyZWF0ZVRocmVhZBIgLnNoaXQuYXBwLnYxLkNyZWF0ZVRocmVhZFJlcXVlc3QaIS5zaGl0LmFwcC52MS5DcmVhdGVUaHJlYWRSZXNwb25zZRJfChBDcmVhdGVGaWxlVGhyZWFkEiQuc2hpdC5hcHAudjEuQ3JlYXRlRmlsZVRocmVhZFJlcXVlc3QaJS5zaGl0LmFwcC52MS5DcmVhdGVGaWxlVGhyZWFkUmVzcG9uc2USPgoFUmVwbHkSGS5zaGl0LmFwcC52MS5SZXBseVJlcXVlc3QaGi5zaGl0LmFwcC52MS5SZXBseVJlc3BvbnNlEmgKE1JlcG9ydFJlbmRlclByb2JsZW0SJy5zaGl0LmFwcC52MS5SZXBvcnRSZW5kZXJQcm9ibGVtUmVxdWVzdBooLnNoaXQuYXBwLnYxLlJlcG9ydFJlbmRlclByb2JsZW1SZXNwb25zZRJWCg1SZXNvbHZlVGhyZWFkEiEuc2hpdC5hcHAudjEuUmVzb2x2ZVRocmVhZFJlcXVlc3QaIi5zaGl0LmFwcC52MS5SZXNvbHZlVGhyZWFkUmVzcG9uc2USUwoMUmVvcGVuVGhyZWFkEiAuc2hpdC5hcHAudjEuUmVvcGVuVGhyZWFkUmVxdWVzdBohLnNoaXQuYXBwLnYxLlJlb3BlblRocmVhZFJlc3BvbnNlEkQKB0VkaXREb2MSGy5zaGl0LmFwcC52MS5FZGl0RG9jUmVxdWVzdBocLnNoaXQuYXBwLnYxLkVkaXREb2NSZXNwb25zZRJKCglUZWxsQWdlbnQSHS5zaGl0LmFwcC52MS5UZWxsQWdlbnRSZXF1ZXN0Gh4uc2hpdC5hcHAudjEuVGVsbEFnZW50UmVzcG9uc2USVQoLU2hhcmVSZXZpZXcSHy5zaGl0LmFwcC52MS5TaGFyZVJldmlld1JlcXVlc3QaIC5zaGl0LmFwcC52MS5TaGFyZVJldmlld1Jlc3BvbnNlIgOQAgESVQoLU3RvcFNoYXJpbmcSHy5zaGl0LmFwcC52MS5TdG9wU2hhcmluZ1JlcXVlc3QaIC5zaGl0LmFwcC52MS5TdG9wU2hhcmluZ1Jlc3BvbnNlIgOQAgESTAoIR2V0U2hhcmUSHC5zaGl0LmFwcC52MS5HZXRTaGFyZVJlcXVlc3QaHS5zaGl0LmFwcC52MS5HZXRTaGFyZVJlc3BvbnNlIgOQAgESVQoLQW5zd2VyR3Vlc3QSHy5zaGl0LmFwcC52MS5BbnN3ZXJHdWVzdFJlcXVlc3QaIC5zaGl0LmFwcC52MS5BbnN3ZXJHdWVzdFJlc3BvbnNlIgOQAgESVQoLUmVtb3ZlR3Vlc3QSHy5zaGl0LmFwcC52MS5SZW1vdmVHdWVzdFJlcXVlc3QaIC5zaGl0LmFwcC52MS5SZW1vdmVHdWVzdFJlc3BvbnNlIgOQAgESYgoRU2VuZEd1ZXN0Q29tbWVudHMSJS5zaGl0LmFwcC52MS5TZW5kR3Vlc3RDb21tZW50c1JlcXVlc3QaJi5zaGl0LmFwcC52MS5TZW5kR3Vlc3RDb21tZW50c1Jlc3BvbnNlMmUKDEd1ZXN0U2VydmljZRJVCgtHZXREb2NJbWFnZRIfLnNoaXQuYXBwLnYxLkdldERvY0ltYWdlUmVxdWVzdBogLnNoaXQuYXBwLnYxLkdldERvY0ltYWdlUmVzcG9uc2UiA5ACAWIGcHJvdG8z", [file_shit_app_v1_edit, file_shit_app_v1_linked_doc, file_shit_app_v1_open_file, file_shit_app_v1_push, file_shit_app_v1_review, file_shit_app_v1_settings, file_shit_app_v1_share, file_shit_app_v1_thread]);
 
 /**
  * A query is marked NO_SIDE_EFFECTS: it is sent as it is, never from the outbox, though it may change what
- * the instance holds for the connection or the device (a subscription, a push endpoint) or its settings. A
- * method without the mark is a command, sent as a delivery. Each method is documented with its request
- * message.
+ * the instance holds for the connection or the device (a subscription, a push endpoint), its settings or a
+ * review's sharing. A method without the mark is a command, sent as a delivery. Each method is documented
+ * with its request message.
  *
  * @generated from service shit.app.v1.AppService
  */
@@ -210,6 +212,72 @@ export const AppService: GenService<{
     input: typeof TellAgentRequestSchema;
     output: typeof TellAgentResponseSchema;
   },
+  /**
+   * @generated from rpc shit.app.v1.AppService.ShareReview
+   */
+  shareReview: {
+    methodKind: "unary";
+    input: typeof ShareReviewRequestSchema;
+    output: typeof ShareReviewResponseSchema;
+  },
+  /**
+   * @generated from rpc shit.app.v1.AppService.StopSharing
+   */
+  stopSharing: {
+    methodKind: "unary";
+    input: typeof StopSharingRequestSchema;
+    output: typeof StopSharingResponseSchema;
+  },
+  /**
+   * @generated from rpc shit.app.v1.AppService.GetShare
+   */
+  getShare: {
+    methodKind: "unary";
+    input: typeof GetShareRequestSchema;
+    output: typeof GetShareResponseSchema;
+  },
+  /**
+   * @generated from rpc shit.app.v1.AppService.AnswerGuest
+   */
+  answerGuest: {
+    methodKind: "unary";
+    input: typeof AnswerGuestRequestSchema;
+    output: typeof AnswerGuestResponseSchema;
+  },
+  /**
+   * @generated from rpc shit.app.v1.AppService.RemoveGuest
+   */
+  removeGuest: {
+    methodKind: "unary";
+    input: typeof RemoveGuestRequestSchema;
+    output: typeof RemoveGuestResponseSchema;
+  },
+  /**
+   * @generated from rpc shit.app.v1.AppService.SendGuestComments
+   */
+  sendGuestComments: {
+    methodKind: "unary";
+    input: typeof SendGuestCommentsRequestSchema;
+    output: typeof SendGuestCommentsResponseSchema;
+  },
 }> = /*@__PURE__*/
   serviceDesc(file_shit_app_v1_api, 0);
+
+/**
+ * The methods only a guest has, apart from the owner's so that
+ * the owner's router holds none of them. A guest also has the few of AppService its own router lists.
+ *
+ * @generated from service shit.app.v1.GuestService
+ */
+export const GuestService: GenService<{
+  /**
+   * @generated from rpc shit.app.v1.GuestService.GetDocImage
+   */
+  getDocImage: {
+    methodKind: "unary";
+    input: typeof GetDocImageRequestSchema;
+    output: typeof GetDocImageResponseSchema;
+  },
+}> = /*@__PURE__*/
+  serviceDesc(file_shit_app_v1_api, 1);
 

@@ -133,8 +133,8 @@ export type HistoryThreads = Omit<ThreadsViewProps, 'frame' | 'versions' | 'navi
 
 // A file of the review as the history's mode shows it, with a navigator saying what it is, which
 // ThreadsView places. One frame, with the threads, shows every mode, so it isn't reloaded between them.
-// anchor: where the file opens, as a link named it.
-export function HistoryDoc({ history: h, view, anchor, threads }: { history: DocHistory; view: DocView; anchor?: Anchor; threads: HistoryThreads }) {
+// anchor: where the file opens, as a link named it. latestOnly: nothing leads to its other versions or its changes.
+export function HistoryDoc({ history: h, view, anchor, latestOnly, threads }: { history: DocHistory; view: DocView; anchor?: Anchor; latestOnly?: boolean; threads: HistoryThreads }) {
   const shown = useShown(h);
   const { flash, changed } = useFlash(h);
   // Until a version is fetched, or when it can't be, the frame keeps what it showed before.
@@ -235,7 +235,7 @@ export function HistoryDoc({ history: h, view, anchor, threads }: { history: Doc
           }}
           navigator={bar}
           getVersion={h.versions?.get}
-          onShowInDoc={(from, at) => h.setMode({ kind: 'compare', from, to: doc.number, at })}
+          onShowInDoc={latestOnly ? undefined : (from, at) => h.setMode({ kind: 'compare', from, to: doc.number, at })}
           versions={
             h.listOpen ? { list: (sidebar) => <VersionList history={h} sidebar={sidebar} />, close: () => h.setListOpen(false) } : undefined
           }

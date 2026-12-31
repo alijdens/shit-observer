@@ -35,3 +35,11 @@ sql:
         package: deliveriesdb
         out: internal/deliveriesdb
         omit_unused_structs: true
+  - engine: sqlite
+    schema: migrations
+    queries: internal/sharesdb/shares.sql
+    gen:
+      go:
+        package: sharesdb
+        out: internal/sharesdb
+        omit_unused_structs: true

@@ -25,25 +25,32 @@ describe('getSettings', () => {
     const { request, delivery } = await nextRequest(instance);
     expect([request.method, delivery]).toEqual(['GetSettings', undefined]);
     await answer(instance, request.id, GetSettingsResponseSchema, {
-      settings: [{ name: NAME, value: { kind: { case: 'boolValue', value: false } } }, { name: 'later', value: {} }],
+      settings: [
+        { name: NAME, value: { kind: { case: 'boolValue', value: false } } },
+        { name: 'owner.name', value: { kind: { case: 'stringValue', value: '' } } },
+        { name: 'later', value: {} },
+      ],
     });
-    expect(await read).toEqual([{ name: NAME, value: false }, { name: 'later' }]);
+    expect(await read).toEqual([{ name: NAME, value: false }, { name: 'owner.name', value: '' }, { name: 'later' }]);
   });
 });
 
 describe('setSetting', () => {
-  it('sends the value as a query', async () => {
+  it.each([
+    [NAME, false, 'boolValue'],
+    ['owner.name', 'Sam', 'stringValue'],
+  ])('sends the value as a query: %s = %s', async (name, value, kind) => {
     const { client, connect } = await setup();
     const instance = await connect();
-    const set = setSetting(client, NAME, false);
+    const set = setSetting(client, name, value);
     const { request, delivery } = await nextRequest(instance);
     expect([request.method, delivery]).toEqual(['SetSetting', undefined]);
-    expect(anyUnpack(request.params!, SetSettingRequestSchema)).toMatchObject({ name: NAME, value: { kind: { case: 'boolValue', value: false } } });
+    expect(anyUnpack(request.params!, SetSettingRequestSchema)).toMatchObject({ name, value: { kind: { case: kind, value } } });
     await answer(instance, request.id, SetSettingResponseSchema, {});
     await set;
   });
 
-  it.each([ErrorCode.UNKNOWN_SETTING, ErrorCode.WRONG_SETTING_TYPE])('rejects with the instance’s error %s', async (code) => {
+  it.each([ErrorCode.UNKNOWN_SETTING, ErrorCode.WRONG_SETTING_TYPE, ErrorCode.FAILED_PRECONDITION])('rejects with the instance’s error %s', async (code) => {
     const { client, connect } = await setup();
     const instance = await connect();
     const set = setSetting(client, NAME, true);

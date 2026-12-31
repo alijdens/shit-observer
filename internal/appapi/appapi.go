@@ -1,7 +1,8 @@
-// Package appapi is the API owner devices and the instance share inside the channel: an envelope of
+// Package appapi is the API devices and the instance share inside the channel: an envelope of
 // requests, responses and events.
-// A Router passes each request to the endpoint registered for its method and answers with its response; a
-// Bus sends events to the devices subscribed to their scope. Endpoints only add messages and handlers.
+// A Router passes each request of the owner's devices to the endpoint registered for its method and answers
+// with its response, and a GuestRouter does so for guests, with endpoints of their own; a Bus sends events to
+// the devices subscribed to their scope. Endpoints only add messages and handlers.
 package appapi
 
 import (
@@ -21,9 +22,10 @@ import (
 	"github.com/alijdens/shit-observer/internal/channel"
 	"github.com/alijdens/shit-observer/internal/connections"
 	appv1 "github.com/alijdens/shit-observer/internal/protogen/shit/app/v1"
+	"github.com/alijdens/shit-observer/internal/store"
 )
 
-// Call is what an endpoint learns about a request besides its message. How the request came is the
+// Call is what an endpoint of the owner's learns about a request besides its message. How the request came is the
 // router's concern: an endpoint runs only in its method's envelope.
 type Call struct {
 	// Conn is the connection the request came on, which the endpoint may subscribe to a scope.
@@ -62,22 +64,34 @@ func (k kind) String() string {
 	return "a command"
 }
 
-type endpoint struct {
+// endpoint serves a method, for calls of type C.
+type endpoint[C any] struct {
 	kind              kind
 	request, response protoreflect.FullName
-	serve             func(ctx context.Context, call Call, params *anypb.Any) (proto.Message, error)
+	serve             func(ctx context.Context, call C, params *anypb.Any) (proto.Message, error)
 	// guard runs a delivery of the command around its transaction, handle (GuardedCommand); nil for most.
 	guard func(ctx context.Context, params *anypb.Any, handle func(context.Context) error) error
 }
 
-// Router dispatches requests to endpoints by method. Its methods are safe for concurrent use.
-type Router struct {
+// table dispatches requests to endpoints by method: what a Router and a GuestRouter share.
+type table[C any] struct {
 	mu        sync.RWMutex
-	endpoints map[string]endpoint
+	endpoints map[string]endpoint[C]
+	// told, when set, turns an endpoint's error into what the device may be told of it; one it returns that
+	// isn't an *Error stays unexpected.
+	told func(error) error
+	// unexpected, when set, is all the device is told of an unexpected error.
+	unexpected string
+}
+
+// Router dispatches the requests of the owner's devices to endpoints by method. Its methods are safe for
+// concurrent use.
+type Router struct {
+	table[Call]
 }
 
 func NewRouter() *Router {
-	return &Router{endpoints: map[string]endpoint{}}
+	return &Router{table[Call]{endpoints: map[string]endpoint[Call]{}}}
 }
 
 // Mismatches lists how the methods registered on r differ from those services declare, the app API's
@@ -86,6 +100,11 @@ func NewRouter() *Router {
 // method declared with the idempotency level NO_SIDE_EFFECTS is a query, one declared with none a
 // command.
 func (r *Router) Mismatches(services ...protoreflect.ServiceDescriptor) []string {
+	return r.mismatches(false, services)
+}
+
+// mismatches is Mismatches, which with some set lets services declare methods that aren't registered.
+func (r *table[C]) mismatches(some bool, services []protoreflect.ServiceDescriptor) []string {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	var out []string
@@ -113,7 +132,9 @@ func (r *Router) Mismatches(services ...protoreflect.ServiceDescriptor) []string
 			}
 			ep, ok := r.endpoints[name]
 			if !ok {
-				out = append(out, fmt.Sprintf("%s is declared but not registered", name))
+				if !some {
+					out = append(out, fmt.Sprintf("%s is declared but not registered", name))
+				}
 				continue
 			}
 			if ep.request != m.Input().FullName() {
@@ -140,7 +161,7 @@ func (r *Router) Mismatches(services ...protoreflect.ServiceDescriptor) []string
 // ERROR_CODE_INVALID_ARGUMENT without reaching h. An error h returns that isn't an *Error leaves the
 // delivery unhandled, so it comes again (connections.Handler). Otherwise as Query.
 func Command[Req, Res proto.Message](r *Router, method string, h func(ctx context.Context, call Call, req Req) (Res, error)) {
-	register(r, method, command, nil, h)
+	register(&r.table, method, command, nil, h)
 }
 
 // GuardedCommand registers h as method's endpoint, a command, whose deliveries guard runs (Router.Guard):
@@ -148,7 +169,7 @@ func Command[Req, Res proto.Message](r *Router, method string, h func(ctx contex
 // held around it, calling handle at most once with ctx or one derived from it, which h gets. A request
 // whose params aren't of type Req runs handle unguarded, for h's refusal. Otherwise as Command.
 func GuardedCommand[Req, Res proto.Message](r *Router, method string, guard func(ctx context.Context, req Req, handle func(context.Context) error) error, h func(ctx context.Context, call Call, req Req) (Res, error)) {
-	register(r, method, command, guard, h)
+	register(&r.table, method, command, guard, h)
 }
 
 // Query registers h as method's endpoint, a query: it is sent as a plain request and answered on its
@@ -158,10 +179,10 @@ func GuardedCommand[Req, Res proto.Message](r *Router, method string, guard func
 // reaching h. An error h returns reaches the device: an *Error as it is, any other as
 // ERROR_CODE_INTERNAL. Registering a method twice panics.
 func Query[Req, Res proto.Message](r *Router, method string, h func(ctx context.Context, call Call, req Req) (Res, error)) {
-	register(r, method, query, nil, h)
+	register(&r.table, method, query, nil, h)
 }
 
-func register[Req, Res proto.Message](r *Router, method string, k kind, guard func(context.Context, Req, func(context.Context) error) error, h func(ctx context.Context, call Call, req Req) (Res, error)) {
+func register[C any, Req, Res proto.Message](r *table[C], method string, k kind, guard func(context.Context, Req, func(context.Context) error) error, h func(ctx context.Context, call C, req Req) (Res, error)) {
 	var zero Req
 	var res Res
 	parse := func(params *anypb.Any) (Req, error) {
@@ -176,12 +197,16 @@ func register[Req, Res proto.Message](r *Router, method string, k kind, guard fu
 		}
 		return req, nil
 	}
-	ep := endpoint{kind: k, request: zero.ProtoReflect().Descriptor().FullName(), response: res.ProtoReflect().Descriptor().FullName(), serve: func(ctx context.Context, call Call, params *anypb.Any) (proto.Message, error) {
+	ep := endpoint[C]{kind: k, request: zero.ProtoReflect().Descriptor().FullName(), response: res.ProtoReflect().Descriptor().FullName(), serve: func(ctx context.Context, call C, params *anypb.Any) (proto.Message, error) {
 		req, err := parse(params)
 		if err != nil {
 			return nil, err
 		}
-		return h(ctx, call, req)
+		res, err := h(ctx, call, req)
+		if err != nil && r.told != nil {
+			err = r.told(err)
+		}
+		return res, err
 	}}
 	if guard != nil {
 		ep.guard = func(ctx context.Context, params *anypb.Any, handle func(context.Context) error) error {
@@ -223,6 +248,10 @@ func clip(s string) string {
 // Serve is the connections.Handler that answers each Request with a Response. It ignores other
 // messages, such as the one a device sends right after the handshake.
 func (r *Router) Serve(ctx context.Context, c *connections.Conn, m *anypb.Any, delivery string) (proto.Message, error) {
+	return r.serve(ctx, Call{Conn: c}, m, delivery)
+}
+
+func (r *table[C]) serve(ctx context.Context, call C, m *anypb.Any, delivery string) (proto.Message, error) {
 	if !m.MessageIs((*appv1.Request)(nil)) {
 		slog.Debug("ignoring a message that isn't a request", "type", m.GetTypeUrl())
 		return nil, nil
@@ -252,7 +281,7 @@ func (r *Router) Serve(ctx context.Context, c *connections.Conn, m *anypb.Any, d
 	case ep.kind == command && !inDelivery:
 		return errorResponse(req.GetId(), &Error{Code: appv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT, Message: fmt.Sprintf("%s is a command: send it in a delivery", req.GetMethod())}), nil
 	}
-	res, err := ep.serve(ctx, Call{Conn: c}, req.GetParams())
+	res, err := ep.serve(ctx, call, req.GetParams())
 	if err == nil {
 		var result *anypb.Any
 		if result, err = anypb.New(res); err == nil {
@@ -269,13 +298,21 @@ func (r *Router) Serve(ctx context.Context, c *connections.Conn, m *anypb.Any, d
 		return nil, fmt.Errorf("%s: %w", req.GetMethod(), err)
 	default:
 		slog.Error("handling a request", "method", req.GetMethod(), "err", err)
-		return errorResponse(req.GetId(), &Error{Code: appv1.ErrorCode_ERROR_CODE_INTERNAL, Message: err.Error()}), nil
+		message := r.unexpected
+		if message == "" {
+			message = err.Error()
+		}
+		return errorResponse(req.GetId(), &Error{Code: appv1.ErrorCode_ERROR_CODE_INTERNAL, Message: message}), nil
 	}
 }
 
 // Guard is the connections.Guard that runs a delivery of a GuardedCommand under its guard, and any other
 // delivery's handle as it is, for Serve to answer.
 func (r *Router) Guard(ctx context.Context, _ *connections.Conn, m *anypb.Any, handle func(context.Context) error) error {
+	return r.runGuard(ctx, m, handle)
+}
+
+func (r *table[C]) runGuard(ctx context.Context, m *anypb.Any, handle func(context.Context) error) error {
 	var req appv1.Request
 	if !m.MessageIs(&req) || m.UnmarshalTo(&req) != nil || len(req.GetId()) > maxRequestID {
 		return handle(ctx)
@@ -323,8 +360,8 @@ func scopeKey(s *appv1.Scope) (string, error) {
 	return "", fmt.Errorf("invalid scope %v", s)
 }
 
-// Bus sends events to the devices subscribed to their scope, through the registry of open
-// connections. A subscription lasts as long as its connection.
+// Bus sends events to the devices subscribed to their scope, and ends guests' access, through the registry of
+// open connections. A subscription lasts as long as its connection.
 type Bus struct {
 	reg *connections.Registry
 }
@@ -353,6 +390,21 @@ func (b *Bus) Unsubscribe(c *connections.Conn, scope *appv1.Scope) error {
 	return nil
 }
 
+// EndShare is connections.Registry.EndShare.
+func (b *Bus) EndShare(ctx context.Context, review string) (bool, error) {
+	return b.reg.EndShare(ctx, review)
+}
+
+// EndGuest is connections.Registry.EndGuest.
+func (b *Bus) EndGuest(ctx context.Context, key []byte, review string) (bool, error) {
+	return b.reg.EndGuest(ctx, key, review)
+}
+
+// CloseGuests is connections.Registry.CloseGuests.
+func (b *Bus) CloseGuests(keys [][]byte) {
+	b.reg.CloseGuests(keys)
+}
+
 // Emit sends payload as an event of scope, with revision, to every connection subscribed to scope,
 // once the store transaction ctx carries commits, or now if it carries none. Events may be lost (a
 // device reconnecting catches up by revision), so nothing waits for devices to receive them.
@@ -366,5 +418,35 @@ func (b *Bus) Emit(ctx context.Context, scope *appv1.Scope, revision uint64, pay
 		return err
 	}
 	b.reg.Broadcast(ctx, key, &appv1.Event{Scope: scope, Revision: revision, Payload: p})
+	return nil
+}
+
+// guestScope is the registry's name for what one guest of a review follows: a scope of its own, since each
+// guest's events are made for it.
+func guestScope(handle string, g store.Guest) string {
+	return "review/" + handle + "/guest/" + g.ID
+}
+
+// SubscribeGuest has c, a connection of the review's guest g, receive the events EmitToGuest sends g.
+func (b *Bus) SubscribeGuest(c *connections.GuestConn, handle string, g store.Guest) {
+	c.Subscribe(guestScope(handle, g))
+}
+
+// UnsubscribeGuest undoes SubscribeGuest.
+func (b *Bus) UnsubscribeGuest(c *connections.GuestConn, handle string, g store.Guest) {
+	c.Unsubscribe(guestScope(handle, g))
+}
+
+// EmitToGuest is Emit of an event of the review to its guest g alone, with a payload made for g. A nil one
+// tells only the revision, so that g doesn't take the event for one it missed.
+func (b *Bus) EmitToGuest(ctx context.Context, handle string, g store.Guest, revision uint64, payload proto.Message) error {
+	ev := &appv1.Event{Scope: Review(handle), Revision: revision}
+	if payload != nil {
+		var err error
+		if ev.Payload, err = anypb.New(payload); err != nil {
+			return err
+		}
+	}
+	b.reg.BroadcastToGuests(ctx, guestScope(handle, g), ev)
 	return nil
 }

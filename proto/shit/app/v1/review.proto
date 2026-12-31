@@ -8,6 +8,7 @@ import "google/protobuf/timestamp.proto";
 import "shit/app/v1/access.proto";
 import "shit/app/v1/edit.proto";
 import "shit/app/v1/envelope.proto";
+import "shit/app/v1/share.proto";
 import "shit/app/v1/thread.proto";
 
 // SubscribeReview: the review's state, and its events on this connection from then on, until
@@ -69,6 +70,9 @@ message ReviewSnapshot {
   // they joined. doc, unavailable and threads are the shared doc's
   // alone.
   repeated ReviewFile files = 15;
+  // Set by a shit that shares reviews; the app offers no sharing without it.
+  bool takes_shares = 16;
+  Sharing sharing = 17;
 }
 
 // A file of the review other than the shared doc. Its content comes with OpenFile, FileChanged and
@@ -105,6 +109,9 @@ message ReviewEvents {
   // The review's access requests waiting now, as a snapshot lists them. The instance keeps them in
   // memory, so one a device waits on that isn't here expired with a restart, which sent no event.
   repeated AccessRequest access_requests = 3;
+  // As a snapshot has them, now.
+  bool takes_shares = 4;
+  Sharing sharing = 5;
 }
 
 // UnsubscribeReview: stops the review's events on this connection.

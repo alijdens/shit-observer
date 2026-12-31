@@ -140,3 +140,11 @@ func TestOpenTooLargeNamesItsLimit(t *testing.T) {
 		t.Errorf("Open of a large image = %v, want larger than 8388608 bytes", err)
 	}
 }
+
+func TestIsImageName(t *testing.T) {
+	for name, want := range map[string]bool{"a.png": true, "b/A.JPG": true, "a.svg": true, "a.png.md": false, "png": false, "a.txt": false, ".env": false} {
+		if got := IsImageName(name); got != want {
+			t.Errorf("IsImageName(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

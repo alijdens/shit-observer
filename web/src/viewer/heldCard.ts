@@ -2,14 +2,14 @@
 // Its column box is fixed in the window, and the card
 // scrolls in it: held at an offset in the column instead, a card whose passage is near the doc's start would have
 // its top above the page, out of reach.
-import { createRef, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { createRef, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 
 import type { Rect } from '../frame/messages';
 import { commentItem } from './commentItem';
 import { ENDS_ROOM, heldScrolled, keptMessage, layHeld, opensAt, type HeldPlace, type Side } from './heldPlace';
 import { keepReachable } from './keptLength';
-import { bringIntoView, pageScrollTo, passageScroll, scrolledByPage, uncovered } from './scroll';
+import { bringIntoView, ownerScrolls, pageScrollTo, passageScroll, scrolledByPage, scrollingPage, uncovered } from './scroll';
 
 // The room in the box beside the card, in px, for what the card draws outside itself, which a box that scrolls
 // clips: its step towards the doc, its count of new replies and its shadow.
@@ -36,14 +36,29 @@ interface Placed extends HeldPlace {
   // Until the frame revealed the passage: where it was taken to be, and the scroll of the page the card is placed
   // for, from where to where.
   going?: { passage: Rect[]; from: number; to: number };
+  // Where the strip over the column's cards goes for the card, none without one: over it, which keeps the card below,
+  // or under it, as one that came with the card open does until the owner scrolls back up.
+  strip?: 'over' | 'under';
+}
+
+const stripOf = (track: HTMLElement) => track.querySelector('.column-strip');
+
+// The part of the window the card is held in: the uncovered one, below what goes over the column's cards
+// (ThreadsView.tsx, ColumnStrip) where that is in it, unless it would take most of it. by: how far the page is still
+// to scroll.
+function heldRoom(track: HTMLElement, by = 0): { top: number; bottom: number; strip?: boolean } {
+  const view = uncovered();
+  const strip = stripOf(track)?.getBoundingClientRect();
+  const top = strip ? strip.bottom - by : view.top;
+  return top > view.top && top < (view.top + view.bottom) / 2 ? { top, bottom: view.bottom, strip: true } : view;
 }
 
 // Where a card that opens goes. passage: relative to the track's top.
 function placed(card: Element, track: HTMLElement, passage: Rect[], { goes, comment, link }: Opening): Placed {
-  const view = uncovered();
   const { top, height } = card.getBoundingClientRect();
   const from = window.scrollY;
   const to = goes ? pageScrollTo(passageScroll(track, passage)) : from;
+  const view = heldRoom(track, to - from);
   const level = track.getBoundingClientRect().top + (passage[0]?.top ?? 0) - (to - from);
   const linked = link && link.top - (link.el.getBoundingClientRect().top - top);
   const pinned = linked !== undefined && linked + height <= view.bottom ? linked : opensAt(linked ?? level, height, view);
@@ -52,7 +67,7 @@ function placed(card: Element, track: HTMLElement, passage: Rect[], { goes, comm
   const at = item?.matches(':first-child') ? undefined : item;
   // Its top under the card's bar, but no further than the card's end.
   const toComment = at && Math.max(view.top + cardBarRoom(card) - (at.getBoundingClientRect().top - top), view.bottom - ENDS_ROOM - height);
-  return { card: Math.min(pinned, toComment ?? pinned), pinned, ...(goes && { going: { passage, from, to } }) };
+  return { card: Math.min(pinned, toComment ?? pinned), pinned, ...(goes && { going: { passage, from, to } }), ...(stripOf(track) && { strip: 'over' }) };
 }
 
 const samePlace = (a: Rect[], b: Rect[]) =>
@@ -152,7 +167,9 @@ function holdBox(node: HTMLElement, card: Element, track: HTMLElement, opening: 
       delete place.current?.laid;
       return;
     }
-    const view = uncovered();
+    if (place.current) place.current.strip = stripOf(track) ? (place.current.strip ?? 'under') : undefined;
+    // As the page scrolls to the card's passage, what is over the column passes behind the card, placed for the end.
+    const { strip, ...view } = place.current?.going || place.current?.strip === 'under' || scrollingPage() ? { strip: false, ...uncovered() } : heldRoom(track);
     node.style.left = `${column.left - ROOM.left}px`;
     node.style.width = `${ROOM.left + column.width + ROOM.right}px`;
     node.style.setProperty('--held-card-width', `${column.width}px`);
@@ -163,6 +180,13 @@ function holdBox(node: HTMLElement, card: Element, track: HTMLElement, opening: 
     }
     const held = place.current;
     const before = node.scrollTop;
+    // The strip takes a card it would come under down with it, but not one scrolled past its start.
+    const at = held.laid && held.laid.top + held.laid.above - before;
+    if (strip && at !== undefined && at >= held.laid!.top && at < view.top + ENDS_ROOM) {
+      held.card = view.top + ENDS_ROOM;
+      held.pinned = Math.max(held.pinned, held.card);
+      delete held.laid;
+    }
     const seen = { view, height: card.getBoundingClientRect().height, bar: cardBarRoom(card), added: addedAbove(), scroll: before };
     const { above, below, scroll, whole, moved } = layHeld(held, seen, !scrolling);
     node.style.top = `${view.top}px`;
@@ -196,8 +220,24 @@ function holdBox(node: HTMLElement, card: Element, track: HTMLElement, opening: 
     keepScrolled();
     keepShown();
   };
+  // The page's scroll moves the strip in the window, or takes it out.
+  let pageAt = window.scrollY;
+  const pageScrolled = () => {
+    const up = window.scrollY < pageAt;
+    pageAt = window.scrollY;
+    if (up && ownerScrolls(window) && place.current?.strip) place.current.strip = 'over';
+    if (!node.isConnected || place.current?.strip !== 'over' || scrolling || scrollingPage()) return;
+    if (place.current?.laid && heldRoom(track).top !== place.current.laid.top) fit();
+  };
+  // Once what else hears of the end does.
+  let settled = 0;
+  const pageSettled = () => {
+    settled = requestAnimationFrame(pageScrolled);
+  };
   if (place.current) delete place.current.laid;
   fit();
+  window.addEventListener('scroll', pageScrolled, { passive: true });
+  window.addEventListener('scrollend', pageSettled);
   node.addEventListener('scroll', scrolled, { passive: true });
   node.addEventListener('scrollend', settle);
   window.addEventListener('resize', fit);
@@ -208,6 +248,9 @@ function holdBox(node: HTMLElement, card: Element, track: HTMLElement, opening: 
     node.removeEventListener('scroll', scrolled);
     node.removeEventListener('scrollend', settle);
     window.removeEventListener('resize', fit);
+    window.removeEventListener('scroll', pageScrolled);
+    window.removeEventListener('scrollend', pageSettled);
+    cancelAnimationFrame(settled);
     observer?.disconnect();
     reordered.disconnect();
     // Not its top, which the column has set by now.
@@ -271,12 +314,16 @@ export function useHeldBox(el: RefObject<HTMLElement | null>, opening: Opening |
 // spaces, which an IntersectionObserver counts as in the window.
 export function useCardsUnderHeld(root: RefObject<HTMLElement | null>, opening: Opening | undefined): string {
   const [under, setUnder] = useState('');
-  // After every render, which may have moved a card.
-  useEffect(() => {
+  // After every render, which may have moved a card. It sets nothing that hasn't changed, and in a layout effect, for the
+  // page to settle before another thread can arrive (ThreadsView.tsx, Column).
+  useLayoutEffect(() => {
     if (!opening) return;
     const card = root.current?.querySelector('.column-box.held > *');
+    const tell = (now: string) => {
+      if (now !== under) setUnder(now);
+    };
     const measure = () => {
-      if (!card) return setUnder('');
+      if (!card) return tell('');
       const view = uncovered();
       const over = card.getBoundingClientRect();
       // By height alone: the open card sits closer to the doc than the others.
@@ -284,7 +331,7 @@ export function useCardsUnderHeld(root: RefObject<HTMLElement | null>, opening: 
         const r = a.getBoundingClientRect();
         return Math.max(r.top, view.top) >= over.top && Math.min(r.bottom, view.bottom) <= over.bottom;
       });
-      setUnder(covered.map((a) => a.dataset.thread!).join(' '));
+      tell(covered.map((a) => a.dataset.thread!).join(' '));
     };
     measure();
     // Captured, for the box's scroll as well as the page's.

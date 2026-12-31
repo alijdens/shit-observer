@@ -677,37 +677,55 @@ func TestBytesPerInstanceAreLimitedPerDay(t *testing.T) {
 }
 
 func TestBytesPerIPAreLimitedPerDayForBrowsersAndInstances(t *testing.T) {
-	o := newRecorder()
-	inBubbleWith(t, relay.Options{Observer: o, Limits: relay.Limits{BytesPerIP: 20}, BehindCloudflare: true}, func(t *testing.T, _ *relay.Relay, origin string) {
-		x, y := newKey(t), newKey(t)
-		ix := registerFrom(t, origin, x, "198.51.100.1")
-		iy := registerFrom(t, origin, y, "198.51.100.2")
+	cases := map[string]struct {
+		path   string
+		limits relay.Limits
+		hit    relay.Limit
+	}{
+		"channels": {"/channel", relay.Limits{BytesPerIP: 20}, relay.LimitBytesPerIP},
+		"joins":    {"/join/channel", relay.Limits{JoinBytesPerIP: 20}, relay.LimitJoinBytesPerIP},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			o := newRecorder()
+			inBubbleWith(t, relay.Options{Observer: o, Limits: tc.limits, BehindCloudflare: true}, func(t *testing.T, _ *relay.Relay, origin string) {
+				x, y := newKey(t), newKey(t)
+				ix := registerFrom(t, origin, x, "198.51.100.1")
+				iy := registerFrom(t, origin, y, "198.51.100.2")
+				spliced := func(i instance, key *ecdh.PrivateKey, ip string) (b, d *websocket.Conn) {
+					t.Helper()
+					b = from(t, origin, "/i/"+instanceID(key)+tc.path, ip)
+					send(t, b, hello)
+					return b, i.accept(origin)
+				}
 
-		// A browser's IP counts what all its connections copy, their first messages (5 bytes) included.
-		b, d := splicedFrom(t, origin, ix, x, "192.0.2.1")
-		send(t, b, make([]byte, 6))
-		receive(t, d)
-		b, d = splicedFrom(t, origin, iy, y, "192.0.2.1")
-		send(t, d, make([]byte, 4))
-		receive(t, b)
-		send(t, b, make([]byte, 1))
-		wantLimited(t, o, relay.LimitBytesPerIP, b, d)
-		wantLimited(t, o, relay.LimitBytesPerIP, from(t, origin, "/i/"+instanceID(x)+"/channel", "192.0.2.1"))
+				// A browser's IP counts what all its connections copy, their first messages (5 bytes) included.
+				b, d := spliced(ix, x, "192.0.2.1")
+				send(t, b, make([]byte, 6))
+				receive(t, d)
+				b, d = spliced(iy, y, "192.0.2.1")
+				send(t, d, make([]byte, 4))
+				receive(t, b)
+				send(t, b, make([]byte, 1))
+				wantLimited(t, o, tc.hit, b, d)
+				wantLimited(t, o, tc.hit, from(t, origin, "/i/"+instanceID(x)+tc.path, "192.0.2.1"))
 
-		// So does an instance's, whichever browsers it serves, but for their first messages: x's has
-		// copied 6.
-		b, d = splicedFrom(t, origin, ix, x, "192.0.2.2")
-		send(t, b, make([]byte, 14))
-		receive(t, d)
-		send(t, b, make([]byte, 1))
-		wantLimited(t, o, relay.LimitBytesPerIP, b, d)
+				// So does an instance's, whichever browsers it serves, but for their first messages: x's has
+				// copied 6.
+				b, d = spliced(ix, x, "192.0.2.2")
+				send(t, b, make([]byte, 14))
+				receive(t, d)
+				send(t, b, make([]byte, 1))
+				wantLimited(t, o, tc.hit, b, d)
 
-		time.Sleep(24 * time.Hour)
-		ix = registerFrom(t, origin, x, "198.51.100.1")
-		b, d = splicedFrom(t, origin, ix, x, "192.0.2.1")
-		send(t, b, make([]byte, 10))
-		receive(t, d)
-	})
+				time.Sleep(24 * time.Hour)
+				ix = registerFrom(t, origin, x, "198.51.100.1")
+				b, d = spliced(ix, x, "192.0.2.1")
+				send(t, b, make([]byte, 10))
+				receive(t, d)
+			})
+		})
+	}
 }
 
 // A client reaching the relay directly can't pick the IP its limits count against, nor the one the

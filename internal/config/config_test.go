@@ -42,6 +42,7 @@ func TestDefault(t *testing.T) {
 		Port:    7331,
 		Update:  Update{Check: true},
 		Edits:   Edits{AgentMergesConflicts: true},
+		Guests:  Guests{Approve: true},
 		Files: Files{
 			Open:  []string{"*"},
 			Ask:   []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md", ".*"},
@@ -92,6 +93,8 @@ relay = "https://app.shit.observer"
 check = false
 [edits]
 agent_merges_conflicts = false
+[sharing]
+approve_guests = false
 [files]
 open = ["*.md", "*.PNG"]
 ask = []
@@ -141,6 +144,9 @@ func TestLoadEachKeyAlone(t *testing.T) {
 		{"[update]\ncheck = true", func(c *Config) {}},
 		{"[edits]\nagent_merges_conflicts = false", func(c *Config) { c.Edits.AgentMergesConflicts = false }},
 		{"[edits]\nagent_merges_conflicts = true", func(c *Config) {}},
+		{"[owner]\nname = \" Sam \"", func(c *Config) { c.Owner.Name = "Sam" }},
+		{"[sharing]\napprove_guests = false", func(c *Config) { c.Guests.Approve = false }},
+		{"[sharing]\napprove_guests = true", func(c *Config) {}},
 		// A [files] key replaces its own default, and the others keep theirs.
 		{"[files]\nopen = [\"*.md\"]", func(c *Config) { c.Files.Open = []string{"*.md"} }},
 		{"[files]\nask = [\".*\"]", func(c *Config) { c.Files.Ask = []string{".*"} }},
@@ -238,6 +244,9 @@ func TestLoadErrors(t *testing.T) {
 		{`relay = "https://user:pass@app.shit.observer"`, []string{"relay"}},
 		{`relay = "None"`, []string{"relay"}},
 		{"[update]\ncheck = \"no\"", []string{"update.check"}},
+		// A daemon doesn't start with one, so nobody gets in unasked for a value that says neither.
+		{"[sharing]\napprove_guests = \"false\"", []string{"sharing.approve_guests"}},
+		{"[sharing]\napprove_guests = 0", []string{"sharing.approve_guests"}},
 		{"[files]\nopen = [\"[\"]", []string{"files.open", `"["`, "not a valid pattern"}},
 		{"[files]\nopen = [\"docs/*.md\"]", []string{"files.open", `"docs/*.md"`, "names"}},
 		{"[files]\nask = [\"*.md\", \"a[\"]", []string{"files.ask", `"a["`}},

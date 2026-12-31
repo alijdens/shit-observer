@@ -28,19 +28,21 @@ const (
 	maxBackoff = time.Minute
 )
 
-// Serve serves a browser's connection, of kind KindChannel or KindPairing, on the instance's dial-back
-// c, from the browser at clientIP as the relay reports it. It owns c.
+// Serve serves a browser's connection, of kind KindChannel, KindPairing or KindJoin, on the instance's
+// dial-back c, from the browser at clientIP as the relay reports it. It owns c.
 type Serve func(kind Kind, c *websocket.Conn, clientIP string)
 
-// Check answers first, a browser's first message on a channel connection, as channel.Answer does: with no
-// error, the instance dials back for the browser; otherwise it refuses it, handing it answer when there is
-// one.
+// Check answers first, a browser's first message on a channel or join connection, as channel.Answer does:
+// with no error, the instance dials back for the browser; otherwise it refuses it, handing it answer when
+// there is one.
 type Check func(ctx context.Context, first []byte) (answer []byte, err error)
 
 // ClientState is what the client knows of its relay.
 type ClientState struct {
 	// Connected is whether the instance is registered with the relay right now.
 	Connected bool
+	// Joins is whether the relay said, when the instance last registered, that it carries joins.
+	Joins bool
 	// Refusal is why the relay last refused or replaced the registration, for the owner, or empty when
 	// it hasn't since the last registration.
 	Refusal string
@@ -49,7 +51,8 @@ type ClientState struct {
 // Client keeps an instance registered with a relay while it runs.
 type Client struct {
 	origin string
-	check  Check
+	// checks are the kinds the instance asks about before it dials back.
+	checks map[Kind]Check
 	serve  Serve
 
 	pingInterval time.Duration
@@ -84,11 +87,12 @@ var ErrNoPush = errors.New("the relay takes no notifications now")
 var ErrPushTooLarge = errors.New("the notification is too large for the relay")
 
 // NewClient returns a client of the relay at origin, such as https://app.shit.observer, that serves
-// the channel connections check accepts and the pairing connections with serve.
-func NewClient(origin string, check Check, serve Serve) *Client {
+// the channel connections check accepts, the joins checkJoin accepts and the pairing connections with
+// serve.
+func NewClient(origin string, check, checkJoin Check, serve Serve) *Client {
 	return &Client{
 		origin:       origin,
-		check:        check,
+		checks:       map[Kind]Check{KindChannel: check, KindJoin: checkJoin},
 		serve:        serve,
 		pingInterval: pingInterval,
 		idleTimeout:  idleTimeout,
@@ -226,13 +230,13 @@ func (e *refusedError) Error() string { return e.message }
 // session registers key over a new control connection and serves the relay's Incoming on it until the
 // connection ends, and returns why, and when it registered, zero when it didn't.
 func (c *Client) session(ctx context.Context, key *ecdh.PrivateKey) (since time.Time, err error) {
-	conn, push, err := c.register(ctx, key)
+	conn, registered, err := c.register(ctx, key)
 	if err != nil {
 		return time.Time{}, err
 	}
 	since = time.Now()
 	defer conn.CloseNow()
-	c.setConnected(conn, push)
+	c.setConnected(conn, registered)
 	defer c.setDisconnected()
 	slog.Info("relay connected", "relay", c.origin)
 
@@ -266,13 +270,13 @@ func (c *Client) session(ctx context.Context, key *ecdh.PrivateKey) (since time.
 }
 
 // register dials the relay and answers its challenge, and returns the control connection once the relay
-// routes the instance's id to it, and whether the relay takes Push.
-func (c *Client) register(ctx context.Context, key *ecdh.PrivateKey) (*websocket.Conn, bool, error) {
+// routes the instance's id to it, and what the relay said it does.
+func (c *Client) register(ctx context.Context, key *ecdh.PrivateKey) (*websocket.Conn, *relayv1.Registered, error) {
 	dctx, cancel := context.WithTimeout(ctx, registerTimeout)
 	conn, _, err := websocket.Dial(dctx, c.origin+"/relay/register", nil)
 	cancel()
 	if err != nil {
-		return nil, false, err
+		return nil, nil, err
 	}
 	// A read whose context ends closes the connection, so the registration's own bound is a timer.
 	timer := time.AfterFunc(registerTimeout, func() { conn.CloseNow() })
@@ -281,13 +285,13 @@ func (c *Client) register(ctx context.Context, key *ecdh.PrivateKey) (*websocket
 	r, err := c.prove(ctx, conn, key)
 	if err != nil {
 		conn.CloseNow()
-		return nil, false, err
+		return nil, nil, err
 	}
 	if !timer.Stop() {
 		conn.CloseNow()
-		return nil, false, errors.New("the relay didn't answer in time")
+		return nil, nil, errors.New("the relay didn't answer in time")
 	}
-	return conn, r.GetPush(), nil
+	return conn, r, nil
 }
 
 func (c *Client) prove(ctx context.Context, conn *websocket.Conn, key *ecdh.PrivateKey) (*relayv1.Registered, error) {
@@ -319,8 +323,8 @@ func (c *Client) prove(ctx context.Context, conn *websocket.Conn, key *ecdh.Priv
 	return m.GetRegistered(), nil
 }
 
-// dialBack dials the relay back for in, and serves the browser's socket it joins it to, unless in is a
-// channel connection check refuses, which it declines on the control connection instead: a browser the
+// dialBack dials the relay back for in, and serves the browser's socket it joins it to, unless in is of a
+// kind with a check that refuses it, which it declines on the control connection instead: a browser the
 // instance hasn't accepted costs it no socket.
 func (c *Client) dialBack(ctx context.Context, control *websocket.Conn, in *relayv1.Incoming) {
 	var kind Kind
@@ -329,6 +333,8 @@ func (c *Client) dialBack(ctx context.Context, control *websocket.Conn, in *rela
 		kind = KindChannel
 	case relayv1.Incoming_KIND_PAIRING:
 		kind = KindPairing
+	case relayv1.Incoming_KIND_JOIN:
+		kind = KindJoin
 	default:
 		slog.Debug("relay sent an incoming connection of an unknown kind", "kind", in.GetKind())
 		return
@@ -338,10 +344,10 @@ func (c *Client) dialBack(ctx context.Context, control *websocket.Conn, in *rela
 		dctx, cancel := context.WithTimeout(ctx, tokenLife)
 		// The dialled-back socket runs the whole handshake on the same first message again, which catches
 		// a browser removed in between.
-		if kind == KindChannel {
-			if answer, err := c.check(dctx, in.GetFirstMessage()); err != nil {
+		if check := c.checks[kind]; check != nil {
+			if answer, err := check(dctx, in.GetFirstMessage()); err != nil {
 				cancel()
-				slog.Debug("declining a browser", "err", err)
+				slog.Debug("declining a browser", "kind", in.GetKind(), "err", err)
 				c.decline(control, in.GetToken(), answer)
 				c.wg.Done()
 				return
@@ -369,13 +375,13 @@ func (c *Client) decline(control *websocket.Conn, token string, answer []byte) {
 	}
 }
 
-func (c *Client) setConnected(conn *websocket.Conn, push bool) {
+func (c *Client) setConnected(conn *websocket.Conn, registered *relayv1.Registered) {
 	c.mu.Lock()
-	if push {
+	if registered.GetPush() {
 		c.pushTo = conn
 	}
 	c.mu.Unlock()
-	c.update(func(s *ClientState) { *s = ClientState{Connected: true} })
+	c.update(func(s *ClientState) { *s = ClientState{Connected: true, Joins: registered.GetJoins()} })
 }
 
 func (c *Client) setDisconnected() {

@@ -3,6 +3,8 @@ package integrations
 import (
 	"bytes"
 	_ "embed"
+
+	"github.com/alijdens/shit-observer/internal/feedback"
 )
 
 // reviewLoopSkill teaches the review loop and how to treat comments. It is the same for every harness,
@@ -21,11 +23,15 @@ var skillNameLine = []byte("\nname: " + ReviewLoopName + "\n")
 // to run.
 const skillCommand = "{{shit}}"
 
+// skillGuests stands in the skill's file for the paragraph about guests' comments.
+const skillGuests = "{{guests}}"
+
 // ReviewLoopSkill is the review-loop skill's SKILL.md, named name, giving command, the command line that
 // reaches the plugin's daemon (cmdline.For), for every shit command it has the agent run. A harness that
 // doesn't namespace skills by plugin names it after the plugin, so the skills of two daemons' plugins
 // don't clash.
 func ReviewLoopSkill(name, command string) []byte {
 	skill := bytes.Replace(reviewLoopSkill, skillNameLine, []byte("\nname: "+name+"\n"), 1)
+	skill = bytes.Replace(skill, []byte(skillGuests), []byte(feedback.GuestComments), 1)
 	return bytes.ReplaceAll(skill, []byte(skillCommand), []byte(command))
 }

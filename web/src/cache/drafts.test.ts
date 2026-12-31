@@ -57,6 +57,19 @@ describe('the draft keeper', () => {
     expect(await saved()).toEqual(draft('Half'));
   });
 
+  it('gives the drafts the page last had once the review’s cache is gone', async () => {
+    const k = keeper();
+    expect(k.latest('r1')).toBeUndefined();
+    await cache.putDrafts('r1', draft('Kept'));
+    await k.load('r1');
+    await cache.remove('r1');
+    expect(k.latest('r1')).toEqual(draft('Kept'));
+    k.save('r1', draft('Half'));
+    vi.advanceTimersByTime(SAVE_AFTER_MS);
+    await k.load('r1');
+    expect(k.latest('r1')).toEqual(draft('Half'));
+  });
+
   it.each([
     ['the page is hidden', () => document.dispatchEvent(new Event('visibilitychange')), 'hidden'],
     ['the page is closed', () => window.dispatchEvent(new Event('pagehide')), 'visible'],

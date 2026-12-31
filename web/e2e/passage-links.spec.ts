@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { shit } from './agent';
 import { bundle } from './bundle';
 import { openThread, press, pressOverFrame, select, sheetActions, wordAt } from './comments';
-import { agentThread, filler, heard, marked, marks, openReview, scrollCard, spec, still, watchMarks } from './passages';
+import { agentThread, allCame, filler, heard, marked, marks, openReview, scrollCard, spec, still, watchMarks } from './passages';
 import { needsRelease } from './release';
 
 // Following the links to passages and headings in a thread's comments, with the thread left in place, on a desktop
@@ -122,8 +122,8 @@ async function openLinking(page: Page, isMobile: boolean, { reply = both, source
   await expect(doc(page).getByText(ATTEMPTS)).toBeAttached();
   const thread = threadOf(page, isMobile);
   const marker = page.getByRole('button', { name: /^Thread,/ });
-  if (isMobile) await expect(marker).toHaveCount(1);
-  else await expect(linkIn(page, isMobile, 'retry budget')).toBeAttached();
+  await allCame(page, isMobile, replies + 2);
+  if (!isMobile) await expect(linkIn(page, isMobile, 'retry budget')).toBeAttached();
   await dismissToast(page, isMobile);
   await openThread(page, () => (isMobile ? marker.tap() : thread.locator('li.comment').first().click()));
   await expect(linkIn(page, isMobile, 'retry budget')).toBeVisible();

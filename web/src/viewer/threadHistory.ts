@@ -10,7 +10,7 @@ import type { Thread } from '../api/threads';
 import { withPathsInFragment } from '../reviewAddress';
 import { pushUnder } from './backCloses';
 import { keptCameFrom } from './fileMove';
-import { refTargets, type RefTarget } from './threadRefs';
+import { refTargets, type PassageRef, type Ref, type RefTarget } from './threadRefs';
 
 // What the URL asks the page to open.
 export interface ThreadRequest {
@@ -50,6 +50,16 @@ function namedPassage(place: string): bigint | undefined {
   const params = new URLSearchParams(parsePath(place).search);
   const id = params.get(PASSAGE_PARAM);
   return id !== null && ID.test(id) && !params.has(THREAD_PARAM) && !params.has(COMMENT_PARAM) ? BigInt(id) : undefined;
+}
+
+// What the query search names, whether or not the review has it.
+export function refNamed(search: string): Ref | PassageRef | undefined {
+  const params = new URLSearchParams(search);
+  for (const [param, kind] of [[THREAD_PARAM, 'thread'], [COMMENT_PARAM, 'comment'], [PASSAGE_PARAM, 'passage']] as const) {
+    const id = params.get(param);
+    if (id !== null) return ID.test(id) ? { kind, id: BigInt(id) } : undefined;
+  }
+  return undefined;
 }
 
 // place naming to, or no thread, and no passage.

@@ -129,7 +129,7 @@ func logTo(t *testing.T) *bytes.Buffer {
 func TestTotalsAreLoggedOnEachTickAndStartAnew(t *testing.T) {
 	buf := logTo(t)
 	tt := newTotals()
-	for _, k := range []relay.Kind{relay.KindControl, relay.KindChannel, relay.KindChannel, relay.KindPairing} {
+	for _, k := range []relay.Kind{relay.KindControl, relay.KindChannel, relay.KindChannel, relay.KindPairing, relay.KindJoin, relay.KindJoin, relay.KindJoin} {
 		tt.Connected(relay.Conn{Kind: k, ID: "q3JxV0d8pR2kM4tY7wNc9A", ClientIP: "192.0.2.1"})
 	}
 	tt.Copied(relay.Conn{}, true, 10)
@@ -137,6 +137,7 @@ func TestTotalsAreLoggedOnEachTickAndStartAnew(t *testing.T) {
 	tt.Copied(relay.Conn{}, false, 1)
 	tt.Limited(relay.LimitPairingsPerIP)
 	tt.Limited(relay.LimitPairingsPerIP)
+	tt.Limited(relay.LimitJoinsPerIP)
 	tt.Limited(relay.LimitBytesPerIP)
 	tt.Limited(relay.LimitMaxConnections)
 	// Only the first of each gets a line of its own.
@@ -163,10 +164,10 @@ func TestTotalsAreLoggedOnEachTickAndStartAnew(t *testing.T) {
 	<-done
 
 	// The 2 sockets still open are the next hour's peak.
-	want := `level=INFO msg="relay totals" control_connections=1 channel_connections=2 pairing_connections=1 bytes_from_browsers=10 bytes_to_browsers=301 peak_sockets=3 ` +
-		`limited.connections_per_ip=0 limited.new_connections_per_ip=0 limited.pairings_per_ip=2 limited.browsers_per_instance=0 limited.waiting_per_instance=0 limited.pairings_per_instance=0 limited.pairing_bytes=0 limited.message_size=0 limited.bytes_per_instance=0 limited.bytes_per_ip=1 limited.pushes_per_instance=0 limited.pushes_per_ip=0 limited.pushes_per_relay=0 limited.pushes_in_flight=0 limited.max_connections=1 pushes.failed.fcm.googleapis.com=2 pushes.refused=2` + "\n" +
-		`level=INFO msg="relay totals" control_connections=0 channel_connections=0 pairing_connections=0 bytes_from_browsers=0 bytes_to_browsers=0 peak_sockets=2 ` +
-		`limited.connections_per_ip=0 limited.new_connections_per_ip=0 limited.pairings_per_ip=0 limited.browsers_per_instance=0 limited.waiting_per_instance=0 limited.pairings_per_instance=0 limited.pairing_bytes=0 limited.message_size=0 limited.bytes_per_instance=0 limited.bytes_per_ip=0 limited.pushes_per_instance=0 limited.pushes_per_ip=0 limited.pushes_per_relay=0 limited.pushes_in_flight=0 limited.max_connections=0` + "\n"
+	want := `level=INFO msg="relay totals" control_connections=1 channel_connections=2 pairing_connections=1 join_connections=3 bytes_from_browsers=10 bytes_to_browsers=301 peak_sockets=3 ` +
+		`limited.connections_per_ip=0 limited.new_connections_per_ip=0 limited.pairings_per_ip=2 limited.browsers_per_instance=0 limited.waiting_per_instance=0 limited.pairings_per_instance=0 limited.pairing_bytes=0 limited.joins_per_ip=1 limited.open_joins_per_ip=0 limited.join_bytes_per_ip=0 limited.joins_per_instance=0 limited.waiting_joins_per_instance=0 limited.join_bytes=0 limited.message_size=0 limited.bytes_per_instance=0 limited.bytes_per_ip=1 limited.pushes_per_instance=0 limited.pushes_per_ip=0 limited.pushes_per_relay=0 limited.pushes_in_flight=0 limited.max_connections=1 pushes.failed.fcm.googleapis.com=2 pushes.refused=2` + "\n" +
+		`level=INFO msg="relay totals" control_connections=0 channel_connections=0 pairing_connections=0 join_connections=0 bytes_from_browsers=0 bytes_to_browsers=0 peak_sockets=2 ` +
+		`limited.connections_per_ip=0 limited.new_connections_per_ip=0 limited.pairings_per_ip=0 limited.browsers_per_instance=0 limited.waiting_per_instance=0 limited.pairings_per_instance=0 limited.pairing_bytes=0 limited.joins_per_ip=0 limited.open_joins_per_ip=0 limited.join_bytes_per_ip=0 limited.joins_per_instance=0 limited.waiting_joins_per_instance=0 limited.join_bytes=0 limited.message_size=0 limited.bytes_per_instance=0 limited.bytes_per_ip=0 limited.pushes_per_instance=0 limited.pushes_per_ip=0 limited.pushes_per_relay=0 limited.pushes_in_flight=0 limited.max_connections=0` + "\n"
 	if buf.String() != want {
 		t.Errorf("log = %q, want %q", buf.String(), want)
 	}

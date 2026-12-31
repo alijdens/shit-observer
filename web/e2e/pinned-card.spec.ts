@@ -134,7 +134,11 @@ for (const way of ['its card', 'its passage', 'a circle', 'the list', 'a toast',
     const word = 'expires';
     const id = await thread(page, review, word);
     if (way === 'a circle') for (let i = 0; i < 4; i++) await agentThread(review, word, 0);
-    if (way === 'a link') await shit('comment', review, 'Redis', `See [the expiry](shit:thread/${id}).`);
+    if (way === 'a circle') await expect(page.getByRole('button', { name: 'Threads (5)' })).toBeVisible();
+    if (way === 'a link') {
+      await shit('comment', review, 'Redis', `See [the expiry](shit:thread/${id}).`);
+      await expect(cardOn(page, 'Redis')).toContainText('See the expiry.');
+    }
     if (way === 'Next') await thread(page, review, 'Redis');
     if (way === 'Previous') await thread(page, review, 'Filler paragraph 80.');
     await dismissToast(page);
@@ -598,6 +602,7 @@ for (const [way, close] of Object.entries(CLOSES)) {
 test('closing a card that was in a circle puts it back in it', async ({ page }) => {
   const review = await open(page);
   for (let i = 0; i < 5; i++) await agentThread(review, 'expires', 0);
+  await expect(page.getByRole('button', { name: 'Threads (5)' })).toBeVisible();
   await dismissToast(page);
   await wordTo(page, 'expires', 300);
   const circle = page.locator('.threads-column .marker');

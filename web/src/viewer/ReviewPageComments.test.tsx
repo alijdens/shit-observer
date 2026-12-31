@@ -14,6 +14,7 @@ import { boxMarkdown, typeInBox } from '../commentEditor/testing';
 import { EditDocRequestSchema, EditDocResponseSchema } from '../protogen/shit/app/v1/edit_pb';
 import { ErrorCode } from '../protogen/shit/app/v1/envelope_pb';
 import { DocChangedSchema } from '../protogen/shit/app/v1/review_pb';
+import { GuestCommentsSentSchema, SendGuestCommentsRequestSchema, SendGuestCommentsResponseSchema } from '../protogen/shit/app/v1/share_pb';
 import {
   Author,
   CreateThreadRequestSchema,
@@ -301,4 +302,27 @@ describe('threads', () => {
       expect(boxMarkdown(within(card()).getByRole('textbox', { name: 'Reply' }))).toBe('Half a reply');
     });
   });
+});
+
+it('a guest’s comment sent to the agent offline is on its way through a reload, and until the review has it', async () => {
+  const guests = { ...commentMessage(1n, Author.GUEST, 'Because'), guestName: 'Ana', waiting: true };
+  const first = await live([threadMessage(7n, [guests])]);
+  first.instance.close();
+  await first.page.offline();
+  await screen.findByRole('status', { name: 'Viewing the offline version' });
+  act(() => screen.getByRole('button', { name: 'Send to the agent' }).click());
+  expect(await screen.findByText('Sending…')).toBeInTheDocument();
+  first.page.unmount();
+
+  const page = await start(undefined, '/r/r1', undefined, first.page.peers);
+  await page.unreachable();
+  expect(await screen.findByText('Sending…')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Send to the agent' })).not.toBeInTheDocument();
+  const instance = await page.accept();
+  const sent = await nextOf(instance, 'SendGuestComments');
+  expect(anyUnpack(sent.request.params!, SendGuestCommentsRequestSchema)).toMatchObject({ review: 'r1', comments: [1n] });
+  await acknowledge(instance, sent, { schema: SendGuestCommentsResponseSchema, value: { revision: 4n, sent: 1 } });
+  expect(screen.getByText('Sending…')).toBeInTheDocument();
+  await event(instance, 4n, GuestCommentsSentSchema, { comments: [1n] });
+  expect(await screen.findByText('Not picked up yet')).toBeInTheDocument();
 });

@@ -4,6 +4,8 @@ Review what your coding agent writes like a shared document: read its markdown d
 
 `shit` runs on the machine your agent runs on, and works with Claude Code, OpenCode, Antigravity and Codex. Your browser reaches it directly on that machine or, from a phone or any other device, through a relay that sees only encrypted traffic: the hosted one or [your own](SELF-HOSTING.md).
 
+You can also share a review with other people by sending them a link: you let each one in, and what they comment reaches the agent only when you send it.
+
 See it working at [shit.observer](https://shit.observer).
 
 ## Install

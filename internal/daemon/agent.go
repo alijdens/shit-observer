@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/alijdens/shit-observer/internal/api"
+	"github.com/alijdens/shit-observer/internal/feedback"
 	"github.com/alijdens/shit-observer/internal/reviews"
 	"github.com/alijdens/shit-observer/internal/store"
 )
@@ -25,6 +26,7 @@ type refusal struct {
 // refuse maps the reviews service's refusals; any other error is the daemon's own failure.
 func refuse(err error, handle string, thread int64) (refusal, bool) {
 	var r *reviews.Refusal
+	var waiting reviews.WaitingError
 	switch {
 	case errors.As(err, &r):
 		return refusal{422, r.Error()}, true
@@ -32,7 +34,7 @@ func refuse(err error, handle string, thread int64) (refusal, bool) {
 		return refusal{404, fmt.Sprintf("review %s has no thread %d, or there is no such review", handle, thread)}, true
 	case errors.Is(err, store.ErrNotFound):
 		return refusal{404, fmt.Sprintf("there is no review %s", handle)}, true
-	case errors.Is(err, reviews.ErrNotPickedUp):
+	case errors.Is(err, reviews.ErrNotPickedUp), errors.As(err, &waiting):
 		return refusal{409, fmt.Sprintf("review %s: %v", handle, err)}, true
 	}
 	return refusal{}, false
@@ -60,7 +62,7 @@ func (s *server) WaitForComments(ctx context.Context, req api.WaitForCommentsReq
 	woken, err := s.reviews.Wait(waitCtx, req.Review)
 	switch {
 	case err == nil || (errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil && s.serving.Err() == nil):
-		res := api.WaitForComments200JSONResponse{NewComments: woken.Comments}
+		res := api.WaitForComments200JSONResponse{NewComments: woken.Comments, FromGuests: some(woken.FromGuests)}
 		if len(woken.Edits) > 0 {
 			told := make([]api.EditPlace, len(woken.Edits))
 			for i, e := range woken.Edits {
@@ -106,9 +108,13 @@ func (s *server) ListThreads(ctx context.Context, req api.ListThreadsRequestObje
 	if err != nil {
 		return nil, err
 	}
-	res := api.ListThreads200JSONResponse{DocPath: read.DocPath, Threads: []api.AgentThread{}}
+	res := api.ListThreads200JSONResponse{DocPath: read.DocPath, Threads: []api.AgentThread{}, WaitingComments: some(read.WaitingElsewhere)}
+	if read.Shared {
+		res.Shared = &read.Shared
+	}
 	for _, th := range read.Threads {
 		out := agentThread(th, read.New)
+		out.WaitingComments = some(read.Waiting[th.ID])
 		if th.File != store.SharedDoc {
 			file := read.Files[th.File]
 			out.File = &file
@@ -317,7 +323,8 @@ func (s *server) FinishReview(ctx context.Context, req api.FinishReviewRequestOb
 	if s.reviews == nil {
 		return nil, errNoReviews
 	}
-	err := s.reviews.Finish(ctx, req.Review)
+	discard := req.Params.DiscardGuestComments
+	err := s.reviews.Finish(ctx, req.Review, discard != nil && *discard)
 	if r, ok := refuse(err, req.Review, 0); ok && r.status == 404 {
 		return api.FinishReview404JSONResponse{UnknownReviewJSONResponse: api.UnknownReviewJSONResponse{Message: r.message}}, nil
 	} else if ok && r.status == 409 {
@@ -352,8 +359,25 @@ func agentThread(th reviews.Thread, picked map[int64]bool) api.AgentThread {
 
 func threadComment(c store.Comment, picked map[int64]bool) api.ThreadComment {
 	out := api.ThreadComment{Id: c.ID, Author: api.ThreadCommentAuthor(c.Author), Text: c.Text, CreatedAt: c.CreatedAt, New: picked[c.ID]}
-	if c.Author == store.Device {
+	switch c.Author {
+	case store.Device:
 		out.Device = &c.Device.Description
+	case store.GuestAuthor:
+		// In the text, so an agent session older than the daemon, which prints an author it doesn't know as the
+		// owner, says it too.
+		onArrival := c.SentBy == store.SentOnArrival
+		out.Text = feedback.FromGuest(c.Guest.Name, c.Text, onArrival)
+		if onArrival {
+			out.OnArrival = &onArrival
+		}
 	}
 	return out
+}
+
+// some is n, or nil for none.
+func some(n int) *int {
+	if n == 0 {
+		return nil
+	}
+	return &n
 }

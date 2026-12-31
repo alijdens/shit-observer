@@ -14,7 +14,11 @@ export const PROLOGUE = utf8('S.H.I.T. channel');
 export const PSK_PROTOCOL_NAME = 'Noise_IKpsk2_P256_AESGCM_SHA256';
 export const PAIRING_PROLOGUE = utf8('S.H.I.T. pairing');
 
-// A handshake's variant: the channel's, or a pairing's, which takes a pre-shared key.
+// A join's handshake is a pairing's, with a share's secret, and a prologue that keeps one from passing for the
+// other.
+export const JOIN_PROLOGUE = utf8('S.H.I.T. join');
+
+// A handshake's variant: the channel's, or a pairing's or a join's, which take a pre-shared key.
 export interface Pattern {
   name: string;
   prologue: Uint8Array;
@@ -23,6 +27,7 @@ export interface Pattern {
 
 export const CHANNEL_PATTERN: Pattern = { name: PROTOCOL_NAME, prologue: PROLOGUE, psk: false };
 export const PAIRING_PATTERN: Pattern = { name: PSK_PROTOCOL_NAME, prologue: PAIRING_PROLOGUE, psk: true };
+export const JOIN_PATTERN: Pattern = { name: PSK_PROTOCOL_NAME, prologue: JOIN_PROLOGUE, psk: true };
 
 const TAG_LENGTH = 16;
 
@@ -171,7 +176,7 @@ export class Initiator {
   ) {}
 
   // s is the device's static key, rs the instance key it pinned. A pattern that takes a pre-shared key
-  // is a pairing's: rs is the key the link carries and psk its secret.
+  // is a pairing's or a join's: rs is the key the link carries and psk its secret.
   static async start(
     s: CryptoKeyPair,
     rs: Uint8Array,

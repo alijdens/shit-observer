@@ -22,11 +22,14 @@ export function ConnectionBanner({
   notice,
   cached,
   hint,
+  guest,
   onRetry,
 }: {
   notice: ConnectionNotice;
   cached: boolean;
   hint?: OfflineHint;
+  // A guest reads, whose computer isn't the one to check.
+  guest?: boolean;
   onRetry?: () => void;
 }) {
   if (notice === 'connecting') {
@@ -72,7 +75,7 @@ export function ConnectionBanner({
           <code>shit</code> on this machine was reset. Run <code>shit pair</code> to pair this browser again.
         </p>
       ) : (
-        <p>{check}</p>
+        <p>{guest && notice === 'instance-offline' ? 'It may be asleep or offline.' : check}</p>
       )}
       {hint === 'maybe-reset' && (
         <p>

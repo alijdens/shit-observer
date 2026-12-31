@@ -21,6 +21,23 @@ func (q *Queries) DeleteDeliveriesHandledBefore(ctx context.Context, handledAt i
 	return result.RowsAffected()
 }
 
+const deleteGuestDeliveriesPastLatest = `-- name: DeleteGuestDeliveriesPastLatest :exec
+DELETE FROM guest_deliveries WHERE guest_deliveries.sender = ?1 AND seq <= (
+    SELECT latest.seq FROM guest_deliveries AS latest WHERE latest.sender = ?1
+    ORDER BY latest.seq DESC LIMIT 1 OFFSET ?2
+)
+`
+
+type DeleteGuestDeliveriesPastLatestParams struct {
+	Sender []byte
+	Kept   int64
+}
+
+func (q *Queries) DeleteGuestDeliveriesPastLatest(ctx context.Context, arg DeleteGuestDeliveriesPastLatestParams) error {
+	_, err := q.db.ExecContext(ctx, deleteGuestDeliveriesPastLatest, arg.Sender, arg.Kept)
+	return err
+}
+
 const deleteHandledDeliveriesPastLatest = `-- name: DeleteHandledDeliveriesPastLatest :execrows
 DELETE FROM handled_deliveries WHERE handled_deliveries.sender = ?1 AND rowid NOT IN (
     SELECT latest.rowid FROM handled_deliveries AS latest WHERE latest.sender = ?1
@@ -85,6 +102,22 @@ func (q *Queries) DeleteOutboundDelivery(ctx context.Context, arg DeleteOutbound
 	return err
 }
 
+const guestDelivery = `-- name: GuestDelivery :one
+SELECT reply FROM guest_deliveries WHERE sender = ? AND delivery_id = ?
+`
+
+type GuestDeliveryParams struct {
+	Sender     []byte
+	DeliveryID string
+}
+
+func (q *Queries) GuestDelivery(ctx context.Context, arg GuestDeliveryParams) ([]byte, error) {
+	row := q.db.QueryRowContext(ctx, guestDelivery, arg.Sender, arg.DeliveryID)
+	var reply []byte
+	err := row.Scan(&reply)
+	return reply, err
+}
+
 const handledDelivery = `-- name: HandledDelivery :one
 SELECT reply FROM handled_deliveries WHERE sender = ? AND delivery_id = ?
 `
@@ -126,6 +159,24 @@ func (q *Queries) HandledDeliverySenders(ctx context.Context) ([][]byte, error) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const insertGuestDelivery = `-- name: InsertGuestDelivery :exec
+INSERT INTO guest_deliveries (sender, delivery_id, reply)
+SELECT ?1, ?2, ?3
+WHERE EXISTS (SELECT 1 FROM guests WHERE static_key = ?1)
+`
+
+type InsertGuestDeliveryParams struct {
+	Sender     []byte
+	DeliveryID string
+	Reply      []byte
+}
+
+// InsertGuestDelivery records nothing of a key that is no share's guest any more, whose record is gone for good.
+func (q *Queries) InsertGuestDelivery(ctx context.Context, arg InsertGuestDeliveryParams) error {
+	_, err := q.db.ExecContext(ctx, insertGuestDelivery, arg.Sender, arg.DeliveryID, arg.Reply)
+	return err
 }
 
 const insertHandledDelivery = `-- name: InsertHandledDelivery :exec

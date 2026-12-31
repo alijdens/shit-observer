@@ -23,6 +23,18 @@ import {
   type SubscribeReviewResponse,
 } from '../protogen/shit/app/v1/review_pb';
 import {
+  AsksOwnerChangedSchema,
+  GuestAnsweredSchema,
+  GuestAskedSchema,
+  GuestCommentsSentSchema,
+  GuestJoinedSchema,
+  GuestRemovedSchema,
+  OwnerNameChangedSchema,
+  SendsOnArrivalChangedSchema,
+  SharingChangedSchema,
+  type Sharing as SharingMessage,
+} from '../protogen/shit/app/v1/share_pb';
+import {
   Author as AuthorMessage,
   CommentAddedSchema,
   CommentPickedUpSchema,
@@ -33,11 +45,13 @@ import {
 } from '../protogen/shit/app/v1/thread_pb';
 import { declared, NewerAnswerError, NotConnectedError, RequestError, type Client } from './client';
 import { accessRequest, type AccessRequest } from './files';
+import { asking, guestAnswer, type Asking, type GuestAnswer } from './share';
 import {
   author,
   comment,
   device,
   passagePlacement,
+  personName,
   resolution,
   thread,
   threadPlacement,
@@ -109,6 +123,27 @@ export interface ReviewSnapshot {
   // Every file's, each where it is in its file's latest version: a comment on any file may link any of
   // them. Empty from a shit that sends none.
   passages: Passage[];
+  // This shit shares reviews; without it the page offers no sharing.
+  takesShares: boolean;
+  // Unset from a shit that sends none.
+  sharing?: Sharing;
+}
+
+// What every page of the review knows of its sharing. The link and who is let in aren't in it: getShare
+// (share.ts) answers them, for the Share dialog alone.
+export interface Sharing {
+  // Whether the connection is a guest's, rather than one of the owner's browsers.
+  guest: boolean;
+  shared: boolean;
+  // Whether the owner is asked about each guest; when not, whoever has the link gets in. Not told to a guest.
+  asksOwner: boolean;
+  // Whether guests' comments go to the agent as they arrive, rather than when the owner sends them. Not told to a
+  // guest.
+  sendsOnArrival: boolean;
+  // Unset while the owner has none.
+  ownerName?: string;
+  // Who waits for the owner's answer, who asked first first; unset while nobody does. Not told to a guest.
+  asking?: Asking[];
 }
 
 // A file of the review other than the shared doc, without its content, which comes with OpenFile, a
@@ -163,6 +198,19 @@ export type ReviewEvent = { revision: bigint } & (
   | { kind: 'commentAdded'; comment: Comment; passages?: PassagePlacement[] }
   // The agent picked up these owner comments and edit-conflict threads.
   | { kind: 'commentPickedUp'; comments: bigint[]; threads: bigint[] }
+  // These comments of guests were sent to the agent, and no longer wait.
+  | { kind: 'guestCommentsSent'; comments: bigint[] }
+  // Unset once the owner has none.
+  | { kind: 'ownerNameChanged'; name?: string }
+  | { kind: 'sharingChanged'; shared: boolean }
+  // Someone was let in, or no longer is: getShare answers who is.
+  | { kind: 'guestsChanged' }
+  // Someone asks to join, or changed the name they wait under: it takes the place of the asking with its id.
+  | { kind: 'guestAsked'; asking: Asking }
+  // An asking no longer waits; unknown also for one that ended without the owner's answer.
+  | { kind: 'guestAnswered'; asking: string; answer: GuestAnswer }
+  | { kind: 'asksOwnerChanged'; asksOwner: boolean }
+  | { kind: 'sendsOnArrivalChanged'; sendsOnArrival: boolean }
   // Unset once there are none.
   | { kind: 'unreadEditsChanged'; edits?: UnreadEdits }
   // An access request of the review was answered or expired, whichever browser asked.
@@ -211,7 +259,15 @@ function snapshot(m: ReviewSnapshotMessage): ReviewSnapshot {
       ...(m.doc?.passages ?? []).map(passagePlacement),
       ...m.files.flatMap((f) => f.passages.map((p) => ({ ...passagePlacement(p), path: f.path }))),
     ],
+    takesShares: m.takesShares,
+    sharing: sharing(m.sharing),
   };
+}
+
+function sharing(m: SharingMessage | undefined): Sharing | undefined {
+  if (!m) return undefined;
+  const ownerName = personName(m.ownerName);
+  return { guest: m.guest, shared: m.shared, asksOwner: m.asksOwner, sendsOnArrival: m.sendsOnArrival, ...(ownerName && { ownerName }), ...(m.asking.length > 0 && { asking: m.asking.map(asking) }) };
 }
 
 function reviewFile(m: ReviewFileMessage): ReviewFile {
@@ -284,6 +340,29 @@ export function reviewEvent(e: Event): ReviewEvent {
     const { comments, threads } = anyUnpack(payload, CommentPickedUpSchema)!;
     return { revision, kind: 'commentPickedUp', comments, threads };
   }
+  if (anyIs(payload, GuestCommentsSentSchema)) {
+    return { revision, kind: 'guestCommentsSent', comments: anyUnpack(payload, GuestCommentsSentSchema)!.comments };
+  }
+  if (anyIs(payload, OwnerNameChangedSchema)) {
+    const name = personName(anyUnpack(payload, OwnerNameChangedSchema)!.name);
+    return { revision, kind: 'ownerNameChanged', ...(name && { name }) };
+  }
+  if (anyIs(payload, SharingChangedSchema)) return { revision, kind: 'sharingChanged', shared: anyUnpack(payload, SharingChangedSchema)!.shared };
+  if (anyIs(payload, GuestJoinedSchema) || anyIs(payload, GuestRemovedSchema)) return { revision, kind: 'guestsChanged' };
+  if (anyIs(payload, GuestAskedSchema)) {
+    const { asking: a } = anyUnpack(payload, GuestAskedSchema)!;
+    if (a) return { revision, kind: 'guestAsked', asking: asking(a) };
+  }
+  if (anyIs(payload, GuestAnsweredSchema)) {
+    const { asking, answer } = anyUnpack(payload, GuestAnsweredSchema)!;
+    return { revision, kind: 'guestAnswered', asking, answer: guestAnswer(answer) };
+  }
+  if (anyIs(payload, AsksOwnerChangedSchema)) {
+    return { revision, kind: 'asksOwnerChanged', asksOwner: anyUnpack(payload, AsksOwnerChangedSchema)!.asksOwner };
+  }
+  if (anyIs(payload, SendsOnArrivalChangedSchema)) {
+    return { revision, kind: 'sendsOnArrivalChanged', sendsOnArrival: anyUnpack(payload, SendsOnArrivalChangedSchema)!.sendsOnArrival };
+  }
   if (anyIs(payload, UnreadEditsChangedSchema)) {
     const edits = unreadEdits(anyUnpack(payload, UnreadEditsChangedSchema)!.edits);
     return { revision, kind: 'unreadEditsChanged', ...(edits && { edits }) };
@@ -313,11 +392,12 @@ export function accessAnswer(a: AccessAnswered_Answer): AccessAnswer {
 
 // What the instance answered SubscribeReview with: the review's state, or the events missed since the
 // revision asked for, each with the review's revision after it, and either with the access requests
-// waiting then. newer: an answer this app doesn't know, which a newer shit of its line may give; following
-// the review then takes a newer app.
+// waiting then. The events come with sharing as it is now, and whether this shit shares, since a change of
+// either may have none. newer: an answer this app doesn't know, which a newer shit of its line may give;
+// following the review then takes a newer app.
 export type SubscribeAnswer =
   | { kind: 'snapshot'; snapshot: ReviewSnapshot; revision: bigint; accessRequests: AccessRequest[] }
-  | { kind: 'events'; events: ReviewEvent[]; revision: bigint; accessRequests: AccessRequest[] }
+  | { kind: 'events'; events: ReviewEvent[]; revision: bigint; accessRequests: AccessRequest[]; takesShares: boolean; sharing?: Sharing }
   | { kind: 'newer' };
 
 export function subscribeAnswer(res: SubscribeReviewResponse): SubscribeAnswer {
@@ -335,6 +415,8 @@ export function subscribeAnswer(res: SubscribeReviewResponse): SubscribeAnswer {
         events: res.state.value.events.map(reviewEvent),
         revision: res.state.value.revision,
         accessRequests: res.state.value.accessRequests.map(accessRequest),
+        takesShares: res.state.value.takesShares,
+        sharing: sharing(res.state.value.sharing),
       };
     default:
       return { kind: 'newer' };
@@ -358,6 +440,9 @@ export class ReviewSubscription {
   // memory, so not cached with the review. One the page waits on that isn't here ended unheard: answered
   // while it wasn't following, or gone with a restart.
   accessRequests: AccessRequest[] = [];
+  // The review's sharing, and whether this shit shares, when the instance answered with events.
+  sharing?: Sharing;
+  takesShares = false;
   private last = 0n;
   private pending: ReviewEvent[] = [];
   private listener?: (e: ReviewEvent) => void;
@@ -410,13 +495,18 @@ export class ReviewSubscription {
       this.held = undefined;
     }
     this.snapshot = undefined;
+    this.sharing = undefined;
     this.events.splice(0);
     if (answer.kind === 'newer') {
       this.newer = true;
       return;
     }
     if (answer.kind === 'snapshot') this.snapshot = answer.snapshot;
-    else this.events.push(...answer.events);
+    else {
+      this.events.push(...answer.events);
+      this.sharing = answer.sharing;
+      this.takesShares = answer.takesShares;
+    }
     this.accessRequests = answer.accessRequests;
     this.last = answer.revision;
     // Those the answer covers are dropped.

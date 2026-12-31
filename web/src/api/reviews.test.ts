@@ -136,6 +136,8 @@ describe('subscribeReview', () => {
           bounds: { comment: 20000, quote: 4000 },
           takesEdits: true,
           unreadEdits: { count: 2, told: true },
+          takesShares: true,
+          sharing: { guest: true, shared: true, ownerName: 'Sam\nSmith', sendsOnArrival: true },
         },
       },
     });
@@ -158,6 +160,8 @@ describe('subscribeReview', () => {
       bounds: { comment: 20000, quote: 4000 },
       takesEdits: true,
       unreadEdits: { count: 2, told: true },
+      takesShares: true,
+      sharing: { guest: true, shared: true, asksOwner: false, sendsOnArrival: true, ownerName: 'Sam Smith' },
       files: [],
       passages: [],
     });

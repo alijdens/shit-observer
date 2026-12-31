@@ -35,19 +35,25 @@ type fixture struct {
 // newFixture opens a registry served by a new router, on a new store.
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
+	router := NewRouter()
+	return openFixture(t, router, connections.New(router.Serve))
+}
+
+// openFixture opens reg, whose connections router serves, on a new store.
+func openFixture(t *testing.T, router *Router, reg *connections.Registry) *fixture {
+	t.Helper()
 	ctx := context.Background()
 	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "shit.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	f := &fixture{router: NewRouter(), st: st}
+	f := &fixture{router: router, reg: reg, st: st}
 	key, err := st.InstanceKey(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.instance = key.PublicKey()
-	f.reg = connections.New(f.router.Serve)
 	f.bus = NewBus(f.reg)
 	if err := f.reg.Open(ctx, st); err != nil {
 		t.Fatal(err)

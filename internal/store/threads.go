@@ -6,6 +6,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/alijdens/shit-observer/internal/store/internal/reviewsdb"
+	"github.com/alijdens/shit-observer/internal/store/internal/sharesdb"
 	"github.com/alijdens/shit-observer/internal/store/internal/threadsdb"
 )
 
@@ -17,7 +19,13 @@ const (
 	Agent Author = "agent"
 	// Device is a paired browser reporting a block it couldn't draw, never the owner's words.
 	Device Author = "device"
+	// GuestAuthor is a Guest of the review, never the owner's words.
+	GuestAuthor Author = "guest"
 )
+
+// Authors are all there are. Tests hold what tells them apart to each of them, so a new one is never taken for
+// the owner.
+var Authors = []Author{Owner, Agent, Device, GuestAuthor}
 
 // ThreadKind says what a thread is about.
 type ThreadKind string
@@ -44,6 +52,22 @@ type DeviceRef struct {
 	ID          string
 	Description string
 }
+
+// GuestRef is a guest as it was when it wrote.
+type GuestRef struct {
+	// ID is the Guest's, empty once that guest is gone.
+	ID string
+	// Name is the one the comment came with, which proves nothing.
+	Name string
+}
+
+// SentBy says how a guest's comment was sent to the agent.
+type SentBy string
+
+const (
+	SentByOwner   SentBy = "owner"
+	SentOnArrival SentBy = "arrival"
+)
 
 // Anchor is the passage a thread was made on: a range of a doc version's markdown source, in UTF-16
 // code units, and the source text in it.
@@ -84,11 +108,22 @@ type Comment struct {
 	Author    Author
 	Text      string
 	CreatedAt time.Time
-	// PickedUpAt is when the review's agent picked up an owner or device comment; zero until then, and
-	// for agent comments.
+	// PickedUpAt is when the review's agent picked up an owner, device or sent guest comment; zero until
+	// then, and for agent comments.
 	PickedUpAt time.Time
 	// Device is a device comment's writer; zero for the others.
 	Device DeviceRef
+	// Guest is a guest's comment's writer; zero for the others.
+	Guest GuestRef
+	// SentAt and SentBy say when and how a guest's comment was sent to the agent; zero while it is Waiting,
+	// and for the others.
+	SentAt time.Time
+	SentBy SentBy
+}
+
+// Waiting is whether c is a guest's comment the agent wasn't sent, which to the agent doesn't exist.
+func (c Comment) Waiting() bool {
+	return c.Author == GuestAuthor && c.SentAt.IsZero()
 }
 
 // PlacementState says how a thread's passage in a doc version differs from the one the thread was made
@@ -118,25 +153,31 @@ type Placement struct {
 // CreateThread starts a thread on a file of the review with the first comment of author, the owner or
 // the agent.
 func (s *Store) CreateThread(ctx context.Context, handle string, file int64, a Anchor, author Author, text string) (Thread, error) {
-	return s.createThread(ctx, handle, file, CommentThread, a, author, DeviceRef{}, text, nil)
+	return s.createThread(ctx, handle, file, CommentThread, a, writer{author: author}, text, nil)
+}
+
+// CreateGuestThread starts a thread on a file of the review with the first comment of guest g, which waits.
+func (s *Store) CreateGuestThread(ctx context.Context, handle string, file int64, a Anchor, g GuestRef, text string) (Thread, error) {
+	return s.createThread(ctx, handle, file, CommentThread, a, writer{author: GuestAuthor, guest: g}, text, nil)
 }
 
 // CreateRenderProblem starts a render-problem thread on a file of the review with the report of the
 // device that couldn't draw the block a anchors.
 func (s *Store) CreateRenderProblem(ctx context.Context, handle string, file int64, a Anchor, d DeviceRef, report string) (Thread, error) {
-	return s.createThread(ctx, handle, file, RenderProblem, a, Device, d, report, nil)
+	return s.createThread(ctx, handle, file, RenderProblem, a, writer{author: Device, device: d}, report, nil)
 }
 
 // CreateEditConflict starts an edit-conflict thread on a file of the review, on the passage a anchors when
 // the edit conflicted, holding its texts and no comment; a's quote is c.Theirs.
 func (s *Store) CreateEditConflict(ctx context.Context, handle string, file int64, a Anchor, c ConflictTexts) (Thread, error) {
-	return s.createThread(ctx, handle, file, EditConflict, a, "", DeviceRef{}, "", &c)
+	return s.createThread(ctx, handle, file, EditConflict, a, writer{}, "", &c)
 }
 
-// createThread starts a thread of kind on file with author's first comment, text, or with none for an
+// createThread starts a thread of kind on file with by's first comment, text, or with none for an
 // edit conflict, which holds conflict. It returns ErrNotFound for a file the review doesn't hold.
-func (s *Store) createThread(ctx context.Context, handle string, file int64, kind ThreadKind, a Anchor, author Author, reporter DeviceRef, text string, conflict *ConflictTexts) (Thread, error) {
+func (s *Store) createThread(ctx context.Context, handle string, file int64, kind ThreadKind, a Anchor, by writer, text string, conflict *ConflictTexts) (Thread, error) {
 	var t Thread
+	reporter := by.device
 	err := s.tx(ctx, func(q queries) error {
 		r, err := s.useReview(ctx, q, handle)
 		if err != nil {
@@ -172,7 +213,7 @@ func (s *Store) createThread(ctx context.Context, handle string, file int64, kin
 		if conflict != nil {
 			return nil
 		}
-		c, err := insertComment(ctx, q, id, author, reporter, text, now)
+		c, err := insertComment(ctx, q, id, by, text, now)
 		t.Comments = []Comment{c}
 		return err
 	})
@@ -202,12 +243,21 @@ func (s *Store) OpenRenderProblemAt(ctx context.Context, handle string, version,
 // Threads lists the threads on a file of the review with their comments, oldest first, for a device or an
 // agent: it records that the review was used.
 func (s *Store) Threads(ctx context.Context, handle string, file int64) ([]Thread, error) {
+	return s.listThreads(ctx, handle, file, s.useReview)
+}
+
+// PeekThreads is Threads for a guest, whose reading is no use of the review: it records none.
+func (s *Store) PeekThreads(ctx context.Context, handle string, file int64) ([]Thread, error) {
+	return s.listThreads(ctx, handle, file, getReview)
+}
+
+func (s *Store) listThreads(ctx context.Context, handle string, file int64, review func(context.Context, queries, string) (reviewsdb.Review, error)) ([]Thread, error) {
 	var (
 		rows     []threadsdb.ListThreadsRow
 		comments []threadsdb.Comment
 	)
 	err := s.tx(ctx, func(q queries) error {
-		r, err := s.useReview(ctx, q, handle)
+		r, err := review(ctx, q, handle)
 		if err != nil {
 			return err
 		}
@@ -282,15 +332,20 @@ func thread(row threadsdb.ListThreadsRow, comments []threadsdb.Comment) Thread {
 
 // AddComment adds a comment by the owner or the agent to a thread of the review.
 func (s *Store) AddComment(ctx context.Context, handle string, threadID int64, author Author, text string) (Comment, error) {
-	return s.addComment(ctx, handle, threadID, author, DeviceRef{}, text)
+	return s.addComment(ctx, handle, threadID, writer{author: author}, text)
+}
+
+// AddGuestComment adds the comment of guest g, which waits, to a thread of the review.
+func (s *Store) AddGuestComment(ctx context.Context, handle string, threadID int64, g GuestRef, text string) (Comment, error) {
+	return s.addComment(ctx, handle, threadID, writer{author: GuestAuthor, guest: g}, text)
 }
 
 // AddReport adds device d's report to a thread of the review.
 func (s *Store) AddReport(ctx context.Context, handle string, threadID int64, d DeviceRef, report string) (Comment, error) {
-	return s.addComment(ctx, handle, threadID, Device, d, report)
+	return s.addComment(ctx, handle, threadID, writer{author: Device, device: d}, report)
 }
 
-func (s *Store) addComment(ctx context.Context, handle string, threadID int64, author Author, d DeviceRef, text string) (Comment, error) {
+func (s *Store) addComment(ctx context.Context, handle string, threadID int64, by writer, text string) (Comment, error) {
 	var c Comment
 	err := s.tx(ctx, func(q queries) error {
 		r, err := s.useReview(ctx, q, handle)
@@ -300,7 +355,7 @@ func (s *Store) addComment(ctx context.Context, handle string, threadID int64, a
 		if err := threadInReview(ctx, q, threadID, r.ID); err != nil {
 			return err
 		}
-		c, err = insertComment(ctx, q, threadID, author, d, text, s.now())
+		c, err = insertComment(ctx, q, threadID, by, text, s.now())
 		return err
 	})
 	return c, err
@@ -338,8 +393,8 @@ func (s *Store) setResolved(ctx context.Context, handle string, threadID int64, 
 	return changed, err
 }
 
-// CommentsNotPickedUp lists the review's owner and device comments its agent hasn't picked up, oldest
-// first. It is the agent's read, and records that the review was
+// CommentsNotPickedUp lists the review's owner, device and sent guest comments its agent hasn't picked up,
+// oldest first. It is the agent's read, and records that the review was
 // used.
 func (s *Store) CommentsNotPickedUp(ctx context.Context, handle string) ([]Comment, error) {
 	var rows []threadsdb.Comment
@@ -361,9 +416,9 @@ func (s *Store) CommentsNotPickedUp(ctx context.Context, handle string) ([]Comme
 	return out, nil
 }
 
-// MarkPickedUp records that the review's agent picked up the given owner or device comments, and
-// returns the ids of those that weren't picked up before. Ids of other reviews' comments, agent comments
-// and unknown ids are ignored.
+// MarkPickedUp records that the review's agent picked up the given owner, device or sent guest comments,
+// and returns the ids of those that weren't picked up before. Ids of other reviews' comments, agent
+// comments, waiting ones and unknown ids are ignored.
 func (s *Store) MarkPickedUp(ctx context.Context, handle string, commentIDs []int64) ([]int64, error) {
 	var marked []int64
 	err := s.tx(ctx, func(q queries) error {
@@ -384,6 +439,44 @@ func (s *Store) MarkPickedUp(ctx context.Context, handle string, commentIDs []in
 		return nil
 	})
 	return marked, err
+}
+
+// SendGuestComment records that a guest's comment of the review was sent to its agent, by the owner or on
+// arrival, and reports whether it was waiting: one sent before keeps when and how it was. It returns ErrNotFound
+// for an id that isn't a guest's comment of the review.
+func (s *Store) SendGuestComment(ctx context.Context, handle string, id int64, by SentBy) (bool, error) {
+	sent := false
+	err := s.tx(ctx, func(q queries) error {
+		r, err := s.useReview(ctx, q, handle)
+		if err != nil {
+			return err
+		}
+		n, err := q.threads.SendGuestComment(ctx, threadsdb.SendGuestCommentParams{SentAt: nullMS(s.now()), SentBy: nullString(string(by), true), ID: id, ReviewID: r.ID})
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			sent = true
+			return nil
+		}
+		ok, err := q.threads.GuestCommentInReview(ctx, threadsdb.GuestCommentInReviewParams{ID: id, ReviewID: r.ID})
+		if err == nil && !ok {
+			return ErrNotFound
+		}
+		return err
+	})
+	return sent, err
+}
+
+// WaitingComments returns how many guests' comments of the review wait for the owner to send them.
+func (s *Store) WaitingComments(ctx context.Context, handle string) (int, error) {
+	q := s.queries(ctx)
+	r, err := getReview(ctx, q, handle)
+	if err != nil {
+		return 0, err
+	}
+	n, err := q.threads.CountWaitingComments(ctx, r.ID)
+	return int(n), err
 }
 
 // ConflictsNotPickedUp lists the ids of the review's edit-conflict threads its agent hasn't picked up,
@@ -427,13 +520,17 @@ func (s *Store) MarkConflictsPickedUp(ctx context.Context, handle string, thread
 	return marked, err
 }
 
-// ReviewContent is how much a review holds, which the bounds on what devices add go by.
+// ReviewContent is how much a review holds, which the bounds on what devices and guests add go by.
 type ReviewContent struct {
-	Threads int64
+	// Threads are those a guest didn't open, and GuestThreads those one did.
+	Threads, GuestThreads int64
 	// DeviceBytes are the UTF-8 bytes of the owner's comments and devices' reports, of the quotes of the
-	// threads whose first comment isn't the agent's, of the new texts of the owner's doc edits, and of
+	// threads whose first comment is one of those, of the new texts of the owner's doc edits, and of
 	// the texts of edit conflicts.
 	DeviceBytes int64
+	// GuestBytes are the UTF-8 bytes of guests' comments, of the names they came with and of the quotes of
+	// the threads guests opened.
+	GuestBytes int64
 }
 
 // ReviewContent returns how much the review holds, or ErrNotFound.
@@ -444,9 +541,14 @@ func (s *Store) ReviewContent(ctx context.Context, handle string) (ReviewContent
 		return ReviewContent{}, err
 	}
 	var out ReviewContent
-	if out.Threads, err = q.threads.CountReviewThreads(ctx, r.ID); err != nil {
+	all, err := q.threads.CountReviewThreads(ctx, r.ID)
+	if err != nil {
 		return ReviewContent{}, err
 	}
+	if out.GuestThreads, err = q.threads.CountGuestThreads(ctx, r.ID); err != nil {
+		return ReviewContent{}, err
+	}
+	out.Threads = all - out.GuestThreads
 	comments, err := q.threads.DeviceCommentBytes(ctx, r.ID)
 	if err != nil {
 		return ReviewContent{}, err
@@ -464,20 +566,50 @@ func (s *Store) ReviewContent(ctx context.Context, handle string) (ReviewContent
 		return ReviewContent{}, err
 	}
 	out.DeviceBytes = comments + quotes + edits + conflicts
+	guests, err := q.threads.GuestCommentBytes(ctx, r.ID)
+	if err != nil {
+		return ReviewContent{}, err
+	}
+	guestQuotes, err := q.threads.GuestQuoteBytes(ctx, r.ID)
+	if err != nil {
+		return ReviewContent{}, err
+	}
+	out.GuestBytes = guests + guestQuotes
 	return out, nil
 }
 
-// ThreadComments returns how many comments a thread of the review has, or ErrNotFound.
-func (s *Store) ThreadComments(ctx context.Context, handle string, threadID int64) (int64, error) {
+// ThreadComments returns how many comments a thread of the review has from guests, and how many from
+// everyone else, or ErrNotFound.
+func (s *Store) ThreadComments(ctx context.Context, handle string, threadID int64) (guests, others int64, err error) {
 	q := s.queries(ctx)
 	r, err := getReview(ctx, q, handle)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	if err := threadInReview(ctx, q, threadID, r.ID); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return q.threads.CountThreadComments(ctx, threadID)
+	n, err := q.threads.CountThreadComments(ctx, threadID)
+	return n.FromGuests, n.FromRest, err
+}
+
+// LastGuestNames returns the name each guest of the review last commented under in it, by the guest's ID,
+// those who did.
+func (s *Store) LastGuestNames(ctx context.Context, handle string) (map[string]string, error) {
+	q := s.queries(ctx)
+	r, err := getReview(ctx, q, handle)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.threads.ListLatestGuestNames(ctx, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(rows))
+	for _, g := range rows {
+		out[g.GuestID.String] = g.GuestName.String
+	}
+	return out, nil
 }
 
 // SetPlacement stores where a thread of the review is in a doc version, replacing what was stored for
@@ -572,23 +704,36 @@ func threadInReview(ctx context.Context, q queries, threadID, reviewID int64) er
 	return nil
 }
 
-// insertComment adds a comment by author; d is the device of a device comment, and ignored otherwise.
-func insertComment(ctx context.Context, q queries, threadID int64, author Author, d DeviceRef, text string, now time.Time) (Comment, error) {
-	if author != Device {
-		d = DeviceRef{}
-	}
+// writer is who a comment is from: its author, with the device of a Device and the guest of a GuestAuthor.
+type writer struct {
+	author Author
+	device DeviceRef
+	guest  GuestRef
+}
+
+// insertComment adds by's comment, and keeps the name of a guest's for LetInAlways's record of them.
+func insertComment(ctx context.Context, q queries, threadID int64, by writer, text string, now time.Time) (Comment, error) {
 	id, err := q.threads.InsertComment(ctx, threadsdb.InsertCommentParams{
 		ThreadID:          threadID,
-		Author:            string(author),
+		Author:            string(by.author),
 		Body:              text,
 		CreatedAt:         ms(now),
-		DeviceID:          nullString(d.ID, author == Device),
-		DeviceDescription: nullString(d.Description, author == Device),
+		DeviceID:          nullString(by.device.ID, by.author == Device),
+		DeviceDescription: nullString(by.device.Description, by.author == Device),
+		GuestID:           nullString(by.guest.ID, by.guest.ID != ""),
+		GuestName:         nullString(by.guest.Name, by.guest.Name != ""),
 	})
 	if err != nil {
 		return Comment{}, err
 	}
-	return Comment{ID: id, ThreadID: threadID, Author: author, Text: text, CreatedAt: fromMS(ms(now)), Device: d}, nil
+	if by.author == GuestAuthor {
+		if err := q.shares.SetAlwaysLetInCommentedAs(ctx, sharesdb.SetAlwaysLetInCommentedAsParams{
+			CommentedAs: nullString(by.guest.Name, true), Guest: by.guest.ID,
+		}); err != nil {
+			return Comment{}, err
+		}
+	}
+	return Comment{ID: id, ThreadID: threadID, Author: by.author, Text: text, CreatedAt: fromMS(ms(now)), Device: by.device, Guest: by.guest}, nil
 }
 
 func comment(c threadsdb.Comment) Comment {
@@ -600,6 +745,9 @@ func comment(c threadsdb.Comment) Comment {
 		CreatedAt:  fromMS(c.CreatedAt),
 		PickedUpAt: fromNullMS(c.PickedUpAt),
 		Device:     DeviceRef{ID: c.DeviceID.String, Description: c.DeviceDescription.String},
+		Guest:      GuestRef{ID: c.GuestID.String, Name: c.GuestName.String},
+		SentAt:     fromNullMS(c.SentAt),
+		SentBy:     SentBy(c.SentBy.String),
 	}
 }
 

@@ -17,6 +17,10 @@ type Comment struct {
 	PickedUpAt        sql.NullInt64
 	DeviceID          sql.NullString
 	DeviceDescription sql.NullString
+	GuestID           sql.NullString
+	GuestName         sql.NullString
+	SentAt            sql.NullInt64
+	SentBy            sql.NullString
 }
 
 type Passage struct {

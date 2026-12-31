@@ -1,0 +1,115 @@
+{
+  "comment": "The images a doc embeds, by their links as the page names them, which is how a guest asks for one: the page and the instance both find them, the page in the doc it rendered. Each case lists those its doc embeds, each once, in order. A data: URL names no file and isn't listed. A remote image is, though the page asks for none.",
+  "cases": [
+    {
+      "name": "an image, and a link to one",
+      "doc": "![a](a.png) [b](b.png)",
+      "images": ["a.png"]
+    },
+    {
+      "name": "in a link, a heading, a list, a quote and a task",
+      "doc": "[![a](a.png)](b.png)\n\n# ![c](c.png)\n\n- ![d](d.png)\n\n> ![e](e.png)\n\n- [x] ![f](f.png)",
+      "images": ["a.png", "c.png", "d.png", "e.png", "f.png"]
+    },
+    {
+      "name": "in a table, whose cells escape a pipe",
+      "doc": "| a |\n|---|\n| ![a](a\\|b.png) |",
+      "images": ["a%7Cb.png"]
+    },
+    {
+      "name": "by reference, defined anywhere",
+      "doc": "![a][ref] ![Ref] ![b][none]\n\n[ref]: <a b.png> \"t\"\n[other]: other.png",
+      "images": ["a%20b.png"]
+    },
+    {
+      "name": "a link as the page encodes it",
+      "doc": "![](<a b.png>) ![](é.png) ![](x&amp;y.png) ![](a\\_b.png) ![](100%.png) ![](%2e%2e/a%20b.png)",
+      "images": ["a%20b.png", "%C3%A9.png", "x&y.png", "a_b.png", "100%25.png", "%2e%2e/a%20b.png"]
+    },
+    {
+      "name": "absolute, home, remote, with a query and a fragment, and a data: URL",
+      "doc": "![](/a.png) ![](~/b.png) ![](https://example.com/c.png) ![](d.png?x=1#y) ![](data:image/png;base64,iVBO)",
+      "images": ["/a.png", "~/b.png", "https://example.com/c.png", "d.png?x=1#y"]
+    },
+    {
+      "name": "raw HTML",
+      "doc": "<img src=\"a b.png\">\n\ntext <IMG alt=x SRC='b.png'/> <img src=c&amp;d.png> <img\nsrc=\"e.png\">\n\n<p><img src=\"f.png\" src=\"g.png\"></p>\n\n<img src=\"\"> <img alt=\"h.png\"> <img src=\" DATA:image/png;base64,iVBO\">",
+      "images": ["a b.png", "b.png", "c&d.png", "e.png", "f.png"]
+    },
+    {
+      "name": "raw HTML around markdown",
+      "doc": "<details><summary>More</summary>\n\n![a](a.png)\n\n</details>\n\n<div>\n![b](b.png)\n</div>",
+      "images": ["a.png"]
+    },
+    {
+      "name": "a picture's own image, and none of its sources",
+      "doc": "<picture><source srcset=\"a.png\"><img src=\"b.png\" srcset=\"c.png 2x\"></picture>",
+      "images": ["b.png"]
+    },
+    {
+      "name": "HTML's other name for an image, but not SVG's",
+      "doc": "<image src=\"a.png\"> <svg><image href=\"b.png\" src=\"c.png\"/></svg>",
+      "images": ["a.png"]
+    },
+    {
+      "name": "in the text of a page without scripts",
+      "doc": "<noscript><img src=\"a.png\"></noscript>",
+      "images": ["a.png"]
+    },
+    {
+      "name": "in code",
+      "doc": "`![a](a.png)` ``<img src=\"b.png\">``\n\n```\n![c](c.png)\n<img src=\"d.png\">\n```\n\n    ![e](e.png)\n\n<pre><code>&lt;img src=\"f.png\"&gt;</code></pre>",
+      "images": []
+    },
+    {
+      "name": "in a comment, closed or not",
+      "doc": "Text <!-- ![a](a.png) <img src=\"b.png\"> --> ![c](c.png)\n\n> <!-- <img src=\"d.png\">\n\n![e](e.png)\n\n<!--\n<img src=\"f.png\">",
+      "images": ["c.png", "e.png"]
+    },
+    {
+      "name": "in text",
+      "doc": "a.png \\![b](b.png) !\\[c](c.png) &lt;img src=\"d.png\"> \\<img src=\"e.png\"> ! [f](f.png) https://example.com/g.png",
+      "images": []
+    },
+    {
+      "name": "in another image's text, or an attribute",
+      "doc": "![a ![b](b.png)](a.png \"![c](c.png)\") <img alt=\"<img src='d.png'>\" src=\"e.png\"> <b title=\"<img src='f.png'>\">",
+      "images": ["a.png", "e.png"]
+    },
+    {
+      "name": "in what never shows",
+      "doc": "<template><img src=\"a.png\"></template> <select><option><img src=\"b.png\"></option></select>\n\n<script>\n\"<img src='c.png'>\"\n</script>\n\n<textarea>\n<img src=\"d.png\">\n</textarea>\n\n<style>/* <img src=\"e.png\"> */</style>",
+      "images": []
+    },
+    {
+      "name": "a tag left open",
+      "doc": "<div><img src=\"a.png\"\n\n![b](b.png) \">",
+      "images": ["b.png"]
+    },
+    {
+      "name": "in a footnote, once the text has it",
+      "doc": "a[^1]\n\n[^1]: ![a](a.png)\n[^2]: ![b](b.png)",
+      "images": ["a.png"]
+    },
+    {
+      "name": "in the frontmatter",
+      "doc": "---\nlogo: \"![a](a.png)\"\nhtml: <img src=\"b.png\">\n---\n![c](c.png)",
+      "images": ["c.png"]
+    },
+    {
+      "name": "under a rule that opens no frontmatter",
+      "doc": "---\n![a](a.png)",
+      "images": ["a.png"]
+    },
+    {
+      "name": "with Windows' line ends, and old Macs'",
+      "doc": "---\r\nlogo: ![a](a.png)\r\n---\r\n![b](b.png)\r\n\r\n![c](c.png)\r\r- ![d](d.png)",
+      "images": ["b.png", "c.png", "d.png"]
+    },
+    {
+      "name": "with a byte order mark, and lines ended by a lone return",
+      "doc": "\ufeff---\rlogo: ![a](a.png)\r---\r![b](b.png)",
+      "images": ["b.png"]
+    }
+  ]
+}

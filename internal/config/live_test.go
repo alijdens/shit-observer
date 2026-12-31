@@ -450,13 +450,89 @@ func TestWhoChangesEachSetting(t *testing.T) {
 		got  []string
 		want []string
 	}{
-		{"a browser", BrowserSettingNames(), []string{merges}},
-		{"the terminal alone", TerminalSettingNames(), []string{"files.open", "files.ask", "files.open_outside", "files.allow"}},
+		{"a browser", BrowserSettingNames(), []string{merges, OwnerName}},
+		{"the terminal alone", TerminalSettingNames(), []string{ApproveGuests, SendGuestComments, "files.open", "files.ask", "files.open_outside", "files.allow"}},
 		{"the file alone", names(byFile), []string{"data_dir", "port", "relay", "update.check"}},
 	} {
 		if !slices.Equal(tc.got, tc.want) {
 			t.Errorf("%s changes %q, want %q", tc.who, tc.got, tc.want)
 		}
+	}
+}
+
+// terminalHelp is what help says of name, a setting of the terminal's, on one line.
+func terminalHelp(t *testing.T, name string) string {
+	t.Helper()
+	for _, h := range TerminalSettingsHelp() {
+		if h.Name == name {
+			return strings.ReplaceAll(h.About, "\n", " ")
+		}
+	}
+	t.Fatalf("%s isn't in the help", name)
+	return ""
+}
+
+// The owner is asked about guests unless the terminal or the file says otherwise, and the help says why.
+func TestApproveGuestsSetting(t *testing.T) {
+	const content = "[sharing]\napprove_guests = true\n"
+	l, path := live(t, content)
+	if err := l.SetBrowserSetting(ApproveGuests, false); !errors.Is(err, ErrUnknownSetting) {
+		t.Errorf("a browser's = %v, want ErrUnknownSetting", err)
+	}
+	if err := l.SetSetting(ApproveGuests, "no"); !errors.Is(err, ErrWrongSettingType) {
+		t.Errorf("a text = %v, want ErrWrongSettingType", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != content || !l.Config().Guests.Approve {
+		t.Errorf("file = %q, running value %v: want both unchanged", got, l.Config().Guests.Approve)
+	}
+	if err := l.SetSetting(ApproveGuests, false); err != nil || l.Config().Guests.Approve {
+		t.Errorf("SetSetting = %v, running value %v: want it off", err, l.Config().Guests.Approve)
+	}
+	if c, err := Load(path); err != nil || c.Guests.Approve {
+		t.Errorf("the file has %v (%v), want it off", c.Guests.Approve, err)
+	}
+	if about := terminalHelp(t, ApproveGuests); !strings.Contains(about, "It's on because links get forwarded") {
+		t.Errorf("the help is %q, want why it's on", about)
+	}
+}
+
+// A browser is refused every setting but its own, with a value the setting takes.
+func TestABrowserChangesNoSettingButItsOwn(t *testing.T) {
+	env(t)
+	l, path := live(t, "# mine\n")
+	for _, s := range settings {
+		if s.by == byBrowser {
+			continue
+		}
+		def, err := s.def()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range []any{def, s.example.value} {
+			if err := l.SetBrowserSetting(s.name(), v); !errors.Is(err, ErrUnknownSetting) {
+				t.Errorf("a browser's %s = %v: %v, want ErrUnknownSetting", s.name(), v, err)
+			}
+		}
+	}
+	if got, _ := os.ReadFile(path); string(got) != "# mine\n" {
+		t.Errorf("file = %q, want it unchanged", got)
+	}
+}
+
+// Guests' comments wait for the owner unless the terminal or the file says otherwise, and the help says why.
+func TestSendGuestCommentsSetting(t *testing.T) {
+	l, path := live(t, "")
+	if l.Config().Guests.SendComments {
+		t.Error("guests' comments are sent on arrival by default")
+	}
+	if err := l.SetSetting(SendGuestComments, true); err != nil || !l.Config().Guests.SendComments {
+		t.Errorf("SetSetting = %v, running value %v: want it on", err, l.Config().Guests.SendComments)
+	}
+	if c, err := Load(path); err != nil || !c.Guests.SendComments {
+		t.Errorf("the file has %v (%v), want it on", c.Guests.SendComments, err)
+	}
+	if about := terminalHelp(t, SendGuestComments); !strings.Contains(about, "It's off because anyone with a review's link could then steer the agent") {
+		t.Errorf("the help is %q, want why it's off", about)
 	}
 }
 
@@ -540,7 +616,7 @@ func TestSettingsHelp(t *testing.T) {
 	home := env(t)
 	want := []SettingHelp{
 		{Name: "test.patterns", About: "What it does.", Takes: listKind.takes(), Default: `["x"]`,
-			Example: `["a", "b"]`, ExampleLines: "[test]\npatterns = [\"a\", \"b\"]", ExampleDoes: "do it to both"},
+			Example: `["a", "b"]`, ExampleArg: `["a", "b"]`, ExampleLines: "[test]\npatterns = [\"a\", \"b\"]", ExampleDoes: "do it to both"},
 		{Name: "test.on", About: "Another.", Takes: "true or false", Default: "true"},
 	}
 	before := len(TerminalSettingsHelp())

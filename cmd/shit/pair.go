@@ -414,8 +414,34 @@ func revokeDevice(ctx context.Context, stdout io.Writer, id string) error {
 	if res.JSON200 == nil {
 		return refusal(res.JSON404, nil, res.Status(), res.Body)
 	}
-	_, err = fmt.Fprintf(stdout, "Revoked: %s (%s)\n", res.JSON200.Description, res.JSON200.Id)
-	return err
+	return printRevocation(stdout, *res.JSON200)
+}
+
+// count is n of what noun names, such as "1 review" or "2 reviews".
+func count(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return fmt.Sprintf("%d %s", n, noun)
+}
+
+func printRevocation(w io.Writer, r api.Revocation) error {
+	for _, d := range r.Devices {
+		if _, err := fmt.Fprintf(w, "Revoked: %s (%s)\n", d.Description, d.Id); err != nil {
+			return err
+		}
+	}
+	if r.StoppedShares > 0 {
+		if _, err := fmt.Fprintf(w, "Stopped sharing: %s\n", count(r.StoppedShares, "review")); err != nil {
+			return err
+		}
+	}
+	if r.ForgottenGuests > 0 {
+		if _, err := fmt.Fprintf(w, "No longer always let in: %s\n", count(r.ForgottenGuests, "guest")); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func revokeAllDevices(ctx context.Context, stdout io.Writer) error {
@@ -430,13 +456,10 @@ func revokeAllDevices(ctx context.Context, stdout io.Writer) error {
 	if res.JSON200 == nil {
 		return fmt.Errorf("revoking the paired browsers: %s %s", res.Status(), res.Body)
 	}
-	for _, d := range res.JSON200.Devices {
-		if _, err := fmt.Fprintf(stdout, "Revoked: %s (%s)\n", d.Description, d.Id); err != nil {
+	if len(res.JSON200.Devices) == 0 {
+		if _, err := io.WriteString(stdout, "No browser was paired with this instance.\n"); err != nil {
 			return err
 		}
 	}
-	if len(res.JSON200.Devices) == 0 {
-		_, err = io.WriteString(stdout, "No browser was paired with this instance.\n")
-	}
-	return err
+	return printRevocation(stdout, *res.JSON200)
 }

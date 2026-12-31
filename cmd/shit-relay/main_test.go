@@ -10,12 +10,14 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -203,6 +205,30 @@ func TestServesTheAppWithTheDaemonsHeaders(t *testing.T) {
 	}
 }
 
+// The relay knows no review, so its page at a review's address is the same for any, and doesn't tell whether the instance
+// is there.
+func TestAReviewsAddressTellsNothing(t *testing.T) {
+	r := start(t)
+	key, id := newID(t)
+	r.register(t, key)
+	_, offline := newID(t)
+	page := func(id, review string) (http.Header, string) {
+		resp := r.get(t, appHost, webserver.ReviewURL("", id, review))
+		body, err := io.ReadAll(resp.Body)
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("a review's address = %s, %v", resp.Status, err)
+		}
+		resp.Header.Del("Date")
+		return resp.Header, string(body)
+	}
+	header, body := page(id, "PUBQAFNG")
+	for what, of := range map[string][2]string{"another review": {id, "NOSUCH"}, "an instance that isn't there": {offline, "PUBQAFNG"}} {
+		if h, b := page(of[0], of[1]); b != body || !maps.EqualFunc(h, header, slices.Equal) {
+			t.Errorf("the address of %s answers %v %q, want %v %q", what, h, b, header, body)
+		}
+	}
+}
+
 // A page without a line leads to the latest, but a line the relay doesn't have leads to the relay's page
 // saying which side to update, with the headers of the app's pages: a page moving to its instance's line
 // would otherwise go round in a loop.
@@ -320,7 +346,7 @@ func TestGuardRefusesOtherHosts(t *testing.T) {
 func TestGuardRefusesBrowserUpgradesFromAnotherOrigin(t *testing.T) {
 	r := start(t)
 	_, id := newID(t)
-	for _, path := range []string{"/i/" + id + "/channel", "/i/" + id + "/pair/channel"} {
+	for _, path := range []string{"/i/" + id + "/channel", "/i/" + id + "/pair/channel", "/i/" + id + "/join/channel"} {
 		for _, origin := range []string{"", "https://evil.example", "http://app.shit.observer", "https://shit.observer"} {
 			_, resp, err := r.dial(t, path, origin)
 			if err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
@@ -379,7 +405,7 @@ func TestLogHoldsTotalsButNoInstanceIDsOrClientIPs(t *testing.T) {
 	if !strings.Contains(log, `msg="relay listening" addr=`+r.addr+" ") {
 		t.Errorf("no startup line with the bound address %s in the log:\n%s", r.addr, log)
 	}
-	want := "control_connections=1 channel_connections=1 pairing_connections=1 bytes_from_browsers=5 bytes_to_browsers=2"
+	want := "control_connections=1 channel_connections=1 pairing_connections=1 join_connections=0 bytes_from_browsers=5 bytes_to_browsers=2"
 	if !strings.Contains(log, `msg="relay totals" `+want) {
 		t.Errorf("no totals line with %s in the log:\n%s", want, log)
 	}
@@ -431,6 +457,23 @@ func TestFlagsSetTheLimitsAndWhereClientIPsComeFrom(t *testing.T) {
 	}
 	if strings.Contains(log, "192.0.2.") || strings.Contains(log, id) {
 		t.Errorf("the log names a client or an instance:\n%s", log)
+	}
+}
+
+// Each limit of joins has a flag, which reaches that limit alone.
+func TestFlagsSetTheJoinLimits(t *testing.T) {
+	f, err := parseFlags([]string{
+		"--joins-per-ip", "1", "--open-joins-per-ip", "2", "--join-bytes-per-ip", "3",
+		"--joins-per-instance", "4", "--waiting-joins-per-instance", "5", "--join-bytes", "6",
+	}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := relay.DefaultLimits()
+	want.JoinsPerIP, want.OpenJoinsPerIP, want.JoinBytesPerIP = 1, 2, 3
+	want.JoinsPerInstance, want.WaitingJoinsPerInstance, want.JoinBytes = 4, 5, 6
+	if f.limits != want {
+		t.Errorf("limits %+v, want %+v", f.limits, want)
 	}
 }
 

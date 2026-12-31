@@ -11,7 +11,7 @@ import type { Code, Nodes as MdastNodes, Yaml } from 'mdast';
 import { defaultHandlers, toHast, type State } from 'mdast-util-to-hast';
 import { VFile } from 'vfile';
 
-import { fenceLines, parseDoc } from '../docMarkdown';
+import { fenceLines, headingText, parseDoc } from '../docMarkdown';
 import { propertiesView, readProperties, type CardPart } from './properties';
 import { SourceMap, type BlockSource, type Segment, type SourceRange, type TextSource } from './sourceMap';
 
@@ -187,13 +187,6 @@ export function slug(text: string): string {
     .replace(/ /g, '-');
 }
 
-// The text of a heading as it reads: its raw HTML tags and images' alt text are no part of it.
-function plainText(n: MdastNodes): string {
-  if (n.type === 'text' || n.type === 'inlineCode') return n.value;
-  if (n.type === 'html' || n.type === 'image') return '';
-  return 'children' in n ? n.children.map(plainText).join('') : '';
-}
-
 // Each heading's id, without ID_PREFIX, by where it starts in the source: a repeated slug gets -1, -2 and so
 // on, skipping any another heading already has, as GitHub's.
 function headingIds(mdast: MdastNodes): Map<number, string> {
@@ -202,7 +195,7 @@ function headingIds(mdast: MdastNodes): Map<number, string> {
   const walk = (n: MdastNodes) => {
     const at = range(n);
     if (at && n.type === 'heading') {
-      const base = slug(plainText(n));
+      const base = slug(headingText(n));
       let id = base;
       while (seen.has(id)) {
         const count = seen.get(base)! + 1;

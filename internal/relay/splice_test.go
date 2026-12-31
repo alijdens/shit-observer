@@ -161,6 +161,7 @@ func TestBrowserReachesTheInstanceThroughItsDialBack(t *testing.T) {
 	}{
 		{"/channel", relayv1.Incoming_KIND_CHANNEL},
 		{"/pair/channel", relayv1.Incoming_KIND_PAIRING},
+		{"/join/channel", relayv1.Incoming_KIND_JOIN},
 	}
 	for _, tc := range cases {
 		t.Run(tc.path, func(t *testing.T) {

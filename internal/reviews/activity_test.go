@@ -6,7 +6,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/alijdens/shit-observer/internal/channel/channeltest"
 	appv1 "github.com/alijdens/shit-observer/internal/protogen/shit/app/v1"
+	channelv1 "github.com/alijdens/shit-observer/internal/protogen/shit/channel/v1"
 )
 
 // activity records what OnActivity reports.
@@ -32,6 +34,37 @@ func wantActivity(t *testing.T, acts chan Activity, what string, want ...Activit
 	if !slices.Equal(got, want) {
 		t.Errorf("%s: activity %+v, want %+v", what, got, want)
 	}
+}
+
+func TestSomeoneStartingToWaitIsActivity(t *testing.T) {
+	h := newJoinHarness(t)
+	other, otherLink := h.also(t, "docs/other.md")
+	acts := h.activity()
+	b := channeltest.NewBrowser(t)
+	h.join(t, b, "")
+	wantActivity(t, acts, "opening the link")
+	asking := h.asks(t, h.handle, h.link, b)
+	wantActivity(t, acts, "asking", Activity{Handle: h.handle, Asked: true})
+	h.join(t, b, "Ana")
+	h.join(t, b, "")
+	h.join(t, b, "Bea")
+	wantActivity(t, acts, "asking again, and another name")
+
+	asking.Name = "Bea"
+	h.owner.answer(t, h.handle, asking, always)
+	h.wantStanding(t, "always let in", otherLink, b, channelv1.JoinAnswer_STANDING_IN)
+	h.svc.asksOwner = func() bool { return false }
+	if a := h.joinBy(t, otherLink, channeltest.NewBrowser(t), "Cy"); a.GetStanding() != channelv1.JoinAnswer_STANDING_IN {
+		t.Errorf("asking with the owner not asked = %v, want it in", a)
+	}
+	wantActivity(t, acts, "let in without asking")
+
+	h.svc.asksOwner = func() bool { return true }
+	denies := channeltest.NewBrowser(t)
+	h.owner.answer(t, other, h.asks(t, other, otherLink, denies), denied)
+	wantActivity(t, acts, "asking into another", Activity{Handle: other, Asked: true})
+	h.joinBy(t, otherLink, denies, "Di")
+	wantActivity(t, acts, "asking once denied")
 }
 
 func TestActivityIsTheAgentsRepliesAndNewVersionsOfTheDoc(t *testing.T) {

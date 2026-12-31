@@ -15,9 +15,9 @@ button:is(.list-item, .marker, .notify-switch) {
   font-size: var(--text-ui);
 }
 
-/* ⋯, the version chip and the text size button: pills of the switch's surface, without its border. The
+/* ⋯, the version chip, Share and the text size button: pills of the switch's surface, without its border. The
    padding takes the border's pixel, so each keeps the size it had with one. */
-button:is(.text-size-button, .overflow-button, .version-chip) {
+button:is(.text-size-button, .overflow-button, .version-chip, .share-button) {
   min-height: 2rem;
   padding: calc(0.25rem + 1px) calc(0.75rem + 1px);
   border: 0;
@@ -234,11 +234,97 @@ h1 {
   margin-bottom: 0;
 }
 
+/* The page a share link opens. The names on it are what people typed, one long word included. */
+.join .pair-card {
+  overflow-wrap: anywhere;
+}
+
+/* It takes the focus as the page changes, for a screen reader: there is nothing to press on it. */
+.join h1:focus {
+  outline: none;
+}
+
+.join-form label {
+  display: block;
+  margin: var(--space-5) 0 var(--space-2);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+
+.join-form input {
+  width: 100%;
+  margin-bottom: var(--space-2);
+  padding: 9px 12px;
+  border-color: var(--ink);
+}
+
+.join-form .join-hint {
+  margin-bottom: var(--space-5);
+  color: var(--muted);
+  font-size: var(--text-ui);
+}
+
+.join-form .join-problem {
+  margin-bottom: var(--space-2);
+  color: var(--danger);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+
+.join-form .join-problem:empty {
+  margin: 0;
+}
+
+.join-form button {
+  min-height: 44px;
+  border-color: var(--comment-ink);
+}
+
+.join-form button[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* What a guest whose access ended had written. */
+.unsent h2 {
+  margin: var(--space-5) 0 var(--space-2);
+  font-size: var(--text-base);
+}
+
+.unsent ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.unsent li {
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-field);
+  overflow-wrap: anywhere;
+}
+
+.unsent blockquote {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-ui);
+}
+
+.unsent .unsent-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
 /* The root names the breakpoints the window is under, in rem of its own font size (breakpoints.ts);
    wrapped in :where() so a rule weighs what it would in a media query. */
 :where(:root[data-under~='30rem']) .pair-card {
   margin: var(--space-2) 0;
   padding: var(--space-5) var(--space-4);
+}
+
+:where(:root[data-under~='30rem']) .join-form button {
+  width: 100%;
 }
 
 .app-header {
@@ -344,6 +430,21 @@ h1 {
   color: var(--muted);
 }
 
+/* Whose review a guest reads, whose name may be long. */
+.review-header .shared-by {
+  min-width: 0;
+  max-width: 20rem;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--text-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overflow-shared {
+  overflow-wrap: anywhere;
+}
+
 /* Another file's way back to the file it came from, at the bar's start: a header pill, ← and the file's
    name, cut with an ellipsis before the path it leads from is. */
 .review-header .back {
@@ -447,6 +548,255 @@ h1 {
 
 .notice p {
   margin: 0;
+}
+
+/* Who asks to join (GuestAsks.tsx): one line across the window under the header's, on a phone too. */
+.asks-bar {
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--comment-deep);
+  background: color-mix(in srgb, var(--marker) 22%, var(--surface));
+  font-size: var(--text-ui);
+}
+
+/* The notices below it have the room the header's line gives them without it: in the bar's place, whose height the page
+   scrolls by (asks.ts). */
+.app-header:has(.notice-line) .asks-place:has(.asks-bar) {
+  padding-bottom: var(--space-2);
+}
+
+.asks-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: var(--page-width);
+  min-height: 2.75rem;
+  margin: 0 auto;
+  padding-inline: max(2rem, env(safe-area-inset-left)) max(2rem, env(safe-area-inset-right));
+  white-space: nowrap;
+}
+
+:root:has(.review-body.wide) .asks-line {
+  max-width: var(--page-width-wide);
+}
+
+/* The name is cut before the page's own words are, which are lighter than it. */
+.asks-words {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.asks-name,
+.asks-rest {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.asks-name {
+  flex-shrink: 1000;
+  min-width: 1.5em;
+  font-weight: 700;
+}
+
+/* There the page's words are the longer ones. */
+.asks-words.gone > .asks-name {
+  flex-shrink: 0;
+  max-width: 40%;
+}
+
+/* Beside why an answer was refused, which may be that the name changed, the name is what the owner has to read: the
+   note gives way first, then the page's words, by factors so far apart that not a fraction of a pixel comes off the
+   name before. Details hold the note whole. */
+.asks-line:has(> .asks-note) .asks-name {
+  flex-shrink: 1;
+}
+
+.asks-line:has(> .asks-note) .asks-rest {
+  flex-shrink: 1000000;
+  min-width: 1.5em;
+}
+
+.asks-name:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+.asks-code b {
+  font-family: var(--font-mono);
+}
+
+:is(.asks-code, .asks-more) {
+  flex: none;
+}
+
+:is(.asks-code-word, .asks-more) {
+  color: var(--muted);
+}
+
+.asks-note {
+  flex: 0 1000000 auto;
+  min-width: clamp(0rem, 100vw - 46rem, 3rem);
+  overflow: hidden;
+  color: var(--danger);
+  text-overflow: ellipsis;
+}
+
+.asks-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.asks-line button.asks-details {
+  border-color: transparent;
+}
+
+button.asks-deny {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.asks-line button[aria-disabled='true'] {
+  box-shadow: none;
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Over the page, at the line's end, as ⋯'s panel is. */
+.asks-card {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 0.375rem);
+  right: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 25rem;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - var(--bar-height, 6rem) - var(--space-3));
+  overflow-y: auto;
+  padding: var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  font-size: var(--text-small);
+  white-space: normal;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 4px 16px var(--shadow);
+}
+
+.asks-card:focus {
+  outline: none;
+}
+
+.asks-card:focus-visible {
+  outline: 2px solid var(--ink);
+}
+
+.asks-card p {
+  margin: 0;
+}
+
+.asks-card .guest-hint,
+.asks-sheet .guest-hint {
+  margin-top: 0;
+}
+
+.asks-card .guest-hint p,
+.asks-sheet .guest-hint p {
+  margin-bottom: var(--space-2);
+}
+
+.asks-check bdi {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.asks-code-shown {
+  padding: 0 var(--space-1);
+  border-radius: 4px;
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+}
+
+.asks-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.asks-sheet .asks-meaning {
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.asks-meaning b {
+  color: var(--ink);
+}
+
+.asks-answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+}
+
+.asks-answers button {
+  flex: 1 1 40%;
+  min-height: 44px;
+}
+
+/* In a sheet's title, whose words are all heavy, the page's own are the interface's. */
+.modal-header h2:has(.asks-words) {
+  min-width: 0;
+}
+
+.modal-header :is(.asks-words > span) {
+  font: 400 var(--text-base) / 1.4 var(--font-body);
+}
+
+.modal-header .asks-name {
+  font-weight: inherit;
+}
+
+/* How many ask, beside Shared and in a phone's chip. */
+.asks-count {
+  display: inline-block;
+  min-width: 1.25rem;
+  padding: 0 0.3125rem;
+  border-radius: var(--radius-pill);
+  background: var(--comment-bg);
+  color: var(--comment-ink);
+  font: 700 var(--text-tiny) / 1.25rem var(--font-body);
+  text-align: center;
+}
+
+.version-chip > .asks-count {
+  margin-right: 0.375rem;
+}
+
+/* With the bar there, however short the doc, the page scrolls by its height, which keeps the doc where it was. */
+:root:has(.asks-bar) .page {
+  min-height: 100dvh;
+}
+
+/* The code goes without its word where the line is short, and a refused answer's name without the page's. */
+:where(:root[data-under~='60rem']) :is(.asks-code-word, .asks-line:has(> .asks-note) .asks-rest) {
+  display: none;
+}
+
+/* The note may have no room at all there. */
+:where(:root[data-under~='60rem']) .asks-line:has(> .asks-note) button.asks-details {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+:where(:root[data-under~='40rem']) .asks-line {
+  min-height: 3.25rem;
+  padding-inline: max(1rem, env(safe-area-inset-left)) max(0.5rem, env(safe-area-inset-right));
 }
 
 /* The review's notices, under the bar's line and part of the header, so they stay with it as the doc
@@ -964,10 +1314,38 @@ button.tell-agent {
   transform: translateX(-50%);
 }
 
-.column-box {
+.column-box,
+.column-strip {
   position: absolute;
   left: 0;
   right: 0;
+}
+
+.column-strip {
+  top: 0;
+}
+
+/* How many guests' comments wait for the owner (GuestComments.tsx), over the threads. */
+.guest-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--comment-deep);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--marker) 22%, var(--surface));
+  font-size: var(--text-small);
+}
+
+.guest-strip p {
+  flex: 1 1 9rem;
+  margin: 0;
+}
+
+:is(.sheet, .threads-column.listing) .guest-strip {
+  margin-bottom: var(--space-3);
 }
 
 .threads-column.listing .thread-list {
@@ -1221,7 +1599,7 @@ button.tell-agent {
    always gives the same bar; they leave room for the version chip and, on a desktop, Threads and the
    stepper. A phone folds them all. What the owner reads and
    discusses with least folds first. */
-.overflow-items > :is(.overflow-path, .overflow-state, .overflow-age, .overflow-view) {
+.overflow-items > :is(.overflow-shared, .overflow-path, .overflow-state, .overflow-age, .overflow-view) {
   display: none;
 }
 
@@ -1248,6 +1626,66 @@ button.version-chip {
 .chip-panel {
   right: auto;
   left: 0;
+}
+
+.icon.people {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon.people.shared :is(circle, .body) {
+  fill: currentColor;
+}
+
+/* A phone's chip on a shared review. Centred on the chip's words the icon reads low, the drawing's weight being at
+   its feet: they stand on the words' baseline. */
+.version-chip > .icon.people {
+  margin-right: 0.375rem;
+  vertical-align: -0.15em;
+}
+
+/* As they do beside Share and in the chip's sheet, where a row centres it. */
+:is(.share-button, .chip-item) > .icon.people {
+  translate: 0 -0.09375rem;
+}
+
+/* Share, before ⋯ on a desktop (ShareDialog.tsx). */
+button.share-button {
+  display: inline-flex;
+  /* Level by eye with what the buttons beside it say. */
+  translate: 0 0.0625rem;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.375rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* What opens a dialog from ⋯: Share on a phone, and a guest's name. */
+button.menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  font: inherit;
+  text-align: start;
+}
+
+.menu-item > span:not([aria-hidden]) {
+  flex: 1;
+}
+
+.menu-item .share-muted {
+  display: block;
 }
 
 .chip-menu {
@@ -1568,19 +2006,23 @@ button:is(.unseen, .version-chip.new) {
   cursor: default;
 }
 
+.thread.stepped {
+  border-color: var(--ink);
+}
+
 .thread.active,
 .composer {
   border-color: var(--ink);
   box-shadow: 0 2px 10px var(--shadow);
 }
 
-/* Beside the doc, the open card steps toward it, as a phone's open marker does. A translate, so the cards
-   around it don't reflow. */
+/* Beside the doc, the open card steps toward it, as a phone's open marker does, and so does the card of the thread
+   the mouse is on. A translate, so the cards around it don't reflow. */
 .review-body.wide .thread {
   transition: translate 0.2s ease-out;
 }
 
-.review-body.wide .thread.active {
+.review-body.wide .thread:is(.active, .stepped) {
   translate: -10px 0;
 }
 
@@ -2192,8 +2634,40 @@ button:is(.unseen, .version-chip.new) {
   font-size: var(--text-small);
 }
 
+.comment-meta > :not(.comment-author) {
+  flex: none;
+}
+
+/* On one line: a name too long for it is cut, and what marks it as a guest's or the owner's always shows. */
 .comment-author {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: baseline;
+  min-width: 0;
+  max-width: 100%;
   font-weight: 600;
+}
+
+.author-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.author-tag {
+  flex: none;
+  padding: 0 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: var(--text-xsmall);
+  font-weight: 400;
+}
+
+.toast .author-tag {
+  border-color: currentcolor;
+  color: inherit;
 }
 
 /* The name that starts a comment, not the one before a list row's last comment. */
@@ -2445,6 +2919,15 @@ button:is(.unseen, .version-chip.new) {
   font-style: italic;
 }
 
+.delivery.held {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-2);
+  color: var(--muted);
+}
+
 .agent-working {
   margin-top: 0.5rem;
   font-style: italic;
@@ -2640,6 +3123,32 @@ button:is(.unseen, .version-chip.new) {
   width: max-content;
 }
 
+/* A thread's start by its passage, which the mouse is on (PassageLabel.tsx): over the doc, whose mouse goes through
+   it. */
+.passage-label {
+  position: absolute;
+  z-index: 1;
+  width: max-content;
+  max-width: min(25rem, 100%);
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--ink);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 2px 10px var(--shadow);
+  pointer-events: none;
+}
+
+.review .passage-label-text {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0.1rem 0 0;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--text-ui);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 /* A phone's tap options where the doc takes edits: Comment, then a small button opening a menu of what edits
    it (ThreadsView.tsx, EditMenu), in one row. */
 .comment-button.tap-options {
@@ -2757,6 +3266,537 @@ button:is(.unseen, .version-chip.new) {
 
 .unsaved-edit-actions button {
   min-height: 44px;
+}
+
+/* A dialog over the page (Modal.tsx): a card near the window's top on a desktop, a sheet on a phone. As above, its box is
+   all .modal-box. */
+.modal {
+  width: min(33.75rem, calc(100vw - 2 * var(--space-4)));
+  max-width: none;
+  max-height: none;
+  margin: 4.5rem auto auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sheet);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-ui);
+  box-shadow: 0 8px 40px var(--shadow);
+}
+
+.modal::backdrop {
+  background: var(--scrim);
+}
+
+.modal-box {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 6rem);
+}
+
+.modal-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-1) var(--space-5);
+}
+
+.modal h2 {
+  margin: 0;
+  font: 800 var(--text-h3) / 1.15 var(--font-display);
+}
+
+.modal h3 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-ui);
+}
+
+.modal :is(h2, h3):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.modal .modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-color: transparent;
+  font-size: var(--text-icon);
+  line-height: 1;
+}
+
+.modal-body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* The room above is the focus rings'. */
+  padding: var(--space-1) var(--space-5) var(--space-5);
+}
+
+.modal-body p {
+  margin: 0;
+}
+
+.modal-footer {
+  flex: none;
+  padding: var(--space-3) var(--space-5) var(--space-4);
+  border-top: 1px solid var(--line);
+}
+
+:where(:root[data-under~='40rem']) .modal {
+  width: 100%;
+  margin: auto 0 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+}
+
+:where(:root[data-under~='40rem']) .modal-box {
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--space-5));
+}
+
+:where(:root[data-under~='40rem']) .modal-header {
+  padding: var(--space-2) var(--space-1) 0 var(--space-4);
+}
+
+:where(:root[data-under~='40rem']) .modal-body {
+  padding-inline: var(--space-4);
+}
+
+:where(:root[data-under~='40rem']) .modal-footer {
+  padding: var(--space-3) var(--space-4) max(var(--space-4), env(safe-area-inset-bottom));
+}
+
+:where(:root[data-under~='40rem']) .modal button.small {
+  font-size: var(--text-ui);
+}
+
+/* What the Share dialog holds (ShareDialog.tsx). */
+.share-muted {
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+/* A guest's name (GuestName.tsx). */
+.guest-name {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.guest-name label {
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+
+.guest-name input {
+  min-height: 44px;
+  border-color: var(--ink);
+}
+
+.guest-name p {
+  margin: 0;
+}
+
+.guest-name-problem {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* It takes back the gap rather than going, since a screen reader may not say what comes back with its region. */
+.share-region:empty {
+  margin-top: calc(-1 * var(--space-4));
+}
+
+.share-note {
+  padding: var(--space-3);
+  border-radius: var(--radius-field);
+  background: var(--code-bg);
+}
+
+.share-failure {
+  color: var(--danger);
+}
+
+.modal button.comment[aria-disabled='true'] {
+  box-shadow: none;
+}
+
+.modal button[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.share-warning {
+  display: block;
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--paper));
+  border-radius: var(--radius-field);
+  background: color-mix(in srgb, var(--warning) 12%, var(--paper));
+  color: var(--ink);
+}
+
+.modal code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+
+.share-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.share-link input {
+  flex: 1 1 10rem;
+  min-width: 0;
+  min-height: 2.375rem;
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  text-overflow: ellipsis;
+}
+
+.share-sheet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+}
+
+.share-sheet .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* The main one has a line of its own, with Copy beside the link when that's Share link. */
+:where(:root[data-under~='40rem']) .share-link .comment {
+  flex: 1 0 100%;
+}
+
+:where(:root[data-under~='40rem']) .share-link input {
+  min-height: 44px;
+}
+
+.share-as-link {
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+}
+
+.share-first-name {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--marker-deep);
+  border-radius: var(--radius-field);
+  background: color-mix(in srgb, var(--marker) 25%, var(--surface));
+}
+
+.share-first-name input {
+  min-height: 2.5rem;
+  border-color: var(--status);
+}
+
+.share-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.share-name label {
+  display: flex;
+  flex: 1 1 12rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.share-name input {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+:where(:root[data-under~='40rem']) .modal :is(.share-first-name, .share-name) input {
+  min-height: 44px;
+}
+
+.share-can {
+  margin: 0 0 var(--space-2);
+  padding-left: 1.25rem;
+}
+
+.share-people {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.share-people li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+}
+
+.share-people li + li {
+  border-top: 1px solid var(--line);
+}
+
+.share-people li > div {
+  min-width: 0;
+}
+
+.share-people li .share-muted {
+  display: block;
+}
+
+.share-remove {
+  flex: none;
+  border-color: var(--line);
+}
+
+.share-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.share-stop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+}
+
+/* Outlined, as it ends something but isn't what the dialog is for. */
+.share-stop-button {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+:where(:root[data-under~='40rem']) .share-stop {
+  flex-direction: column-reverse;
+  align-items: stretch;
+  text-align: center;
+}
+
+:where(:root[data-under~='40rem']) .share-actions .comment {
+  flex: 1;
+}
+
+/* A phone's sheet has its Close for it. */
+:where(:root[data-under~='40rem']) .share-dismiss {
+  display: none;
+}
+
+/* The guests' comments to send to the agent (GuestComments.tsx): its list scrolls between its title and its buttons.
+   As .unsaved-edit, its box is all body. */
+.guest-preview {
+  width: min(40rem, calc(100vw - 2 * var(--space-4)));
+  max-width: none;
+  max-height: calc(100vh - 2 * var(--space-5));
+  max-height: calc(100dvh - 2 * var(--space-5));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 4px 16px var(--shadow);
+}
+
+.guest-preview[open] {
+  display: flex;
+}
+
+.guest-preview.phone {
+  width: 100%;
+  margin-bottom: 0;
+  max-height: calc(100vh - var(--space-5));
+  max-height: calc(100dvh - var(--space-5) - env(safe-area-inset-top, 0px));
+  border-width: 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+}
+
+.guest-preview::backdrop {
+  background: var(--scrim);
+}
+
+.guest-preview-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow: auto;
+}
+
+.guest-preview header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+
+.guest-preview h2 {
+  margin: 0;
+  font: 800 var(--text-h3) / 1.15 var(--font-display);
+  overflow-wrap: anywhere;
+}
+
+.guest-preview button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.guest-preview-close {
+  flex: none;
+  padding: 0;
+  border-color: transparent;
+  font-size: var(--text-h3);
+}
+
+/* At least some of the list shows where the window has no room for it all, and the whole body scrolls then. */
+.guest-preview-list {
+  flex: 1 1 auto;
+  min-height: 7rem;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.guest-preview-intro {
+  margin: 0 0 var(--space-3);
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+:is(.guest-passages, .guest-rows) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.guest-passages {
+  gap: var(--space-5);
+}
+
+.guest-passages .list-file {
+  display: block;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xsmall);
+  overflow-wrap: anywhere;
+}
+
+.guest-rows > li {
+  padding: 0 var(--space-3) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+/* The row's whole first line ticks it. */
+.guest-tick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.guest-tick input {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.guest-tick .comment-meta {
+  min-width: 0;
+}
+
+.guest-sent {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--text-xsmall);
+}
+
+/* Under the name, clear of the checkbox. */
+.guest-rows .comment-text {
+  margin: 0 0 0 calc(1.25rem + var(--space-3));
+}
+
+.guest-hint {
+  margin-top: var(--space-5);
+  padding: var(--space-3);
+  border-radius: 8px;
+  background: var(--code-bg);
+  font-size: var(--text-small);
+}
+
+.guest-hint p {
+  margin: 0 0 var(--space-2);
+}
+
+/* A click selects all of it. */
+.guest-hint code {
+  display: block;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.guest-preview footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) max(var(--space-3), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+
+.guest-came {
+  flex: 1 1 10rem;
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+/* Out of the way, but still there for a screen reader to hear what comes. */
+.guest-came:empty {
+  position: absolute;
+}
+
+.guest-preview.phone footer :is(.guest-came, button) {
+  flex: 1 0 100%;
 }
 
 /* On a phone, the open field's Cancel and Save (ThreadsView.tsx, EditBar): thin, Cancel quiet at the left
@@ -2907,6 +3947,13 @@ button:is(.unseen, .version-chip.new) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Leaves room for the words after a long name; cut at its bottom, an inline box with hidden overflow would
+   sit above the line. */
+.list-item .latest .comment-author {
+  max-width: 60%;
+  vertical-align: bottom;
 }
 
 .list-item .state-line {
@@ -3390,6 +4437,11 @@ button:is(.unseen, .version-chip.new) {
   animation: circle-in 0.2s ease-out;
 }
 
+/* As far as a card does. */
+.review .circle-preview.stepped .marker {
+  translate: -10px 0;
+}
+
 @keyframes circle-in {
   from {
     opacity: 0;
@@ -3476,10 +4528,7 @@ button:is(.unseen, .version-chip.new) {
 
 @media (prefers-reduced-motion: reduce) {
   .column-box,
-  .column-box.folded {
-    transition: top 0.15s;
-  }
-
+  .column-box.folded,
   .column-box.out {
     transition: none;
   }
@@ -3596,6 +4645,12 @@ button:is(.unseen, .version-chip.new) {
 .toast button:focus-visible {
   outline-color: var(--comment-ink);
   outline-offset: -4px;
+}
+
+/* Both may be narrower than a long name in the text, which is cut then. */
+.toast,
+.toast-open {
+  min-width: 0;
 }
 
 .toast-open {
@@ -4104,24 +5159,44 @@ button:is(.unseen, .version-chip.new) {
   container: review-bar / inline-size;
 }
 
-/* Tell Claude takes the room of what folds, which then folds at wider bars, for the file name to keep its own.
-   The agent's words are cut before the name too, whose path shrinks at 1000. */
-:where(:root:not([data-under~='40rem'])) .app-header-bar:has(.tell-agent) .review-header .review-state {
-  flex-shrink: 1000000;
+/* Share and Tell Claude take the room of what folds, some of which then folds at wider bars, for the file name to
+   keep its own. Between those widths the folder is cut first, then the agent's words, then the name: the path's two
+   parts are the bar's own items, since a path that shrinks as one is cut whole before or after the words. The factors
+   are far enough apart that one is all gone before the next loses a pixel. */
+:where(:root:not([data-under~='40rem'])) .app-header-bar:has(.tell-agent, .share-button) .review-header .doc-path {
+  display: contents;
+}
+
+:where(:root:not([data-under~='40rem'])) .app-header-bar:has(.tell-agent, .share-button) .review-header .doc-dir {
+  flex-shrink: 1e13;
+  /* The bar's gap, which isn't between a folder and its file. */
+  margin-right: calc(-1 * var(--space-3));
+}
+
+:where(:root:not([data-under~='40rem'])) .app-header-bar:has(.tell-agent, .share-button) .review-header .doc-name {
+  flex-shrink: 1000;
+}
+
+:where(:root:not([data-under~='40rem'])) .app-header-bar:has(.tell-agent, .share-button) .review-header .review-state {
+  flex-shrink: 1e8;
 }
 
 /* Down to the dot and its margin, which stay. */
-:where(:root:not([data-under~='40rem'])) .app-header-bar:has(.tell-agent) .review-header .review-state:not(.read-only) {
+:where(:root:not([data-under~='40rem'])) .app-header-bar:has(.tell-agent, .share-button) .review-header .review-state:not(.read-only) {
   min-width: 0.875rem;
 }
 
 @container review-bar (width < 86rem) {
-  .app-header-bar:has(.tell-agent) .review-header .doc-dir {
+  .app-header-bar:has(.tell-agent, .share-button) .review-header .doc-dir {
     display: none;
   }
 
-  .app-header-bar:has(.tell-agent) .overflow-items > .overflow-path {
+  .app-header-bar:has(.tell-agent, .share-button) .overflow-items > .overflow-path {
     display: block;
+  }
+
+  .app-header-bar:has(.tell-agent) .share-words {
+    display: none;
   }
 }
 
@@ -4135,7 +5210,7 @@ button:is(.unseen, .version-chip.new) {
   }
 }
 
-@container review-bar (width < 64rem) {
+@container review-bar (width < 68rem) {
   .app-header-bar:has(.tell-agent) .version-chip .chip-age {
     display: none;
   }
@@ -4145,8 +5220,30 @@ button:is(.unseen, .version-chip.new) {
   }
 }
 
+@container review-bar (width < 62rem) {
+  .app-header-bar:has(.tell-agent) .bar-switch {
+    display: none;
+  }
+
+  .app-header-bar:has(.tell-agent) .overflow-items > .overflow-view {
+    display: block;
+  }
+}
+
+/* With the threads column beside the doc, whose controls are in the bar too. */
+@container review-bar (width < 60rem) {
+  .app-header-bar:has(.share-button):has(.threads-button) .version-chip .chip-age {
+    display: none;
+  }
+
+  .app-header-bar:has(.share-button):has(.threads-button) .overflow-items > .overflow-age {
+    display: block;
+  }
+}
+
 @container review-bar (width < 74rem) {
   .review-header .doc-dir,
+  .share-words,
   .tell-agent .icon {
     display: none;
   }
@@ -4168,7 +5265,7 @@ button:is(.unseen, .version-chip.new) {
 }
 
 @container review-bar (width < 50rem) {
-  .version-chip .chip-age {
+  :is(.version-chip .chip-age, .review-header .shared-by) {
     display: none;
   }
 
@@ -4176,7 +5273,7 @@ button:is(.unseen, .version-chip.new) {
     width: 3.5rem;
   }
 
-  .overflow-items > .overflow-age {
+  .overflow-items > :is(.overflow-age, .overflow-shared) {
     display: block;
   }
 }
@@ -4199,7 +5296,7 @@ button:is(.unseen, .version-chip.new) {
   padding-block: env(safe-area-inset-top, 0px) 0;
 }
 
-:where(:root[data-under~='40rem']) .review-bar :is(.app-logo, .review-header .state-words, .bar-switch, .placeholder-words, .placeholder-switch, .version-chip .chip-age) {
+:where(:root[data-under~='40rem']) .review-bar :is(.app-logo, .review-header :is(.state-words, .shared-by), .bar-switch, .placeholder-words, .placeholder-switch, .version-chip .chip-age) {
   display: none;
 }
 
@@ -4238,7 +5335,7 @@ button:is(.unseen, .version-chip.new) {
   margin-right: 0;
 }
 
-:where(:root[data-under~='40rem']) .overflow-items > :is(.overflow-path, .overflow-state, .overflow-view) {
+:where(:root[data-under~='40rem']) .overflow-items > :is(.overflow-shared, .overflow-path, .overflow-state, .overflow-view) {
   display: block;
 }
 

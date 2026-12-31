@@ -30,7 +30,7 @@ const spliceBuffer = 32 << 10
 func (r *Relay) serveBrowser(kind Kind) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		// It holds its dial-back's socket too, so a dial-back is never refused for the ceiling.
-		ip, release, ok := r.admit(w, req, 2)
+		ip, release, ok := r.admit(w, req, kind, 2)
 		if !ok {
 			return
 		}
@@ -203,8 +203,11 @@ func (r *Relay) dialBackTo(inst *Instance, browser Conn, first []byte) dialed {
 	defer timer.Stop()
 
 	kind := relayv1.Incoming_KIND_CHANNEL
-	if browser.Kind == KindPairing {
+	switch browser.Kind {
+	case KindPairing:
 		kind = relayv1.Incoming_KIND_PAIRING
+	case KindJoin:
+		kind = relayv1.Incoming_KIND_JOIN
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, r.tokenLife)
 	err := inst.Send(ctx, &relayv1.Incoming{Token: token, Kind: kind, ClientIp: browser.ClientIP, FirstMessage: first})
@@ -388,9 +391,8 @@ func (s *splicing) message(ctx context.Context, from, to *leg, fromBrowser bool,
 				s.limited(LimitMessageSize)
 				return false
 			}
-			// A whole pairing is under 1 KiB, so a pairing splice is no pipe.
-			if s.browser.Kind == KindPairing && over(s.carried.Add(int64(n)), s.r.limiter.l.PairingBytes) {
-				s.limited(LimitPairingBytes)
+			if max, hit := s.r.limiter.splice(s.browser.Kind); over(s.carried.Add(int64(n)), max) {
+				s.limited(hit)
 				return false
 			}
 			if l := s.r.limiter.copied(s.browser, s.instanceIP, n); l != 0 {

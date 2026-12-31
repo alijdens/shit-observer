@@ -202,7 +202,7 @@ describe('the versions', () => {
     const version = await openV1(review, list);
     expect(header).toContainElement(version);
     expect(line).not.toBeVisible();
-    expect(version.closest('.header-navigator')!.nextElementSibling).toHaveClass('notice-slot');
+    expect(version.closest('.header-navigator')!.compareDocumentPosition(header.querySelector('.notice-slot')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
     act(() => within(version).getByRole('button', { name: 'Compare with latest' }).click());
     const changes = await within(header).findByRole('region', { name: 'Changes' });

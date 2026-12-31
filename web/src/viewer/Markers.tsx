@@ -14,7 +14,7 @@ import { markerLines, mostPressing, newNoun, threadState, type ShownThread, type
 const messages = (n: number) => (n === 1 ? '1 message' : `${n} messages`);
 
 // What the label says of a thread alone on its line, and of the one shown among several. noun: "Thread",
-// or "Resolved thread". fresh: what its unseen agent comment is called (threadsModel.ts, newNoun). agent:
+// or "Resolved thread". fresh: what its unseen comment is called (threadsModel.ts, newNoun). agent:
 // the agent's name, if the review has one.
 function alone(state: ThreadState, count: number, noun: string, fresh: string, agent?: string): string {
   switch (state) {

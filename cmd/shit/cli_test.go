@@ -249,6 +249,17 @@ func TestHelpTeachesLinks(t *testing.T) {
 	}
 }
 
+func TestHelpExplainsDiscardingGuestsComments(t *testing.T) {
+	flag := "--" + discardGuestComments
+	out, err := runOutput(t, t.Context(), "help", "finish")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(out, "usage: shit finish ["+flag+"] <review>\n") || !strings.Contains(out, "\nflags:\n  "+flag+" (bool, default false)\n") {
+		t.Errorf("shit help finish = %q, want it to explain %s", out, flag)
+	}
+}
+
 // shit help config explains every setting, each under who changes it: one shit config set takes with its
 // example as a command quoted for the shell, which shit help config set lists too, and one only the config
 // file changes with the lines to write.

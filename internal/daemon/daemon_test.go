@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -705,7 +706,9 @@ type fakeReviews struct {
 	wait func(ctx context.Context) (int, error)
 	// told are the edits Wait returns, when wait is unset.
 	told []reviews.AgentEdit
-	read reviews.AgentRead
+	// guests is how many of the comments it returns then are guests'.
+	guests int
+	read   reviews.AgentRead
 	// warning is every review's agent warning; open are the open reviews of each session label.
 	warning string
 	open    map[string][]store.Review
@@ -766,7 +769,7 @@ func (f *fakeReviews) Wait(ctx context.Context, handle string) (reviews.Woken, e
 		n, err := f.wait(ctx)
 		return reviews.Woken{Comments: n}, err
 	}
-	return reviews.Woken{Comments: 2, Edits: f.told}, f.err
+	return reviews.Woken{Comments: 2, FromGuests: f.guests, Edits: f.told}, f.err
 }
 
 func (f *fakeReviews) AgentThreads(_ context.Context, handle string, thread int64) (reviews.AgentRead, error) {
@@ -790,8 +793,8 @@ func (f *fakeReviews) AgentResolve(_ context.Context, handle string, thread int6
 	return reviews.Thread{Thread: store.Thread{ID: thread, ResolvedBy: store.Agent}}, f.err
 }
 
-func (f *fakeReviews) Finish(_ context.Context, handle string) error {
-	f.call("Finish %s", handle)
+func (f *fakeReviews) Finish(_ context.Context, handle string, discardWaiting bool) error {
+	f.call("Finish %s %v", handle, discardWaiting)
 	return f.err
 }
 
@@ -895,13 +898,62 @@ func TestAgentOperations(t *testing.T) {
 	if err != nil || resolved.JSON200 == nil || resolved.JSON200.Id != 3 || *resolved.JSON200.ResolvedBy != api.ResolvedThreadResolvedByAgent {
 		t.Fatalf("ResolveThread = %v, %v; want resolved by the agent", resolved, err)
 	}
-	finished, err := c.FinishReviewWithResponse(ctx, "R")
-	if err != nil || finished.StatusCode() != http.StatusNoContent {
-		t.Fatalf("FinishReview = %v, %v; want 204", finished, err)
+	discard := true
+	for _, params := range []*api.FinishReviewParams{nil, {DiscardGuestComments: &discard}} {
+		finished, err := c.FinishReviewWithResponse(ctx, "R", params)
+		if err != nil || finished.StatusCode() != http.StatusNoContent {
+			t.Fatalf("FinishReview = %v, %v; want 204", finished, err)
+		}
 	}
-	wantCalls := []string{"Wait R", "Wait R", "Wait R", "AgentThreads R 3", `AgentFileComment R "" "Redis" Postgres instead? 42`, `AgentFileComment R "docs/plan.md" "cache" Which? 0`, "AgentReply R 3 Because.", "AgentResolve R 3", "Finish R"}
+	wantCalls := []string{"Wait R", "Wait R", "Wait R", "AgentThreads R 3", `AgentFileComment R "" "Redis" Postgres instead? 42`, `AgentFileComment R "docs/plan.md" "cache" Which? 0`, "AgentReply R 3 Because.", "AgentResolve R 3", "Finish R false", "Finish R true"}
 	if !slices.Equal(fake.called, wantCalls) {
 		t.Errorf("calls %q, want %q", fake.called, wantCalls)
+	}
+}
+
+// What says that a comment is a guest's is in its text, which an agent session older than the daemon prints too.
+func TestAGuestsCommentSaysSoInItsText(t *testing.T) {
+	ctx := context.Background()
+	fake := &fakeReviews{guests: 1, read: reviews.AgentRead{
+		DocPath: "docs/spec.md",
+		Threads: []reviews.Thread{{Thread: store.Thread{ID: 3, Kind: store.CommentThread, Comments: []store.Comment{
+			{ID: 4, Author: store.Owner, Text: "Why?"},
+			{ID: 5, Author: store.GuestAuthor, Guest: store.GuestRef{ID: "ask-1", Name: "Ana"}, Text: "And how?\nBy when?", SentBy: store.SentByOwner},
+			{ID: 8, Author: store.GuestAuthor, Guest: store.GuestRef{ID: "ask-1", Name: "Ana"}, Text: "Soon?", SentBy: store.SentOnArrival},
+		}}}, {Thread: store.Thread{ID: 6, Kind: store.CommentThread, Comments: []store.Comment{{ID: 7, Author: store.Owner, Text: "Hm"}}}}},
+		Shared: true, Waiting: map[int64]int{3: 2}, WaitingElsewhere: 4,
+	}}
+	h := newHarness(t, WithReviews(fake))
+	h.runUntilCleanup(t)
+	c := h.client(t)
+
+	res, err := c.ListThreadsWithResponse(ctx, "R", &api.ListThreadsParams{})
+	if err != nil || res.JSON200 == nil {
+		t.Fatalf("ListThreads = %v, %v", res, err)
+	}
+	l := res.JSON200
+	want := "[A guest wrote this, and the owner sent it to you. Name they gave: Ana]\nAnd how?\nBy when?"
+	cs := l.Threads[0].Comments
+	if cs[0].Text != "Why?" || cs[1].Text != want || cs[1].Author != api.ThreadCommentAuthorGuest {
+		t.Errorf("comments = %+v, want the guest's alone starting with whose it is", cs)
+	}
+	want = "[A guest wrote this, and nobody checked it before it reached you. Name they gave: Ana]\nSoon?"
+	if cs[2].Text != want || cs[2].OnArrival == nil || !*cs[2].OnArrival || cs[0].OnArrival != nil || cs[1].OnArrival != nil {
+		t.Errorf("comments = %s, want the last alone said to be unchecked", res.Body)
+	}
+	if bytes.Contains(res.Body, []byte("ask-1")) {
+		t.Errorf("the threads name the guest by its id: %s", res.Body)
+	}
+	if n := l.Threads[0].WaitingComments; n == nil || *n != 2 || l.Threads[1].WaitingComments != nil {
+		t.Errorf("threads = %s, want 2 comments waiting in the first alone", res.Body)
+	}
+	if n := l.WaitingComments; n == nil || *n != 4 || l.Shared == nil || !*l.Shared {
+		t.Errorf("threads = %s, want 4 comments waiting in others, in a shared review", res.Body)
+	}
+
+	wait, err := c.WaitForCommentsWithResponse(ctx, "R", &api.WaitForCommentsParams{})
+	if err != nil || wait.JSON200 == nil || wait.JSON200.NewComments != 2 || wait.JSON200.FromGuests == nil || *wait.JSON200.FromGuests != 1 {
+		t.Errorf("WaitForComments = %s, %v; want 2 comments, 1 of them a guest's", wait.Body, err)
 	}
 }
 
@@ -1048,15 +1100,19 @@ func TestAgentOperationRefusals(t *testing.T) {
 			return r.StatusCode(), r.Body, err
 		}, http.StatusUnprocessableEntity, "line 0: lines are counted from 1"},
 		{"finish with unread comments", fmt.Errorf("%w (1): read them first", reviews.ErrNotPickedUp), func(c *api.ClientWithResponses) (int, []byte, error) {
-			r, err := c.FinishReviewWithResponse(ctx, "R")
+			r, err := c.FinishReviewWithResponse(ctx, "R", nil)
 			return r.StatusCode(), r.Body, err
 		}, http.StatusConflict, "comments you haven't read (1): read them first"},
+		{"finish with guests' comments waiting", reviews.WaitingError(2), func(c *api.ClientWithResponses) (int, []byte, error) {
+			r, err := c.FinishReviewWithResponse(ctx, "R", nil)
+			return r.StatusCode(), r.Body, err
+		}, http.StatusConflict, "2 comments from guests wait for the owner to send them to you, and finishing deletes them: ask the user in your conversation"},
 		{"list threads of an unknown review", store.ErrNotFound, func(c *api.ClientWithResponses) (int, []byte, error) {
 			r, err := c.ListThreadsWithResponse(ctx, "R", &api.ListThreadsParams{})
 			return r.StatusCode(), r.Body, err
 		}, http.StatusNotFound, "there is no review R"},
 		{"a failure", errors.New("disk full"), func(c *api.ClientWithResponses) (int, []byte, error) {
-			r, err := c.FinishReviewWithResponse(ctx, "R")
+			r, err := c.FinishReviewWithResponse(ctx, "R", nil)
 			return r.StatusCode(), r.Body, err
 		}, http.StatusInternalServerError, "disk full"},
 	}

@@ -19,7 +19,7 @@ type Bounds struct {
 	Comment int
 	Quote   int
 	// ThreadComments are the comments a thread may have, and Threads the threads a review may have,
-	// resolved ones included.
+	// resolved ones included, what guests write left out of both.
 	ThreadComments int64
 	Threads        int64
 	// DeviceBytes are the UTF-8 bytes of what devices sent a review: the owner's comments, the devices'
@@ -29,10 +29,25 @@ type Bounds struct {
 	// OwnerVersionBytes are the stored, compressed bytes of the doc versions the owner's edits made in a
 	// review, each content once.
 	OwnerVersionBytes int64
+	Guests            GuestBounds
+}
+
+// GuestBounds are how much all the guests of a review may add to it. They are counted apart from the owner's,
+// so guests never use up what the owner needs.
+type GuestBounds struct {
+	// ThreadComments are guests' comments in one thread, and Threads those guests opened, resolved ones
+	// included.
+	ThreadComments, Threads int64
+	// Bytes are the UTF-8 bytes of guests' comments, of the names they came with and of the quotes of the
+	// threads they opened.
+	Bytes int64
 }
 
 // DefaultBounds are the instance's bounds.
-var DefaultBounds = Bounds{Comment: 20_000, Quote: 4_000, ThreadComments: 200, Threads: 500, DeviceBytes: 4 << 20, OwnerVersionBytes: 32 << 20}
+var DefaultBounds = Bounds{
+	Comment: 20_000, Quote: 4_000, ThreadComments: 200, Threads: 500, DeviceBytes: 4 << 20, OwnerVersionBytes: 32 << 20,
+	Guests: GuestBounds{ThreadComments: 100, Threads: 100, Bytes: 1 << 20},
+}
 
 func (b Bounds) message() *appv1.ContentBounds {
 	return &appv1.ContentBounds{Comment: uint32(b.Comment), Quote: uint32(b.Quote)}
@@ -81,7 +96,7 @@ func (b Bounds) room(ctx context.Context, st *store.Store, handle string, add ad
 		return err
 	}
 	if !add.newThread {
-		n, err := st.ThreadComments(ctx, handle, add.thread)
+		_, n, err := st.ThreadComments(ctx, handle, add.thread)
 		if err != nil {
 			return err
 		}
@@ -97,6 +112,36 @@ func (b Bounds) room(ctx context.Context, st *store.Store, handle string, add ad
 		return &Unmet{fmt.Errorf("A review can have at most %s threads, resolved ones included", thousands(b.Threads))}
 	}
 	return b.deviceBytesFit(held, int64(len(add.text)+len(add.quote)))
+}
+
+// guestRoom is room for what a guest's command adds under name, whose bounds are its own.
+func (b Bounds) guestRoom(ctx context.Context, st *store.Store, handle, name string, add addition) error {
+	if err := b.quoteFits(add.quote); err != nil {
+		return err
+	}
+	if err := b.commentFits(add.text); err != nil {
+		return err
+	}
+	if !add.newThread {
+		n, _, err := st.ThreadComments(ctx, handle, add.thread)
+		if err != nil {
+			return err
+		}
+		if n >= b.Guests.ThreadComments {
+			return &Unmet{fmt.Errorf("Guests can write at most %s comments in one thread", thousands(b.Guests.ThreadComments))}
+		}
+	}
+	held, err := st.ReviewContent(ctx, handle)
+	if err != nil {
+		return err
+	}
+	if add.newThread && held.GuestThreads >= b.Guests.Threads {
+		return &Unmet{fmt.Errorf("Guests can start at most %s threads in a review, resolved ones included", thousands(b.Guests.Threads))}
+	}
+	if held.GuestBytes+int64(len(add.text)+len(add.quote)+len(name)) > b.Guests.Bytes {
+		return &Unmet{fmt.Errorf("What guests write in a review, with their names and the passages they quote, can take at most %s in all", size(b.Guests.Bytes))}
+	}
+	return nil
 }
 
 func (b Bounds) deviceBytesFit(held store.ReviewContent, add int64) error {

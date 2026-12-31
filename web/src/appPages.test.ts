@@ -12,7 +12,7 @@ it('is under the path of the line it speaks', () => {
   expect(appPath('/')).toBe(`${line}/`);
 });
 
-it.each(['/', '/?from=icon', '/pair', '/pair/', '/i/q3JxV0d8pR2kM4tY7wNc9A/r/PUBQAFNG', '/i/q3JxV0d8pR2kM4tY7wNc9A/r/PUBQAFNG?x=1'])(
+it.each(['/', '/?from=icon', '/pair', '/pair/', '/join', '/join/', '/i/q3JxV0d8pR2kM4tY7wNc9A/r/PUBQAFNG', '/i/q3JxV0d8pR2kM4tY7wNc9A/r/PUBQAFNG?x=1'])(
   '%s under the line is a page of the app',
   (path) => expect(isAppPage(line + path)).toBe(true),
 );
@@ -20,6 +20,7 @@ it.each(['/', '/?from=icon', '/pair', '/pair/', '/i/q3JxV0d8pR2kM4tY7wNc9A/r/PUB
 it.each([
   '/i/q3JxV0d8pR2kM4tY7wNc9A/channel',
   '/i/q3JxV0d8pR2kM4tY7wNc9A/pair/channel',
+  '/i/q3JxV0d8pR2kM4tY7wNc9A/join/channel',
   '/relay/register',
   '/health',
   '/push/key',
@@ -32,5 +33,6 @@ it.each([
   `${line}/frame.html`,
   `${line}/assets/main-1.js`,
   `${line}/pairing`,
+  `${line}/joining`,
   `${line}/nope`,
 ])('%s is not a page of the app', (path) => expect(isAppPage(path)).toBe(false));

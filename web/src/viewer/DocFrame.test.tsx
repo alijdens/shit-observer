@@ -54,6 +54,30 @@ describe('DocFrame', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it('tells the frame once that the mouse left it, where the doc takes no edits too, and reports it at once', () => {
+    const { view, posted } = setup();
+    const reports: unknown[] = [];
+    view.rerender(<DocFrame source="Some **bold** text." onPointed={(over, at) => reports.push([over, at?.id])} />);
+    const left = () => posted.filter((m) => m.kind === 'mouse-left').length;
+    const move = () => act(() => void fireEvent.pointerMove(document.body));
+    move();
+    expect(left()).toBe(0);
+    fromFrame({ kind: 'pointed', seq: 1, over: true, id: 't1', line: rect });
+    move();
+    move();
+    expect(left()).toBe(1);
+    expect(reports).toEqual([
+      [true, 't1'],
+      [false, undefined],
+    ]);
+    // About a render since replaced: the highlight is dropped, and that there is none isn't, which the frame says once.
+    fromFrame({ kind: 'pointed', seq: 1, over: true, id: 't1', line: rect }, { kind: 'pointed', seq: 0, over: true, id: 't2', line: rect });
+    expect(reports.slice(2)).toEqual([
+      [true, 't1'],
+      [true, undefined],
+    ]);
+  });
+
   it('sizes the frame to the height it reports', () => {
     setup();
     fromFrame({ kind: 'height', height: 1234 });

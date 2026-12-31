@@ -1,6 +1,6 @@
 // The review page's wiring to the instance: what it shows for a given state is ReviewScreen's
 // (ReviewScreen*.test.tsx).
-import { create, type MessageInitShape } from '@bufbuild/protobuf';
+import { create, type DescMessage, type MessageInitShape } from '@bufbuild/protobuf';
 import { anyPack, anyUnpack } from '@bufbuild/protobuf/wkt';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -18,7 +18,22 @@ import { OpenFileRequestSchema, OpenFileResponseSchema } from '../protogen/shit/
 import { AccessAnswered_Answer, AccessAnsweredSchema, AccessRequest_Reason } from '../protogen/shit/app/v1/access_pb';
 import { takeReview } from '../reviewToOpen';
 import { raiseVersion } from '../storeTesting';
+import {
+  AnswerGuestRequestSchema,
+  AnswerGuestResponseSchema,
+  GetShareRequestSchema,
+  GetShareResponseSchema,
+  GuestAnswer,
+  GuestAnsweredSchema,
+  RemoveGuestRequestSchema,
+  RemoveGuestResponseSchema,
+  ShareReviewRequestSchema,
+  ShareReviewResponseSchema,
+  StopSharingRequestSchema,
+  StopSharingResponseSchema,
+} from '../protogen/shit/app/v1/share_pb';
 import { DocChangedSchema, ListeningChangedSchema, SetReviewVisibilityRequestSchema, SetReviewVisibilityResponseSchema, SubscribeReviewResponseSchema } from '../protogen/shit/app/v1/review_pb';
+import { ANSWERS_WAIT_MS } from './asks';
 import { HINT_AFTER_MS, offlineSince } from './offlineSince';
 import { acknowledge, docVersion, frameReady, fromFrame, location, nextOf, rendered, snapshot, start, subscribe } from './testing';
 
@@ -115,6 +130,7 @@ describe('the review page', () => {
     expect(await screen.findByText('spec.md')).toBeInTheDocument();
     expect(await screen.findByRole('status', { name: 'Viewing the offline version' })).toBeInTheDocument();
     expect(rendered(frameReady())).toEqual(['# Cached']);
+    expect(document.title).toBe('Cached · S.H.I.T.');
   });
 
   it('says the instance is offline over the cached review while the relay says so, and goes live once it is back', async () => {
@@ -287,7 +303,7 @@ describe('the review page', () => {
     const header = screen.getByRole('banner');
     expect(within(header).getByRole('link', { name: 'S.H.I.T.' })).toHaveAttribute('href', '/');
     expect(within(header).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Text size']);
-    expect([...header.querySelectorAll('.header-slots')].map((s) => s.childElementCount)).toEqual([0, 0, 0]);
+    expect([...header.querySelectorAll('.header-slots')].map((s) => s.childElementCount)).toEqual([0, 0, 0, 0]);
   });
 
   it('puts Notify me in the ⋯ of its header, saying when the browser can’t show notifications', async () => {
@@ -311,6 +327,87 @@ describe('the review page', () => {
     expect(anyUnpack(told.request.params!, TellAgentRequestSchema)).toMatchObject({ review: 'r1' });
     await act(() => acknowledge(instance, told, { schema: TellAgentResponseSchema, value: { revision: 3n, edits: 1 } }));
     expect(screen.queryByRole('button', { name: /^Tell / })).not.toBeInTheDocument();
+  });
+
+  it('shares the review, removes a guest and stops sharing through the instance', async () => {
+    const page = await start();
+    const instance = await page.accept();
+    const { state } = snapshot();
+    await subscribe(instance, { state: { ...state, value: { ...state.value, takesShares: true, sharing: { asksOwner: true, ownerName: 'Sam' } } } });
+    // The params of the instance's next request, which must be method, answered with value.
+    const asked = async <I extends DescMessage, O extends DescMessage>(method: string, params: I, schema: O, value: MessageInitShape<O>) => {
+      const { request } = await nextRequest(instance);
+      expect(request.method).toBe(method);
+      await act(() => answer(instance, request.id, schema, value));
+      return anyUnpack(request.params!, params);
+    };
+    const getsShare = async (state: MessageInitShape<typeof GetShareResponseSchema>['state']) =>
+      expect(await asked('GetShare', GetShareRequestSchema, GetShareResponseSchema, { state })).toMatchObject({ review: 'r1' });
+    const press = async (name: string) => {
+      const button = await screen.findByRole('button', { name });
+      act(() => button.click());
+    };
+
+    await press('Share');
+    await getsShare({ case: 'notShared', value: {} });
+    await press('Create link');
+    expect(await asked('ShareReview', ShareReviewRequestSchema, ShareReviewResponseSchema, {})).toMatchObject({ review: 'r1' });
+    await getsShare({ case: 'shared', value: { link: 'https://app.example/join#k', guests: [{ id: 'g1', name: 'Ana' }] } });
+    await press('Remove Ana');
+    expect(await asked('RemoveGuest', RemoveGuestRequestSchema, RemoveGuestResponseSchema, {})).toMatchObject({ review: 'r1', guest: 'g1' });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove Ana' })).not.toBeInTheDocument());
+    await press('Stop sharing');
+    expect(await asked('StopSharing', StopSharingRequestSchema, StopSharingResponseSchema, {})).toMatchObject({ review: 'r1' });
+    expect(await screen.findByRole('button', { name: 'Create new link' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Always let in', GuestAnswer.ALWAYS],
+    ['Just this once', GuestAnswer.ONCE],
+    ['Deny', GuestAnswer.DENIED],
+  ])('sends the owner’s answer to who asks to join, under the name as they typed it: %s', async (name, given) => {
+    const page = await start();
+    const instance = await page.accept();
+    const { state } = snapshot();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const sharing = { shared: true, asksOwner: true, asking: [{ id: 'a1', name: 'Ana  B', code: '4821' }] };
+    await subscribe(instance, { state: { ...state, value: { ...state.value, takesShares: true, sharing } } });
+    const button = await screen.findByRole('button', { name: `${name} “Ana B”` });
+    act(() => vi.advanceTimersByTime(ANSWERS_WAIT_MS));
+    act(() => button.click());
+    const { request } = await nextRequest(instance);
+    expect(request.method).toBe('AnswerGuest');
+    expect(anyUnpack(request.params!, AnswerGuestRequestSchema)).toMatchObject({ review: 'r1', asking: 'a1', name: 'Ana  B', answer: given });
+    await act(() => answer(instance, request.id, AnswerGuestResponseSchema, {}));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Asking to join' })).not.toBeInTheDocument());
+  });
+
+  it('says why an answer to who asks to join was refused, though what another device answered was held', async () => {
+    const page = await start();
+    const instance = await page.accept();
+    const { state } = snapshot();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const sharing = { shared: true, asksOwner: true, asking: [{ id: 'a1', name: 'Ana', code: '4821' }] };
+    await subscribe(instance, { state: { ...state, value: { ...state.value, takesShares: true, sharing } } });
+    const deny = await screen.findByRole('button', { name: 'Deny “Ana”' });
+    act(() => vi.advanceTimersByTime(ANSWERS_WAIT_MS));
+    act(() => deny.click());
+    const { request } = await nextRequest(instance);
+    expect(request.method).toBe('AnswerGuest');
+    await act(async () => {
+      // The first shows at once, so the next is held.
+      await event(instance, 4n, ListeningChangedSchema, { listening: true }, 'r1');
+      await event(instance, 5n, GuestAnsweredSchema, { asking: 'a1', answer: GuestAnswer.ONCE }, 'r1');
+      const error = { code: ErrorCode.FAILED_PRECONDITION, message: 'Already answered: they were let in just once.' };
+      await instance.send(ResponseSchema, create(ResponseSchema, { id: request.id, outcome: { case: 'error', value: error } }));
+    });
+    const bar = await screen.findByRole('region', { name: 'Asking to join' });
+    await waitFor(() => expect(bar).toHaveTextContent('Ana: Already answered: they were let in just once.'));
+    act(() => vi.advanceTimersByTime(500));
+    expect(bar).toBeInTheDocument();
+    expect(bar).toHaveTextContent('Already answered: they were let in just once.');
   });
 
   it('tells the instance when the page is hidden and shown again, so it notifies only while no screen shows the review', async () => {

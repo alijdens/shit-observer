@@ -34,6 +34,8 @@ type fixtureContent struct {
 	Reviews        []reviewContent
 	Outbound       []outboundContent
 	Handled        []handledContent
+	Always         []AlwaysLetIn
+	GuestHandled   []handledContent
 }
 
 type reviewContent struct {
@@ -47,6 +49,9 @@ type reviewContent struct {
 	Passages []Passage
 	// Files are the review's other files, with their versions, threads and passages.
 	Files []fileContent
+	// Share is nil when the review isn't shared.
+	Share  *Share
+	Guests []Guest
 }
 
 type fileContent struct {
@@ -134,6 +139,15 @@ func readContent(ctx context.Context, s *Store) (fixtureContent, error) {
 			}
 			r.Files = append(r.Files, fc)
 		}
+		sh, err := s.Share(ctx, h)
+		if err == nil {
+			r.Share = &sh
+		} else if !errors.Is(err, ErrNotFound) {
+			return c, err
+		}
+		if r.Guests, err = s.Guests(ctx, h); err != nil {
+			return c, err
+		}
 		c.Reviews = append(c.Reviews, r)
 	}
 
@@ -149,32 +163,46 @@ func readContent(ctx context.Context, s *Store) (fixtureContent, error) {
 		c.Outbound = append(c.Outbound, o)
 	}
 
-	rows, err := s.db.QueryContext(ctx, `SELECT sender, delivery_id FROM handled_deliveries ORDER BY sender, delivery_id`)
-	if err != nil {
+	if c.Handled, err = readHandled(ctx, s, "handled_deliveries", s.HandleDelivery); err != nil {
 		return c, err
 	}
+	if c.Always, err = s.AlwaysLetIn(ctx); err != nil {
+		return c, err
+	}
+	c.GuestHandled, err = readHandled(ctx, s, "guest_deliveries", s.HandleGuestDelivery)
+	return c, err
+}
+
+// readHandled reads the handled deliveries in table, their replies through handle, as a resend gets them.
+func readHandled(ctx context.Context, s *Store, table string,
+	handle func(context.Context, []byte, string, func(context.Context) ([]byte, error)) ([]byte, bool, error)) ([]handledContent, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT sender, delivery_id FROM `+table+` ORDER BY sender, delivery_id`)
+	if err != nil {
+		return nil, err
+	}
+	var out []handledContent
 	for rows.Next() {
 		var h handledContent
 		if err := rows.Scan(&h.Sender, &h.ID); err != nil {
 			rows.Close()
-			return c, err
+			return nil, err
 		}
-		c.Handled = append(c.Handled, h)
+		out = append(out, h)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
-		return c, err
+		return nil, err
 	}
-	for i, h := range c.Handled {
-		reply, ran, err := s.HandleDelivery(ctx, h.Sender, h.ID, func(context.Context) ([]byte, error) {
+	for i, h := range out {
+		reply, ran, err := handle(ctx, h.Sender, h.ID, func(context.Context) ([]byte, error) {
 			return nil, errors.New("not handled before")
 		})
 		if err != nil || ran {
-			return c, fmt.Errorf("handled delivery %s: ran %v, %v", h.ID, ran, err)
+			return nil, fmt.Errorf("handled delivery %s: ran %v, %v", h.ID, ran, err)
 		}
-		c.Handled[i].Reply = reply
+		out[i].Reply = reply
 	}
-	return c, nil
+	return out, nil
 }
 
 // readDocs reads the versions of a file of the review, each with the placements of the file's threads.
@@ -836,6 +864,57 @@ func seedFixture(t *testing.T, s *Store, clock *fakeClock) {
 	for i, reply := range [][]byte{[]byte("reply 1"), nil} {
 		_, _, err = s.HandleDelivery(ctx, keys[i], fmt.Sprintf("in-%d", i+1), func(context.Context) ([]byte, error) { return reply, nil })
 		must(err)
+	}
+
+	// The open review is shared, with a guest in each standing, the one who is in having sent commands; the
+	// ended one isn't.
+	_, err = s.AddShare(ctx, open.Handle, make([]byte, 32), make([]byte, 16))
+	must(err)
+	for i, standing := range []GuestStanding{GuestWaiting, GuestIn, GuestDenied} {
+		tick()
+		k, err := ecdh.P256().GenerateKey(rand.Reader)
+		must(err)
+		key := k.PublicKey().Bytes()
+		g, err := s.AddGuest(ctx, open.Handle, key, "Ana", fmt.Sprintf("000%d", i))
+		must(err)
+		if standing == GuestWaiting {
+			continue
+		}
+		tick()
+		_, err = s.SetGuestStanding(ctx, g.ID, standing)
+		must(err)
+		if standing == GuestIn {
+			_, err = s.LetInAlways(ctx, key, "Ana")
+			must(err)
+			// Its comments wait, or were sent to the agent either way, the first of those picked up; one is of a
+			// guest who is gone.
+			tick()
+			from := GuestRef{ID: g.ID, Name: "Ana B."}
+			th, err := s.CreateGuestThread(ctx, open.Handle, SharedDoc, Anchor{Version: 6, Start: 0, End: 7, Quote: "# Cache"}, from, "Which cache?")
+			must(err)
+			for _, by := range []SentBy{SentByOwner, SentOnArrival} {
+				tick()
+				c, err := s.AddGuestComment(ctx, open.Handle, th.ID, from, "Sent by "+string(by))
+				must(err)
+				execAll(t, s, fmt.Sprintf(`UPDATE comments SET sent_at = created_at + 1000, sent_by = '%s' WHERE id = %d`, by, c.ID))
+				if by == SentByOwner {
+					_, err = s.MarkPickedUp(ctx, open.Handle, []int64{c.ID})
+					must(err)
+				}
+			}
+			gone, err := ecdh.P256().GenerateKey(rand.Reader)
+			must(err)
+			left, err := s.AddGuest(ctx, open.Handle, gone.PublicKey().Bytes(), "Bo", "0009")
+			must(err)
+			_, err = s.AddGuestComment(ctx, open.Handle, th.ID, GuestRef{ID: left.ID, Name: "Bo"}, "Bye.")
+			must(err)
+			_, err = s.EndGuest(ctx, left.StaticKey, open.Handle)
+			must(err)
+			for i, reply := range [][]byte{[]byte("reply 1"), nil} {
+				_, _, err = s.HandleGuestDelivery(ctx, key, fmt.Sprintf("guest-%d", i+1), func(context.Context) ([]byte, error) { return reply, nil })
+				must(err)
+			}
+		}
 	}
 }
 

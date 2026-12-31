@@ -2,8 +2,9 @@
 // then the instance's, resumed from the cached revision on every connection, and kept in the cache.
 import { ErrorCode } from '../protogen/shit/app/v1/envelope_pb';
 import { NotConnectedError, RequestError, type Client } from '../api/client';
-import type { AccessRequest } from '../api/files';
-import { ReviewSubscription, type AccessAnswer, type DocVersion, type ReviewEvent, type ReviewFile, type ReviewSnapshot } from '../api/reviews';
+import { EditDoc } from '../api/edits';
+import type { AccessRequest, FileOutcome } from '../api/files';
+import { ReviewSubscription, type AccessAnswer, type DocVersion, type ReviewEvent, type ReviewFile, type ReviewSnapshot, type Sharing } from '../api/reviews';
 import { repliedRevision, type PassagePlacement, type Thread } from '../api/threads';
 import type { CachedReview, ReviewCache } from './reviewCache';
 
@@ -42,6 +43,10 @@ export interface ReviewView {
   docReplaced?: ReadonlySet<bigint>;
   // By path, lastShown of each of the review's other files that has one; unset while none has.
   filesShown?: Readonly<Record<string, DocVersion>>;
+  // Grows with whatever may change the share link or who is let in: an event about them, and each answer of the
+  // instance's to following the review, which doesn't say them. What shows
+  // them asks for them again then. Unset until the first.
+  shareNews?: number;
 }
 
 // The review's access requests as the follower last heard of them.
@@ -93,6 +98,9 @@ function putPassages(entry: CachedReview, passages: PassagePlacement[] = [], pat
   entry.passages ??= [];
   for (const p of passages) put(entry.passages, { ...p, ...(path !== undefined && { path }) }, (old) => old.id === p.id);
 }
+
+// What is known of the sharing of a review whose entry has none.
+const UNSHARED: Sharing = { guest: false, shared: false, asksOwner: true, sendsOnArrival: false };
 
 // Applies e to entry, in place.
 function apply(entry: CachedReview, e: Exclude<ReviewEvent, { kind: 'reviewDeleted' }>): void {
@@ -160,6 +168,43 @@ function apply(entry: CachedReview, e: Exclude<ReviewEvent, { kind: 'reviewDelet
         for (const c of t.comments) if (e.comments.includes(c.id)) c.pickedUp = true;
       }
       break;
+    case 'guestCommentsSent':
+      for (const t of allThreads(entry)) {
+        const latest = t.comments.reduce((id, c) => (c.id > id ? c.id : id), 0n);
+        for (const c of t.comments) {
+          if (!e.comments.includes(c.id)) continue;
+          delete c.waiting;
+          c.sentAfter = latest;
+        }
+      }
+      break;
+    case 'ownerNameChanged':
+      entry.sharing = { ...UNSHARED, ...entry.sharing, ownerName: e.name };
+      if (!e.name) delete entry.sharing.ownerName;
+      break;
+    case 'sharingChanged':
+      entry.sharing = { ...UNSHARED, ...entry.sharing, shared: e.shared };
+      // Whoever asked did so of the share that ended.
+      if (!e.shared) delete entry.sharing.asking;
+      break;
+    case 'guestAsked': {
+      const asking = [...(entry.sharing?.asking ?? [])];
+      put(asking, e.asking, (a) => a.id === e.asking.id);
+      entry.sharing = { ...UNSHARED, ...entry.sharing, asking };
+      break;
+    }
+    case 'guestAnswered': {
+      const asking = entry.sharing?.asking?.filter((a) => a.id !== e.asking);
+      if (asking?.length) entry.sharing!.asking = asking;
+      else delete entry.sharing?.asking;
+      break;
+    }
+    case 'asksOwnerChanged':
+      entry.sharing = { ...UNSHARED, ...entry.sharing, asksOwner: e.asksOwner };
+      break;
+    case 'sendsOnArrivalChanged':
+      entry.sharing = { ...UNSHARED, ...entry.sharing, sendsOnArrival: e.sendsOnArrival };
+      break;
     case 'unreadEditsChanged':
       entry.unreadEdits = e.edits;
       break;
@@ -182,12 +227,12 @@ function readsUnknown(entry: CachedReview): boolean {
 // whether an ended review stays open. Nor does an entry from a shit that took no edits say whether it was
 // upgraded since to one that does, as no event says so, nor one cached without files hold the files an
 // older app kept as events it didn't know, nor one cached without passages those an older app dropped. Only
-// a snapshot has them.
+// a snapshot has them. Whether the shit shares, and the sharing as it is, come with the events too.
 function resumable(entry: CachedReview): boolean {
   return !readsUnknown(entry) && entry.staysOpen !== undefined && !!entry.takesEdits && entry.files !== undefined && entry.passages !== undefined;
 }
 
-const THREAD_EVENTS = new Set<ReviewEvent['kind']>(['threadCreated', 'fileThreadCreated', 'threadUpdated', 'commentAdded', 'commentPickedUp']);
+const THREAD_EVENTS = new Set<ReviewEvent['kind']>(['threadCreated', 'fileThreadCreated', 'threadUpdated', 'commentAdded', 'commentPickedUp', 'guestCommentsSent']);
 
 // A review's state, and whether its doc and its threads last changed live (ReviewView).
 export interface LiveReview {
@@ -196,7 +241,10 @@ export interface LiveReview {
   threadsLive: boolean;
   filesReplaced?: ReadonlySet<bigint>;
   docReplaced?: ReadonlySet<bigint>;
+  shareNews?: number;
 }
+
+const SHARE_EVENTS = new Set<ReviewEvent['kind']>(['sharingChanged', 'guestsChanged']);
 
 // Applies e, which arrived live or was replayed, to r, in place: how the follower's view changes with
 // an event, for any source of events to produce the same view.
@@ -209,13 +257,22 @@ export function update(r: LiveReview, e: Exclude<ReviewEvent, { kind: 'reviewDel
   apply(r.review, e);
   if (e.kind === 'docChanged') r.docLive = live;
   else if (THREAD_EVENTS.has(e.kind)) r.threadsLive = live;
+  if (SHARE_EVENTS.has(e.kind)) r.shareNews = (r.shareNews ?? 0) + 1;
 }
 
 export interface FollowOptions {
   // How long the review may stay behind the revision a command's reply names before the follower asks
   // for the events after its own; tests shorten it.
   catchUpMs?: number;
+  // How long after showing live events the follower holds those that come next, to show them together; 0 shows
+  // each as it comes.
+  groupMs?: number;
+  // Whether this browser is a guest of the instance, as far as it knows; unset takes what it kept as it is.
+  guest?: boolean;
 }
+
+// Whether the instance sent entry to a guest, which holds what a guest gets of the review alone.
+const sentToGuest = (entry: Pick<CachedReview, 'sharing'>) => !!entry.sharing?.guest;
 
 // Follows one review of one instance until closed, calling onChange with every new view.
 export class ReviewFollower {
@@ -233,6 +290,7 @@ export class ReviewFollower {
   private docReplaced?: ReadonlySet<bigint>;
   // Replaced the same way; unset while no file has one.
   private filesShown?: Record<string, DocVersion>;
+  private shareNews?: number;
   private sub?: ReviewSubscription;
   // Whether the page shows the review, which each subscription starts as.
   private visible = true;
@@ -242,6 +300,12 @@ export class ReviewFollower {
   private awaited?: bigint;
   private catchUpTimer?: ReturnType<typeof setTimeout>;
   private catchingUp = false;
+  // The latest revision an EditDoc's reply named, at or before which its version comes.
+  private savedAt = 0n;
+  // The live events not taken in yet, which came within groupMs of the last ones shown, and when those were.
+  private held: Exclude<ReviewEvent, { kind: 'reviewDeleted' }>[] = [];
+  private heldTimer?: ReturnType<typeof setTimeout>;
+  private shownAt = -Infinity;
   private saving: Promise<void> = Promise.resolve();
   private stopConnection: () => void = () => {};
   private stopReplies: () => void = () => {};
@@ -253,6 +317,7 @@ export class ReviewFollower {
     private readonly review: string,
     private readonly onChange: (view: ReviewView) => void,
     private readonly catchUpMs: number,
+    private readonly groupMs: number,
   ) {}
 
   // Opens review: onChange gets the cached state before this resolves, then the instance's.
@@ -261,17 +326,23 @@ export class ReviewFollower {
     client: Client,
     review: string,
     onChange: (view: ReviewView) => void,
-    { catchUpMs = 2000 }: FollowOptions = {},
+    { catchUpMs = 2000, groupMs = 500, guest }: FollowOptions = {},
   ): Promise<ReviewFollower> {
-    const f = new ReviewFollower(cache, client, review, onChange, catchUpMs);
+    const f = new ReviewFollower(cache, client, review, onChange, catchUpMs, groupMs);
     f.entry = await cache.open(review);
     f.shown = await cache.lastShown(review);
     const filesShown = await cache.filesShown(review);
     if (Object.keys(filesShown).length > 0) f.filesShown = filesShown;
+    if (f.entry && guest !== undefined && sentToGuest(f.entry) !== guest) f.forget();
     f.stopConnection = client.onConnection((connected) => (connected ? void f.resume() : f.disconnected()));
     f.stopReplies = client.onCommand((c) => {
+      // The page reads a reply as coming after the events before it, and a save's version as following the one
+      // the doc had when it was sent (viewer/ownVersions.ts).
+      f.showHeld();
       const r = c.response && repliedRevision(c.request, c.response);
-      if (r?.review === review) f.replied(r.revision);
+      if (r?.review !== review) return;
+      if (c.request.method === EditDoc.name && r.revision > f.savedAt) f.savedAt = r.revision;
+      f.replied(r.revision);
     });
     // Either emits the cached state before returning.
     if (client.connected) void f.resume();
@@ -293,6 +364,7 @@ export class ReviewFollower {
       filesReplaced: this.filesReplaced,
       docReplaced: this.docReplaced,
       filesShown: this.filesShown,
+      shareNews: this.shareNews,
     };
   }
 
@@ -303,6 +375,19 @@ export class ReviewFollower {
     if (this.closed || !this.access || this.access.answered[request.id] || this.access.waiting.some((r) => r.id === request.id)) return;
     this.access.waiting.push(structuredClone(request));
     this.emit();
+  }
+
+  // The instance answered OpenFile with outcome. A file that joined the review shows with the events that came
+  // before the answer, which may be about it.
+  opened(outcome: FileOutcome): void {
+    if ('joined' in outcome && outcome.joined) this.showHeld();
+    if (outcome.kind === 'waiting') this.asked(outcome.request);
+  }
+
+  // The instance answered or refused a query that acts for the owner, such as AnswerGuest: the page reads the answer
+  // as coming after the events before it, as it does a command's.
+  answered(): void {
+    this.showHeld();
   }
 
   // Records version as the one last shown on this browser, once what came before it is cached.
@@ -328,16 +413,21 @@ export class ReviewFollower {
   setVisible(visible: boolean): void {
     if (this.closed || visible === this.visible) return;
     this.visible = visible;
+    // A hidden page's timers are slowed or stopped.
+    this.showHeld();
     this.reportVisibility(this.sub);
   }
 
+  // A guest has no such request, and doesn't count as showing the review.
   private reportVisibility(sub: ReviewSubscription | undefined): void {
-    sub?.setVisible(this.visible).catch((err: unknown) => console.error('reporting the review visible or hidden failed', err));
+    if (!sub || sentToGuest(sub.snapshot ?? sub)) return;
+    sub.setVisible(this.visible).catch((err: unknown) => console.error('reporting the review visible or hidden failed', err));
   }
 
   // Stops following, and resolves once what it received is cached.
   async close(): Promise<void> {
     if (this.closed) return;
+    this.takeHeld();
     this.closed = true;
     this.generation++;
     this.stopConnection();
@@ -349,12 +439,20 @@ export class ReviewFollower {
 
   private async resume(): Promise<void> {
     const generation = ++this.generation;
+    this.takeHeld();
     this.dropSubscription();
     this.set('opening');
     let sub: ReviewSubscription;
     try {
       const since = this.entry && resumable(this.entry) ? this.entry.revision : undefined;
       sub = await ReviewSubscription.open(this.client, this.review, since);
+      if (generation === this.generation && this.entry && !sub.snapshot && !sub.newer && sentToGuest(this.entry) !== sentToGuest(sub)) {
+        // The browser was paired since, or is a guest now: the events don't make one's review the other's.
+        void sub.close().catch(() => {});
+        this.forget();
+        this.set('opening');
+        sub = await ReviewSubscription.open(this.client, this.review);
+      }
     } catch (err) {
       if (generation === this.generation) this.refused(err);
       return;
@@ -389,6 +487,7 @@ export class ReviewFollower {
   // Asks for the events after the review's revision on the subscription it follows, without showing the
   // review as opening. Not live, the next subscription brings them.
   private async catchUp(): Promise<void> {
+    this.showHeld();
     const sub = this.sub;
     if (!sub || this.status !== 'live' || this.awaited === undefined || this.entry!.revision >= this.awaited) {
       this.awaited = undefined;
@@ -432,14 +531,48 @@ export class ReviewFollower {
     }
     this.listed(sub.accessRequests);
     for (const e of sub.events) if (!this.take(e, live)) return;
+    if (!sub.snapshot) {
+      this.entry!.sharing = sub.sharing;
+      this.entry!.takesShares = sub.takesShares;
+    }
+    this.shareNews = (this.shareNews ?? 0) + 1;
     this.entry!.revision = sub.revision;
+    if (sub.events.length > 0) this.shownAt = performance.now();
     this.save();
     this.set('live');
     sub.listen((e) => {
-      if (generation !== this.generation || !this.take(e, true)) return;
-      this.save();
-      this.emit();
+      if (generation === this.generation) this.came(e);
     });
+  }
+
+  // Takes in e, which came live, at once, or with those that come until groupMs after the last ones shown: a
+  // burst would otherwise copy, cache and draw the whole review for each.
+  private came(e: ReviewEvent): void {
+    if (e.kind === 'reviewDeleted') return this.deleted();
+    this.held.push(e);
+    const wait = this.shownAt + this.groupMs - performance.now();
+    // The event of a command whose reply came first.
+    const awaited = this.awaited !== undefined && this.entry!.revision < this.awaited && e.revision >= this.awaited;
+    // Until a save's own version came, which may be after the reply, the page takes each version by itself, to tell
+    // it from the agent's.
+    const saving = () => this.entry!.revision < this.savedAt || this.client.pendingCommands().some((c) => c.request.method === EditDoc.name);
+    if (wait <= 0 || awaited || saving()) this.showHeld();
+    else this.heldTimer ??= setTimeout(() => this.showHeld(), wait);
+  }
+
+  // Takes in the events held, in order, and caches the review; whether there were any.
+  private takeHeld(): boolean {
+    clearTimeout(this.heldTimer);
+    this.heldTimer = undefined;
+    if (this.held.length === 0) return false;
+    for (const e of this.held.splice(0)) this.take(e, true);
+    this.shownAt = performance.now();
+    this.save();
+    return true;
+  }
+
+  private showHeld(): void {
+    if (this.takeHeld()) this.emit();
   }
 
   // The instance refused a subscription, or there was no connection to ask on.
@@ -469,9 +602,10 @@ export class ReviewFollower {
       threadsLive: this.threadsLive,
       filesReplaced: this.filesReplaced,
       docReplaced: this.docReplaced,
+      shareNews: this.shareNews,
     };
     update(r, e, live);
-    ({ docLive: this.docLive, threadsLive: this.threadsLive, filesReplaced: this.filesReplaced, docReplaced: this.docReplaced } = r);
+    ({ docLive: this.docLive, threadsLive: this.threadsLive, filesReplaced: this.filesReplaced, docReplaced: this.docReplaced, shareNews: this.shareNews } = r);
     return true;
   }
 
@@ -487,14 +621,25 @@ export class ReviewFollower {
     return { ...s, review: this.review, others: [], openedAt: this.entry?.openedAt ?? this.cache.now() };
   }
 
+  // Drops what this browser kept of the review, for the instance's next snapshot, which replaces it in the cache.
+  // Its entry stays there until then, since the drafts go with it (reviewCache.ts, open).
+  private forget(): void {
+    this.entry = undefined;
+    this.shown = undefined;
+    this.filesShown = undefined;
+  }
+
   private disconnected(): void {
     this.generation++;
+    this.takeHeld();
     this.dropSubscription();
     this.set('offline');
   }
 
   private deleted(): void {
     this.generation++;
+    clearTimeout(this.heldTimer);
+    this.held = [];
     this.dropSubscription();
     this.entry = undefined;
     this.shown = undefined;

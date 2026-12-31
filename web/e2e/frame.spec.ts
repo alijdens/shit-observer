@@ -2103,6 +2103,169 @@ test('on a phone, a tap selects the innermost code block or diagram under it who
   expect(errors).toEqual([]);
 });
 
+test('the mouse points at the highlight a click there opens, also over a link in one and where the doc takes no edits, until it is pressed or leaves', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'touch points at nothing, as the test below shows');
+  await loadBundle(page, code);
+  const source = 'Outer text with an inner passage, [a link](x.md) and more.\n\nFirst half, both halves, second half.\n\n```mermaid\ngraph TD; A-->B\n```\n\nPlain words.\n';
+  const range = (from: string, to: string) => ({ start: source.indexOf(from), end: source.indexOf(to) + to.length });
+  const doc = await show(page, source, [
+    { id: 'outer', seed: '1', kind: 'thread', ...range('Outer', 'more.'), opens: true },
+    { id: 'inner', seed: '2', kind: 'open', ...range('inner', 'passage'), opens: true },
+    { id: 'first', seed: '3', kind: 'thread', ...range('First', 'both halves'), opens: true },
+    { id: 'second', seed: '4', kind: 'thread', ...range('both', 'second half.'), opens: true },
+    { id: 'sending', seed: '5', kind: 'thread', ...range('Plain', 'Plain') },
+    { id: 'resolved', seed: '6', kind: 'resolved', ...range('words', 'words'), opens: true },
+    { id: 'block', seed: '7', kind: 'thread', ...range('```mermaid', 'B\n```'), opens: true },
+  ]);
+  await firstDrawn(page);
+  await frame(page);
+  const last = async () => (await reported(page)).pointed.at(-1);
+  // What the mouse at a point is reported on, and what a click there opens, null where it's a click on the doc.
+  const both = async ({ x, y }: { x: number; y: number }) => {
+    await page.mouse.move(5, (await page.locator('iframe.doc-frame').boundingBox())!.height + 30);
+    await expect.poll(last).toBe('left');
+    const [reports, clicks, docClicks] = await page.evaluate(() => {
+      const r = window.docFrame.reported();
+      return [r.pointed.length, r.highlightClicks.length, r.docClicks];
+    });
+    await page.mouse.move(x, y);
+    await expect.poll(async () => (await reported(page)).pointed.length).toBeGreaterThan(reports);
+    const points = await last();
+    await page.mouse.click(x, y);
+    await expect.poll(async () => (await reported(page)).highlightClicks.length + (await reported(page)).docClicks).toBe(clicks + docClicks + 1);
+    const now = await reported(page);
+    // Pressed, it points at nothing until it moves.
+    expect(now.pointed.at(-1)).toBeNull();
+    return { points, opens: now.highlightClicks.length > clicks ? now.highlightClicks.at(-1) : null };
+  };
+  for (const [word, id] of [
+    ['Outer', 'outer'],
+    ['inner', 'inner'],
+    ['more.', 'outer'],
+    ['First', 'first'],
+    ['both', 'first'],
+    ['halves,', 'first'],
+    ['second', 'second'],
+    ['Plain', null],
+    ['words', null],
+  ] as const) {
+    expect(await both(await textAt(page, word)), word).toEqual({ points: id, opens: id });
+  }
+  const svg = (await doc.locator('.mermaid-diagram svg').boundingBox())!;
+  expect(await both({ x: svg.x + svg.width / 2, y: svg.y + svg.height / 2 })).toEqual({ points: 'block', opens: 'block' });
+
+  // A click on the link follows it, and one on a control is the control's.
+  const link = await textAt(page, 'a link');
+  await page.mouse.move(link.x, link.y);
+  await expect.poll(last).toBe('outer');
+  await doc.getByRole('button', { name: 'Full screen' }).hover();
+  await expect.poll(last).toBeNull();
+  await doc.getByRole('button', { name: 'Full screen' }).click();
+  await expect(doc.locator('.fullscreen')).toBeVisible();
+  const reports = (await reported(page)).pointed.length;
+  const view = page.viewportSize()!;
+  await page.mouse.move(view.width / 2, view.height / 2);
+  await page.mouse.move(view.width / 2 + 5, view.height / 2);
+  await doc.getByRole('button', { name: 'Close full screen' }).click();
+  await expect(doc.locator('.fullscreen')).toHaveCount(0);
+  expect((await reported(page)).pointed.slice(reports).filter((p) => p !== null)).toEqual([]);
+
+  // Held, as while selecting, it points at nothing.
+  const more = await textAt(page, 'more.');
+  await page.mouse.move(more.x, more.y);
+  await expect.poll(last).toBe('outer');
+  await page.mouse.down();
+  const inner = await textAt(page, 'inner');
+  await page.mouse.move(inner.x, inner.y, { steps: 5 });
+  expect(await last()).toBeNull();
+  await page.mouse.up();
+  await page.mouse.move(inner.x + 1, inner.y);
+  await expect.poll(last).toBe('inner');
+});
+
+test('a block scrolling under a still mouse has it point at nothing until it moves', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'touch points at nothing');
+  await loadBundle(page, code);
+  const source = `\`\`\`\n${'wide '.repeat(100)}\n\`\`\`\n`;
+  const doc = await show(page, source, [{ id: 't1', seed: '1', kind: 'thread', start: 4, end: source.lastIndexOf(' '), opens: true }]);
+  await firstDrawn(page);
+  const last = async () => (await reported(page)).pointed.at(-1);
+  const { x, y } = await textAt(page, 'wide');
+  await page.mouse.move(x, y);
+  await expect.poll(last).toBe('t1');
+  await page.mouse.wheel(60, 0);
+  await expect.poll(() => doc.locator('pre').evaluate((e) => e.scrollLeft)).toBe(60);
+  await expect.poll(last).toBeNull();
+  await page.mouse.move(x + 1, y);
+  await expect.poll(last).toBe('t1');
+});
+
+test('a tap or a finger sliding points at no highlight', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a desktop has no touch');
+  await loadBundle(page, code);
+  await show(page, 'A passage here.\n', [{ id: 't1', seed: '1', kind: 'thread', start: 2, end: 9, opens: true }]);
+  await page.frameLocator('iframe.doc-frame').getByText('A passage').waitFor();
+  const { x, y } = await textAt(page, 'passage');
+  await page.touchscreen.tap(x, y);
+  await expect.poll(async () => (await reported(page)).highlightClicks).toEqual(['t1']);
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x - 20, y }] });
+  for (let i = 1; i <= 10; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 20 + 4 * i, y }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  expect((await reported(page)).pointed.filter((p) => p !== null && p !== 'left')).toEqual([]);
+});
+
+test('the highlight the page outlines has its strokes, or its block’s outline, in ink, through a resize and a new version, and paints nothing anew', async ({ page }) => {
+  await loadBundle(page, code);
+  const source = 'A passage here, and another.\n\n```mermaid\ngraph TD; A-->B\n```\n\nThe end.\n';
+  const at = (s: string) => ({ start: source.indexOf(s), end: source.indexOf(s) + s.length });
+  const block = at('```mermaid\ngraph TD; A-->B\n```');
+  const highlights = [
+    { id: 'text', seed: '1', kind: 'thread' as const, ...at('passage'), opens: true },
+    { id: 'other', seed: '2', kind: 'thread' as const, ...at('another'), opens: true },
+    { id: 'block', seed: '3', kind: 'thread' as const, ...block, opens: true, conflict: true },
+    { id: 'gone', seed: '4', kind: 'resolved' as const, ...at('end') },
+  ];
+  const doc = await show(page, source, highlights);
+  await firstDrawn(page);
+  await expect(doc.locator('.mermaid-diagram svg')).toBeVisible();
+  const outline = (id?: string) => page.evaluate((id) => window.docFrame.outline(id), id);
+  // What of the doc's strokes and blocks is outlined in ink.
+  const inked = () =>
+    doc.locator('body').evaluate((body) => {
+      const probe = body.appendChild(document.createElement('i'));
+      probe.style.color = 'var(--ink)';
+      const ink = getComputedStyle(probe).color;
+      probe.remove();
+      const strokes = [...body.querySelectorAll('.strokes .marker path:first-child')].filter((p) => getComputedStyle(p).stroke === ink);
+      const blocks = [...body.querySelectorAll('[data-highlight]')].filter((b) => getComputedStyle(b).outlineStyle !== 'none' && getComputedStyle(b).outlineColor === ink);
+      return { strokes: strokes.map((p) => p.parentElement!.querySelectorAll('path').length), blocks: blocks.length };
+    });
+  await expect.poll(async () => (await reported(page)).positions.length).toBeGreaterThan(0);
+  expect(await inked()).toEqual({ strokes: [], blocks: 0 });
+  const reports = (await reported(page)).positions.length;
+  // The two passes any thread has, not the open one's third.
+  await outline('text');
+  await expect.poll(inked).toEqual({ strokes: [2], blocks: 0 });
+  await outline('block');
+  await expect.poll(inked).toEqual({ strokes: [], blocks: 1 });
+  await outline('gone');
+  await expect.poll(inked).toEqual({ strokes: [], blocks: 0 });
+  await outline('text');
+  await expect.poll(inked).toEqual({ strokes: [2], blocks: 0 });
+  expect((await reported(page)).positions.length).toBe(reports);
+
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width: width - 60, height });
+  await expect.poll(async () => (await reported(page)).positions.length).toBeGreaterThan(reports);
+  expect(await inked()).toEqual({ strokes: [2], blocks: 0 });
+  await page.evaluate((s) => window.docFrame.version(s), source.replace('The end.', 'The very end.'));
+  await expect(doc.getByText('The very end.')).toBeVisible();
+  await expect.poll(inked).toEqual({ strokes: [2], blocks: 0 });
+  await outline();
+  await expect.poll(inked).toEqual({ strokes: [], blocks: 0 });
+});
+
 for (const [name, word, reports] of [
   ['a link', 'link', async (page: Page) => (await reported(page)).links.length],
   ['a highlight', 'speed', async (page: Page) => (await reported(page)).highlightClicks.length],
@@ -5069,8 +5232,6 @@ test.describe('the field a block is edited in', () => {
     await open(page, SOURCE, PARAGRAPH);
     // What the owner saved, which the field keeps through the refusal.
     await typeInField(fieldText(page), 'Mine.');
-    // The draft's report would lay the field out again, without the conflict.
-    await expect.poll(async () => (await reported(page)).drafts).toContain('Mine.');
     const now = [{ text: 'The relay ' }, { text: 'forwards', mark: 'removed' as const }, { text: 'relays', mark: 'added' as const }, { text: ' frames <b>as is</b>.' }];
     await page.evaluate(([now, reason]) => window.docFrame.conflict({ version: 3, now, mine: 'Mine.' }, reason), [now, 'this passage changed.'] as const);
 
@@ -5684,6 +5845,26 @@ test.describe('the preview under the field', () => {
     await expect(preview(page)).not.toHaveAttribute('data-glowed');
   });
 
+  test('the mouse points at no highlight over a block’s controls, the field or its preview', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'touch points at nothing');
+    const source = 'The one before.\n\n```mermaid\ngraph TD; A-->B\n```\n\nThe edited paragraph.\n';
+    await loadBundle(page, code);
+    const doc = await show(page, source, [{ id: 't1', seed: '1', kind: 'thread', start: 0, end: source.length - 1, opens: true }]);
+    await firstDrawn(page);
+    await page.evaluate(() => window.docFrame.edits(true));
+    await previewOn(page);
+    await open(page, source.indexOf('The edited'));
+    await expect(preview(page)).toContainText('The edited paragraph.');
+    await settled(page);
+    const last = async () => (await reported(page)).pointed.at(-1);
+    for (const over of [doc.getByRole('button', { name: 'Full screen' }), fieldText(page), preview(page).getByText('The edited paragraph.')]) {
+      await doc.getByText('The one before.').first().hover({ position: { x: 20, y: 10 } });
+      await expect.poll(last).toBe('t1');
+      await over.hover();
+      await expect.poll(last).toBeNull();
+    }
+  });
+
   test('a draft’s diagram drawn late doesn’t replace a newer draft', async ({ page }) => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -5968,6 +6149,10 @@ test.describe('a block edited as it reads', () => {
     await expect(source).toBeFocused();
     const now = editor(page).locator('.doc-editor-now');
     await expect(now).toContainText('The end, theirs.');
+    // The draft's report lays the field out again, with the passage still above it.
+    await expect.poll(async () => (await reported(page)).drafts.at(-1)).toBe('The end. Mine');
+    await settled(page);
+    await expect(now).toBeVisible();
     expect((await now.boundingBox())!.y).toBeLessThan((await source.boundingBox())!.y);
   });
 

@@ -52,8 +52,8 @@ const repeatLogEvery = time.Minute
 // totals counts the relay's connections, the bytes it copies, its limits' hits and the most sockets it
 // held at once, for the hourly log line: an operational view that names no instance and no client.
 type totals struct {
-	control, channel, pairing atomic.Int64
-	fromBrowsers, toBrowsers  atomic.Int64
+	control, channel, pairing, join atomic.Int64
+	fromBrowsers, toBrowsers        atomic.Int64
 
 	mu sync.Mutex
 	// sockets are the WebSockets the relay holds, and peakSockets the most it held at once since the
@@ -93,6 +93,8 @@ func (t *totals) Connected(c relay.Conn) func() {
 		t.channel.Add(1)
 	case relay.KindPairing:
 		t.pairing.Add(1)
+	case relay.KindJoin:
+		t.join.Add(1)
 	}
 	return func() {}
 }
@@ -173,6 +175,7 @@ func (t *totals) log() {
 		"control_connections", t.control.Swap(0),
 		"channel_connections", t.channel.Swap(0),
 		"pairing_connections", t.pairing.Swap(0),
+		"join_connections", t.join.Swap(0),
 		"bytes_from_browsers", t.fromBrowsers.Swap(0),
 		"bytes_to_browsers", t.toBrowsers.Swap(0),
 		"peak_sockets", peak,

@@ -32,6 +32,8 @@ test.afterEach(() => {
 });
 
 const filler = Array.from({ length: 30 }, (_, i) => `Filler paragraph ${i}.\n`);
+// Room above a passage, to scroll it down the window.
+const earlier = Array.from({ length: 12 }, (_, i) => `Earlier paragraph ${i}.\n`);
 const spec = ['# Plan', '', 'We keep sessions in Redis for speed.', '', ...filler, 'The cache expires after an hour.', '', ...filler].join('\n');
 
 async function open(page: Page, shareDoc: (name: string) => Promise<string> = (name) => share(work, name), doc = spec) {
@@ -55,6 +57,14 @@ async function expectLevel(page: Page, card: Locator, word: string) {
       return box ? Math.abs(box.y - passage.top) : Infinity;
     })
     .toBeLessThan(24);
+}
+
+// Scrolls word's line to about where the owner is taken to look, whichever way they scroll: the threads on it are then
+// about as near to that, a read one as an unread one.
+async function lookAt(page: Page, word: string) {
+  const { top } = await wordAt(page, word);
+  await page.evaluate((by) => window.scrollBy({ top: by, behavior: 'instant' }), top - page.viewportSize()!.height / 2);
+  await expect.poll(async () => Math.round((await wordAt(page, word)).top)).toBe(page.viewportSize()!.height / 2);
 }
 
 // Expects the thread's item in the list to say the instance has its comment. A thread opened before
@@ -753,7 +763,7 @@ test('on a desktop, a click or Enter on a circle of several threads explodes it 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const words = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta'];
   // Zeta, on a line of its own under the others, collapses into a circle of its own.
-  const review = await open(page, undefined, ['# Plan', '', 'We weigh Alpha, Beta, Gamma, Delta and Epsilon for the cache.', '', 'Zeta comes later.', '', ...filler].join('\n'));
+  const review = await open(page, undefined, ['# Plan', '', ...earlier, 'We weigh Alpha, Beta, Gamma, Delta and Epsilon for the cache.', '', 'Zeta comes later.', '', ...filler].join('\n'));
   for (const word of words) {
     await select(page, word, false);
     await comment(page, word, `About ${word}`, false);
@@ -764,6 +774,7 @@ test('on a desktop, a click or Enter on a circle of several threads explodes it 
   await expect(column.locator('.column-box', { hasText: 'Sending…' })).toHaveCount(0);
   const card = (word: string) => column.getByRole('article', { name: `Thread on “${word}”` });
   const closeThread = () => page.frameLocator('iframe.doc-frame').getByText('Filler paragraph 3.', { exact: true }).click();
+  await lookAt(page, 'Alpha');
 
   // A circle of one thread opens it.
   const single = column.getByRole('button', { name: /^Thread,/ });
@@ -862,7 +873,7 @@ test('on a desktop, Tab from the last of an exploded circle’s cards in stacked
   test.skip(isMobile, 'a phone’s marker opens its most pressing thread');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const words = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon'];
-  const review = await open(page, undefined, ['# Plan', '', 'We weigh Alpha, Beta, Gamma, Delta and Epsilon for the cache.', '', ...filler].join('\n'));
+  const review = await open(page, undefined, ['# Plan', '', ...earlier, 'We weigh Alpha, Beta, Gamma, Delta and Epsilon for the cache.', '', ...filler].join('\n'));
   for (const word of words) {
     await select(page, word, false);
     await comment(page, word, `About ${word}`, false);
@@ -870,6 +881,7 @@ test('on a desktop, Tab from the last of an exploded circle’s cards in stacked
   await expect.poll(async () => (await shit('threads', review)).match(/Thread \d+ \(/g)?.length).toBe(words.length);
   const column = page.getByRole('complementary', { name: 'Threads beside the doc' });
   await expect(column.locator('.column-box', { hasText: 'Sending…' })).toHaveCount(0);
+  await lookAt(page, 'Alpha');
 
   // The agent's reply puts Epsilon, the last in the doc and so drawn last, on top of the circle's stack.
   const blocks = (await shit('threads', review)).split(/(?=Thread \d+ \()/);
@@ -2445,7 +2457,7 @@ test('on a phone, a tap on the doc or on the markers’ room beside it closes th
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   const end = await page.evaluate(() => window.scrollY);
   const last = await wordIn(page, 'Last');
-  await last.holder.tap({ position: last.position });
+  await pressOverFrame(last.holder, true, last.position);
   await expect(sheet).toBeHidden();
   // Once the sheet's history entry is taken back, which would restore the scroll it opened at.
   await expect.poll(() => page.evaluate(() => (window.history.state as { sheet?: boolean } | null)?.sheet)).toBeUndefined();
@@ -3280,9 +3292,9 @@ test('on a desktop, a selection made while a new comment is written gets Comment
   await expect(composer.locator('.quote')).toHaveText('hour');
   await expect(box).toBeFocused();
   // Left empty, it's dropped.
-  await select(page, 'sessions', false);
+  await select(page, 'cache', false);
   await pressOverFrame(commentButton, false);
-  await expect(composer.locator('.quote')).toHaveText('sessions');
+  await expect(composer.locator('.quote')).toHaveText('cache');
 
   for (const [quote, text] of [
     ['Redis', 'Why Redis?'],
@@ -3389,7 +3401,7 @@ test('on a phone, with a reply being typed and the keyboard open, a new selectio
   const bar = (await page.getByRole('banner').boundingBox())!;
   await page.evaluate((by) => window.scrollBy({ top: by, behavior: 'instant' }), (await wordAt(page, 'speed')).top - (bar.y + bar.height) - 8);
   const speed = await wordIn(page, 'speed');
-  await speed.holder.tap({ position: speed.position });
+  await pressOverFrame(speed.holder, true, speed.position);
   await expect(thread).toBeHidden();
   await press(marker, true);
   await expect(reply).toHaveText('Half a reply');
@@ -4052,7 +4064,8 @@ test('a link to a comment opens its thread at that comment, unfolded, in view an
   };
 
   // Opened once and closed, so its replies are seen: the answer folds on a desktop, and a phone's sheet opens at its top.
-  await expect(isMobile ? markers : thread('expires')).not.toHaveCount(0);
+  // The reply in Redis came last, so once it shows the others do.
+  await (isMobile ? expect(page.getByRole('button', { name: /^Thread, 2 messages/ })).toHaveCount(1) : expect(thread('Redis')).toContainText('See my answer.'));
   await openCard('expires', 1);
   await close();
   await openCard('expires', 1);

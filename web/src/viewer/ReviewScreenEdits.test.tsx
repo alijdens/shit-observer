@@ -717,8 +717,15 @@ describe('opening a block from the doc', () => {
   const FIRST = source.indexOf('First.');
   const screenAt = (over = {}) => editableScreen([], { doc: doc(2n, source), takesEdits: true, ...over }, { lastShown: doc(2n, source) });
   const rect = { top: 60, left: 0, width: 600, height: 27 };
-  const hover = (posted: unknown[], offset: number, seq = seqOf(posted)) => fromFrame({ kind: 'hover', seq, over: true, block: { offset, rect }, gap: null, focused: null, moved: 'mouse' });
-  const unhover = (posted: unknown[]) => fromFrame({ kind: 'hover', seq: seqOf(posted), over: false, block: null, gap: null, focused: null });
+  const mouse = (posted: unknown[], over: boolean) => fromFrame({ kind: 'pointed', seq: seqOf(posted), over, id: null, line: null });
+  const hover = (posted: unknown[], offset: number, seq = seqOf(posted)) => {
+    mouse(posted, true);
+    fromFrame({ kind: 'hover', seq, block: { offset, rect }, gap: null, focused: null, moved: 'mouse' });
+  };
+  const unhover = (posted: unknown[]) => {
+    mouse(posted, false);
+    fromFrame({ kind: 'hover', seq: seqOf(posted), block: null, gap: null, focused: null });
+  };
   const pencil = () => screen.queryByRole('button', { name: /^Edit / });
   // Hidden from assistive technology, which has the frame's button.
   const plus = () => document.querySelector<HTMLElement>('.add-button');
@@ -785,7 +792,7 @@ describe('opening a block from the doc', () => {
     const FIRST_GAP = gapAt(FIRST, 52);
     const LIST_GAP = gapAt(source.indexOf('- one'), 95);
     const block = { offset: FIRST, rect };
-    const report = (posted: unknown[], over: object) => fromFrame({ kind: 'hover', seq: seqOf(posted), over: true, block: null, gap: null, focused: null, ...over });
+    const report = (posted: unknown[], over: object) => fromFrame({ kind: 'hover', seq: seqOf(posted), block: null, gap: null, focused: null, ...over });
     const wait = () => act(() => void vi.advanceTimersByTime(MARGIN_LEAVES_MS));
     const shown = () => [pencil() && 'pencil', plus() && 'plus'].filter(Boolean);
     const fake = () => {
@@ -853,7 +860,7 @@ describe('opening a block from the doc', () => {
       expect(top()).toBe('44px');
       expect(plus()).not.toHaveAttribute('data-focused');
       // The mouse leaves the doc.
-      report(posted, { over: false, focused: LIST_GAP });
+      report(posted, { focused: LIST_GAP });
       wait();
       expect(top()).toBe('87px');
       expect(plus()).toHaveAttribute('data-focused');
@@ -871,13 +878,13 @@ describe('opening a block from the doc', () => {
       fake();
       report(posted, { block, moved: 'mouse' });
       act(() => void fireEvent.pointerMove(margin()));
-      report(posted, { over: false, focused: LIST_GAP, moved: 'focus' });
+      report(posted, { focused: LIST_GAP, moved: 'focus' });
       wait();
       expect(shown()).toEqual(['plus']);
       act(() => void fireEvent.pointerMove(margin()));
       expect(shown()).toEqual(['pencil']);
       // The focus goes on to another gap.
-      report(posted, { over: false, focused: FIRST_GAP, moved: 'focus' });
+      report(posted, { focused: FIRST_GAP, moved: 'focus' });
       expect(shown()).toEqual(['plus']);
     });
 
@@ -930,7 +937,7 @@ describe('opening a block from the doc', () => {
     hover(posted, FIRST);
     expect(pencil()).not.toBeInTheDocument();
     const gap = { offset: FIRST, middle: 52, top: 44, bottom: 60 };
-    fromFrame({ kind: 'hover', seq: seqOf(posted), over: true, block: null, gap, focused: gap, moved: 'mouse' });
+    fromFrame({ kind: 'hover', seq: seqOf(posted), block: null, gap, focused: gap, moved: 'mouse' });
     expect(plus()).not.toBeInTheDocument();
     frameE(posted, FIRST);
     select(posted, FIRST, FIRST + 3);
@@ -1235,7 +1242,7 @@ describe('opening another block over an edit', () => {
       'the pencil',
       false,
       (posted) => {
-        fromFrame({ kind: 'hover', seq: seqOf(posted), over: true, block: { offset: FIRST, rect: { top: 60, left: 0, width: 600, height: 27 } }, gap: null, focused: null, moved: 'mouse' });
+        fromFrame({ kind: 'hover', seq: seqOf(posted), block: { offset: FIRST, rect: { top: 60, left: 0, width: 600, height: 27 } }, gap: null, focused: null, moved: 'mouse' });
         act(() => screen.getByRole('button', { name: 'Edit paragraph' }).click());
       },
       { text: 'First.' },

@@ -11,6 +11,9 @@ interface Layer {
 }
 
 const layers = new Set<Layer>();
+// Those with an entry of theirs, the last pushed on top.
+let pushed: Layer[] = [];
+const unpush = (l: Layer | undefined) => (pushed = pushed.filter((p) => p !== l));
 // Pops still to come from history.back() called here, which close nothing. No entry is pushed until
 // they came: a push before the traversal lands would be the entry it leaves.
 let backing = 0;
@@ -33,11 +36,13 @@ function popped() {
     for (const l of layers) l.sync();
     return;
   }
-  for (const l of layers) l.back();
+  // Back to an entry of what is open under the top one closes the top one alone; past them all, everything.
+  const under = ours() ? pushed.slice(0, -1) : [];
+  for (const l of pushed.slice(under.length).reverse()) l.back();
   // Back came to an entry pushed here that nothing open owns any more, as when a link followed from a
   // sheet left it behind. The next Back would stay on the page, so it goes too, and what is still open
   // gets a new one.
-  if (ours()) {
+  if (ours() && under.length === 0) {
     backing++;
     window.history.back();
   }
@@ -66,7 +71,8 @@ export function pushUnder(push: () => void) {
 // Back closes what's open instead of leaving the page, as Back does on a phone. While open, the page has
 // one history entry of its own, with the same URL and the router's state, which Back takes and closing
 // it any other way takes back, so the history is as it was. close closes what's on top: while something
-// stays open, Back gets another entry.
+// stays open, Back gets another entry. What opens over it with a hook of its own has an entry of its own, and
+// Back closes that first.
 export function useBackCloses(open: boolean, close: () => void) {
   const self = useRef<{ open: boolean; close: () => void; pushed: boolean; layer?: Layer }>({ open, close, pushed: false });
 
@@ -84,19 +90,25 @@ export function useBackCloses(open: boolean, close: () => void) {
         }
         window.history.pushState({ ...(window.history.state as object | null), [MARK]: true }, '', window.location.href);
         s.pushed = true;
+        pushed.push(layer);
       } else if (!s.open && s.pushed) {
         s.pushed = false;
+        unpush(layer);
         if (!ours()) return;
         backing++;
         window.history.back();
       }
     };
     const back = () => {
-      if (!s.pushed) return;
       s.pushed = false;
+      unpush(layer);
       s.close();
     };
-    const layer = { back, sync, drop: () => void (s.pushed = false) };
+    const drop = () => {
+      s.pushed = false;
+      unpush(layer);
+    };
+    const layer: Layer = { back, sync, drop };
     s.layer = layer;
     listen();
     layers.add(layer);

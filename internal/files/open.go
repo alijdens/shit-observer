@@ -7,6 +7,8 @@ import (
 	"io"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -129,6 +131,15 @@ func imageType(head []byte, path string) string {
 		return svg
 	}
 	return ""
+}
+
+// imageExts are the extensions of the images Open serves.
+var imageExts = []string{".png", ".apng", ".jpg", ".jpeg", ".jpe", ".jfif", ".pjpeg", ".pjp", ".gif", ".webp", ".svg"}
+
+// IsImageName tells whether path's name has an image's extension, in any case. Open goes by the content of all but
+// an SVG, so a caller that serves only what is plainly an image asks for its name too.
+func IsImageName(path string) bool {
+	return slices.Contains(imageExts, strings.ToLower(filepath.Ext(path)))
 }
 
 // isSVGName tells whether path's name has the .svg extension, in any case, comparing bytes as IsMarkdown

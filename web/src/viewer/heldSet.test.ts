@@ -15,7 +15,7 @@ const frames = (n: number) => act(() => vi.advanceTimersByTime(16 * n));
 
 describe('the cards collapsed in the column', () => {
   const hook = (now: string[], reason: string) => ({ now: new Set(now), reason });
-  const held = (initial: { now: Set<string>; reason: string }) => renderHook(({ now, reason }) => [...useHeldSet(now, reason)], { initialProps: initial });
+  const held = (initial: { now: Set<string>; reason: string }) => renderHook(({ now, reason }) => [...useHeldSet(() => now, reason)], { initialProps: initial });
 
   it('follow the cards’ heights while they settle after a change, then hold until the next one', () => {
     const { result, rerender } = held(hook([], 'opened t7'));

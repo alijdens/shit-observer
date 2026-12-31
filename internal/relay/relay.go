@@ -123,14 +123,15 @@ func New(o Options) *Relay {
 }
 
 // Handler serves the relay's endpoints: /relay/register, where instances register,
-// /relay/accept/<token>, where they dial back, and /i/<id>/channel and /i/<id>/pair/channel, where
-// browsers connect to them.
+// /relay/accept/<token>, where they dial back, and /i/<id>/channel, /i/<id>/pair/channel and
+// /i/<id>/join/channel, where browsers connect to them.
 func (r *Relay) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /relay/register", r.serveRegister)
 	mux.HandleFunc("GET /relay/accept/{token}", r.serveAccept)
 	mux.HandleFunc("GET /i/{id}/channel", r.serveBrowser(KindChannel))
 	mux.HandleFunc("GET /i/{id}/pair/channel", r.serveBrowser(KindPairing))
+	mux.HandleFunc("GET /i/{id}/join/channel", r.serveBrowser(KindJoin))
 	return mux
 }
 
@@ -195,7 +196,7 @@ func (r *Relay) track() bool {
 }
 
 func (r *Relay) serveRegister(w http.ResponseWriter, req *http.Request) {
-	ip, release, ok := r.admit(w, req, 1)
+	ip, release, ok := r.admit(w, req, KindControl, 1)
 	if !ok {
 		return
 	}
@@ -266,10 +267,10 @@ func (r *Relay) serveRegister(w http.ResponseWriter, req *http.Request) {
 	}
 }
 
-// admit takes the sockets a connection needs and counts its client's attempt, before the upgrade, and
-// returns the client's IP and what gives the sockets back once the connection ends. It returns false once
-// it answered 503 for a full relay, or 429 for a flood from the client.
-func (r *Relay) admit(w http.ResponseWriter, req *http.Request, sockets int64) (ip string, release func(), ok bool) {
+// admit takes the sockets a connection of kind needs and counts its client's attempt, before the upgrade,
+// and returns the client's IP and what gives the sockets back once the connection ends. It returns false
+// once it answered 503 for a full relay, or 429 for a flood from the client.
+func (r *Relay) admit(w http.ResponseWriter, req *http.Request, kind Kind, sockets int64) (ip string, release func(), ok bool) {
 	release, ok = r.sockets.take(sockets)
 	if !ok {
 		r.observer.Limited(LimitMaxConnections)
@@ -277,7 +278,7 @@ func (r *Relay) admit(w http.ResponseWriter, req *http.Request, sockets int64) (
 		return "", nil, false
 	}
 	ip = r.clientIP(req)
-	if l := r.limiter.attempted(ip); l != 0 {
+	if l := r.limiter.attempted(ip, kind); l != 0 {
 		release()
 		r.observer.Limited(l)
 		http.Error(w, l.reason(), http.StatusTooManyRequests)

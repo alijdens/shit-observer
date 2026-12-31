@@ -67,18 +67,29 @@ const STEPS = new Steps(2, [
   },
 ]);
 
-function openDatabase(): Promise<IDBDatabase> {
+// The instances this browser is a guest of, by instance id: what it joined through a share link. Apart from the
+// paired ones, in a database an older line's app doesn't open, since it would take a guest's record for a pairing.
+const GUEST_DATABASE = 'shit-guest';
+const GUEST_STEPS = new Steps(1, [(db) => void db.createObjectStore(INSTANCES)]);
+
+function openDatabase(name: string): Promise<IDBDatabase> {
+  const steps = name === GUEST_DATABASE ? GUEST_STEPS : STEPS;
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DATABASE, STEPS.latest);
-    req.onupgradeneeded = (e) => STEPS.run(req.result, req.transaction!, e.oldVersion);
+    const req = indexedDB.open(name, steps.latest);
+    req.onupgradeneeded = (e) => steps.run(req.result, req.transaction!, e.oldVersion);
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(openError(DATABASE, req.error));
+    req.onerror = () => reject(openError(name, req.error));
   });
 }
 
-// Runs fn in a transaction over store and resolves with what it set once the transaction completes.
-async function inStore<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore, set: (v: T) => void) => void): Promise<T | undefined> {
-  const db = await openDatabase();
+// Runs fn in a transaction over database's store and resolves with what it set once the transaction completes.
+async function inStore<T>(
+  store: string,
+  mode: IDBTransactionMode,
+  fn: (s: IDBObjectStore, set: (v: T) => void) => void,
+  database = DATABASE,
+): Promise<T | undefined> {
+  const db = await openDatabase(database);
   try {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction(store, mode);
@@ -121,4 +132,34 @@ export async function pinnedInstance(id: string): Promise<PinnedInstance | undef
     const get = s.get(id);
     get.onsuccess = () => set(get.result);
   });
+}
+
+// An instance a share link let this browser into a review of.
+export interface GuestOf {
+  key: Uint8Array;
+}
+
+// Keeps that this browser is a guest of the instance with key, beside whatever it paired with.
+export async function keepGuestOf(key: Uint8Array): Promise<void> {
+  const id = await instanceId(key);
+  await inStore(INSTANCES, 'readwrite', (s) => s.put({ key } satisfies GuestOf, id), GUEST_DATABASE);
+}
+
+// The instance under id, if this browser is a guest of it. It stays one once its access ends, so that the page
+// says so rather than to pair.
+export function guestOf(id: string): Promise<GuestOf | undefined> {
+  return inStore<GuestOf>(
+    INSTANCES,
+    'readonly',
+    (s, set) => {
+      const get = s.get(id);
+      get.onsuccess = () => set(get.result);
+    },
+    GUEST_DATABASE,
+  );
+}
+
+// Forgets that this browser was a guest of the instance under id, as once it paired with it.
+export async function forgetGuestOf(id: string): Promise<void> {
+  await inStore(INSTANCES, 'readwrite', (s) => s.delete(id), GUEST_DATABASE);
 }

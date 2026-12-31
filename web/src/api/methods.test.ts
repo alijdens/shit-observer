@@ -2,7 +2,7 @@ import type { DescMessage, DescMethod } from '@bufbuild/protobuf';
 import { BytesValueSchema, MethodOptions_IdempotencyLevel, StringValueSchema } from '@bufbuild/protobuf/wkt';
 import { describe, expect, it } from 'vitest';
 
-import { AppService } from '../protogen/shit/app/v1/api_pb';
+import { AppService, GuestService } from '../protogen/shit/app/v1/api_pb';
 import { command, mismatches, query, type Method } from './client';
 
 // Every method the browser calls is defined in a module of web/src/api.
@@ -19,7 +19,7 @@ function isMethod(v: unknown): v is Method<DescMessage, DescMessage> {
 it('the browser defines the methods the protos declare', () => {
   const methods = new Set(Object.values(modules).flatMap((m) => Object.values(m).filter(isMethod)));
   expect(methods.size).toBeGreaterThan(0);
-  expect(mismatches(AppService.methods, [...methods])).toEqual([]);
+  expect(mismatches([...AppService.methods, ...GuestService.methods], [...methods])).toEqual([]);
 });
 
 describe('mismatches', () => {

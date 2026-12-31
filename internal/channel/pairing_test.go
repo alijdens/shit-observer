@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdh"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"regexp"
@@ -190,6 +192,37 @@ func TestPairingFragment(t *testing.T) {
 		if _, err := ParsePairingFragment(bad); !errors.Is(err, ErrInvalidLink) {
 			t.Errorf("%s fragment: err = %v, want ErrInvalidLink", name, err)
 		}
+	}
+}
+
+func TestShareIDIsItsOwn(t *testing.T) {
+	secret := pairingSecret(7)
+	want := sha256.Sum256(append([]byte("S.H.I.T. share\x00"), secret...))
+	if got := ShareID(secret); !bytes.Equal(got, want[:16]) || bytes.Equal(got, PairingOfferID(secret)) {
+		t.Errorf("ShareID = %x, want %x, and never the pairing offer's", got, want[:16])
+	}
+}
+
+// The tail finds the secret in the link whatever instance's it is, and no other secret's.
+func TestSecretTailEndsEveryLinkOfTheSecret(t *testing.T) {
+	secret := make([]byte, SecretSize)
+	rand.Read(secret)
+	tail := SecretTail(secret)
+	if len(tail) != 43 {
+		t.Errorf("tail %q, want 43 characters", tail)
+	}
+	for range 8 {
+		key, err := ecdh.P256().GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f := (PairingLink{key.PublicKey().Bytes(), secret}).Fragment(); !strings.HasSuffix(f, tail) {
+			t.Errorf("fragment %q doesn't end in %q", f, tail)
+		}
+	}
+	secret[0] ^= 1
+	if SecretTail(secret) == tail {
+		t.Error("another secret has the same tail")
 	}
 }
 

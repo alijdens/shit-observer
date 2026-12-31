@@ -326,8 +326,8 @@ func shitLink(dest string) (commentLink, bool) {
 }
 
 // checkLinks refuses a comment with a *Refusal naming each of its links, as commentLinks found them, that is
-// malformed, names a thread, comment or passage not in the review, on any of its files, or quotes no passage
-// of in, the file its thread is on, and each of the broken ones, so a link the agent posts always resolves. It
+// malformed, names a thread, comment or passage not in the review, on any of its files, as the agent gets it
+// (forAgent), or quotes no passage of in, the file its thread is on, and each of the broken ones, so a link the agent posts always resolves. It
 // returns where the passage of each link that quotes one is, by the link's index. It runs in the transaction of the
 // write, so no thread, comment or passage appears or vanishes between the two.
 func checkLinks(ctx context.Context, st *store.Store, handle string, links []commentLink, broken []string, in quotedFile) (map[int]occurrence, error) {
@@ -345,6 +345,10 @@ func checkLinks(ctx context.Context, st *store.Store, handle string, links []com
 			return nil, err
 		}
 		for _, th := range ths {
+			th, ok := forAgent(th)
+			if !ok {
+				continue
+			}
 			have[refThread][uint64(th.ID)] = true
 			for _, c := range th.Comments {
 				have[refComment][uint64(c.ID)] = true

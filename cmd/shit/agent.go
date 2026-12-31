@@ -203,13 +203,20 @@ func runResolve(ctx context.Context, stdout io.Writer, v values) error {
 	return err
 }
 
+// discardGuestComments is shit finish's flag, which the daemon's refusal names.
+const discardGuestComments = "discard-guest-comments"
+
 func runFinish(ctx context.Context, stdout io.Writer, v values) error {
 	review := v.arg("review")
 	c, err := connect(ctx)
 	if err != nil {
 		return err
 	}
-	res, err := c.FinishReviewWithResponse(ctx, review)
+	params := &api.FinishReviewParams{}
+	if discard := v.flagBool(discardGuestComments); discard {
+		params.DiscardGuestComments = &discard
+	}
+	res, err := c.FinishReviewWithResponse(ctx, review, params)
 	if err != nil {
 		return err
 	}

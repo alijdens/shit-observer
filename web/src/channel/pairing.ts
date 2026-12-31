@@ -3,28 +3,25 @@
 // secret in, and the browser shows a 4-digit code derived from both ends' keys and the secret, which the
 // owner confirms where the agent runs.
 // The Go side is internal/channel/pairing.go.
-import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
+import { create, toBinary } from '@bufbuild/protobuf';
 import { anyIs, anyUnpack, EmptySchema } from '@bufbuild/protobuf/wkt';
 
 import {
-  FrameSchema,
   PairingApprovedSchema,
   PairingDeniedSchema,
   PairingHelloSchema,
   PairingRefusedSchema,
   PairingWelcomeSchema,
-  type Frame,
   type PairingRefused_Reason,
 } from '../protogen/shit/channel/v1/channel_pb';
 import { base64url, concat, source, utf8 } from './bytes';
 import { exportPublicKey, generateECDHKey, PUBLIC_KEY_LENGTH } from './keys';
-import { HandshakeError, Initiator, PAIRING_PATTERN } from './noise';
+import { Initiator, PAIRING_PATTERN } from './noise';
 import {
-  frame,
+  exchange,
   newSession,
   PROTOCOL_VERSION,
   relayClosedOr,
-  TransportClosedError,
   VersionMismatchError,
   type Session,
   type Transport,
@@ -40,6 +37,7 @@ export class InvalidPairingLinkError extends Error {
   name = 'InvalidPairingLinkError';
 }
 
+// What a pairing link's fragment carries, and a share link's, which is laid out the same.
 export interface PairingLink {
   instanceKey: Uint8Array;
   secret: Uint8Array;
@@ -64,7 +62,7 @@ export function parsePairingFragment(fragment: string): PairingLink {
   return { instanceKey: raw.slice(0, PUBLIC_KEY_LENGTH), secret: raw.slice(PUBLIC_KEY_LENGTH) };
 }
 
-async function sha256(...parts: Uint8Array[]): Promise<Uint8Array> {
+export async function sha256(...parts: Uint8Array[]): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', source(concat(...parts))));
 }
 
@@ -105,22 +103,7 @@ export async function initiatePairing(
       create(PairingHelloSchema, { offer: await pairingOfferId(link.secret), protocolVersion: PROTOCOL_VERSION, description }),
     );
     const hs = await Initiator.start(key, link.instanceKey, PAIRING_PATTERN, link.secret);
-    await t.send(frame({ case: 'handshakeInitiation', value: await hs.writeInitiation(e ?? (await generateECDHKey()), hello) }));
-    let response: Frame;
-    try {
-      response = fromBinary(FrameSchema, await t.receive());
-    } catch (err) {
-      if (err instanceof TransportClosedError) throw err;
-      throw new HandshakeError(`frame: ${err}`);
-    }
-    if (response.kind.case !== 'handshakeResponse') throw new HandshakeError('expected the handshake response');
-    const payload = await hs.readResponse(response.kind.value);
-    let welcome;
-    try {
-      welcome = fromBinary(PairingWelcomeSchema, payload);
-    } catch (err) {
-      throw new HandshakeError(`pairing welcome: ${err}`);
-    }
+    const welcome = await exchange(t, hs, e ?? (await generateECDHKey()), hello, PairingWelcomeSchema);
     if (welcome.protocolVersion !== PROTOCOL_VERSION) {
       throw new VersionMismatchError(PROTOCOL_VERSION, welcome.protocolVersion);
     }

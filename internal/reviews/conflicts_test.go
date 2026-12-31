@@ -116,8 +116,8 @@ func TestEditConflictOpensAThreadForTheAgent(t *testing.T) {
 	if len(read.Threads) != 1 || read.Threads[0].Kind != store.EditConflict || !read.NewConflicts[id] || len(read.New) != 0 {
 		t.Errorf("agent read %+v, want the conflict new", read)
 	}
-	if n, _, err := h.svc.pending(ctx, sh.Handle); err != nil || n != 0 {
-		t.Errorf("pending after reading = %d, %v; want none", n, err)
+	if w, err := h.svc.pending(ctx, sh.Handle); err != nil || w.Comments != 0 {
+		t.Errorf("pending after reading = %d, %v; want none", w.Comments, err)
 	}
 	if again, err := h.svc.AgentThreads(ctx, sh.Handle, 0); err != nil || again.NewConflicts[id] {
 		t.Errorf("read again %+v, %v; want the conflict no longer new", again, err)
@@ -216,7 +216,7 @@ func TestConflictThreadsDontHoldUpFinish(t *testing.T) {
 	if res, _ := h.conflict(t, h.connect(t), "e1", sh.Handle); res.GetError() != nil {
 		t.Fatal(res)
 	}
-	if err := h.svc.Finish(ctx, sh.Handle); err != nil {
+	if err := h.svc.Finish(ctx, sh.Handle, false); err != nil {
 		t.Errorf("Finish with a conflict the agent hasn't read = %v, want it finished", err)
 	}
 }

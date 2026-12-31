@@ -177,6 +177,8 @@ type Service struct {
 	// reconnected request keeps.
 	asked   map[string]time.Time
 	serving sync.WaitGroup
+	// paired, when set, is OnPaired's.
+	paired func(context.Context, store.PairedBrowser) error
 	// changed, when set, is called with mu held whenever a request becomes pending or ends, so tests
 	// wait on it.
 	changed func()
@@ -198,6 +200,14 @@ func New(name string, link func(fragment string) string, opts ...Option) *Servic
 		o(s)
 	}
 	return s
+}
+
+// OnPaired has f called with each browser an approval pairs, in the transaction that pairs it, which f's error
+// undoes. f must not call the service. It is called before Open.
+func (s *Service) OnPaired(f func(ctx context.Context, b store.PairedBrowser) error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.paired = f
 }
 
 // Open starts serving pairings for the instance whose key st holds; ctx bounds every connection.
@@ -355,7 +365,14 @@ func (s *Service) Approve(ctx context.Context, ref Ref) (store.PairedBrowser, er
 	}
 	// Stored before the browser is told, so the pairing stands even if telling it fails; the lock, held
 	// meanwhile, keeps another approval from pairing a second browser with the offer.
-	b, err := s.st.PairBrowser(ctx, r.key, r.description)
+	var b store.PairedBrowser
+	err = s.st.Tx(ctx, func(ctx context.Context) error {
+		var err error
+		if b, err = s.st.PairBrowser(ctx, r.key, r.description); err != nil || s.paired == nil {
+			return err
+		}
+		return s.paired(ctx, b)
+	})
 	if err != nil {
 		return store.PairedBrowser{}, err
 	}

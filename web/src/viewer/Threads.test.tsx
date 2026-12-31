@@ -861,6 +861,13 @@ describe('the passage note', () => {
     ['detached', { where: { kind: 'detached' } as const }, 'broken-link', 'Text removed since your comment', 'View original quote'],
     ['an edited thread the agent opened', { where: placed(PlacementState.EDITED), comments: [asked] }, 'not-equal', 'Changed since the agent’s comment', 'Compare'],
     ['a detached thread the agent opened', { where: { kind: 'detached' } as const, comments: [asked] }, 'broken-link', 'Text removed since the agent’s comment', 'View original quote'],
+    [
+      'an edited thread a guest started',
+      { where: placed(PlacementState.EDITED), comments: [{ key: 'c1', author: 'guest' as const, guestName: 'Ana', text: 'Postgres instead?', isNew: false }] },
+      'not-equal',
+      'Changed since the first comment',
+      'Compare',
+    ],
     ['an edited render problem', { kind: 'render_problem' as const, where: placed(PlacementState.EDITED) }, 'not-equal', 'Changed since it was reported', 'Compare'],
     [
       'a detached render problem',
@@ -2003,6 +2010,21 @@ describe('a reply draft', () => {
     expect(reply().querySelectorAll('li')).toHaveLength(2);
     fireEvent.keyDown(reply(), { key: 'Enter', ctrlKey: true });
     expect(onReply).toHaveBeenCalledWith(thread, 'Two _small_ things:\n\n- one\n- two');
+  });
+
+  it('tells whether a reply is being written only when that changes, whatever function it is given to tell', () => {
+    const told: boolean[] = [];
+    const card = () => <ThreadCard {...props} onWriting={(w) => void told.push(w)} />;
+    const { rerender } = render(card());
+    rerender(card());
+    expect(told).toEqual([false]);
+    typeInBox(reply(), 'Half');
+    rerender(card());
+    typeInBox(reply(), 'Half a reply');
+    expect(told).toEqual([false, true]);
+    typeInBox(reply(), '');
+    rerender(card());
+    expect(told).toEqual([false, true, false]);
   });
 });
 

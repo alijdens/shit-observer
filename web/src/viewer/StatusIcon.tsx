@@ -97,6 +97,26 @@ export function DownIcon() {
   );
 }
 
+// Sharing the review: two people, filled in once it is shared, so that the two tell apart without their words.
+export function PeopleIcon({ shared }: { shared: boolean }) {
+  return (
+    <svg className={`icon people${shared ? ' shared' : ''}`} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M16 11.2a3.6 3.6 0 0 0 0-7M18 14.6c2.2.8 3.6 2.7 3.6 5.4" />
+      <circle cx="9" cy="7.7" r="3.7" />
+      <path className="body" d="M2.4 20c0-3.6 2.6-6 6.6-6s6.6 2.4 6.6 6z" />
+    </svg>
+  );
+}
+
+// The system's share sheet: an arrow up out of a box.
+export function ShareSheetIcon() {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 15V3.5M7.5 8 12 3.5 16.5 8M8 11H5v9.5h14V11h-3" />
+    </svg>
+  );
+}
+
 // Going to a thread's first comment: an arrow up to a line.
 export function FirstIcon() {
   return (

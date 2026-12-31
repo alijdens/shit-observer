@@ -154,6 +154,8 @@ const (
 	Incoming_KIND_CHANNEL Incoming_Kind = 1
 	// A pairing handshake, at /i/<id>/pair/channel.
 	Incoming_KIND_PAIRING Incoming_Kind = 2
+	// A join through a share link, at /i/<id>/join/channel.
+	Incoming_KIND_JOIN Incoming_Kind = 3
 )
 
 // Enum value maps for Incoming_Kind.
@@ -162,11 +164,13 @@ var (
 		0: "KIND_UNSPECIFIED",
 		1: "KIND_CHANNEL",
 		2: "KIND_PAIRING",
+		3: "KIND_JOIN",
 	}
 	Incoming_Kind_value = map[string]int32{
 		"KIND_UNSPECIFIED": 0,
 		"KIND_CHANNEL":     1,
 		"KIND_PAIRING":     2,
+		"KIND_JOIN":        3,
 	}
 )
 
@@ -622,7 +626,9 @@ type Registered struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// The relay takes Push: it holds a sender key. An instance sends none otherwise.
-	Push          bool `protobuf:"varint,2,opt,name=push,proto3" json:"push,omitempty"`
+	Push bool `protobuf:"varint,2,opt,name=push,proto3" json:"push,omitempty"`
+	// The relay carries joins (KIND_JOIN). Without it a share link reaches nobody, so an instance makes none.
+	Joins         bool `protobuf:"varint,3,opt,name=joins,proto3" json:"joins,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -667,6 +673,13 @@ func (x *Registered) GetId() string {
 func (x *Registered) GetPush() bool {
 	if x != nil {
 		return x.Push
+	}
+	return false
+}
+
+func (x *Registered) GetJoins() bool {
+	if x != nil {
+		return x.Joins
 	}
 	return false
 }
@@ -1011,27 +1024,29 @@ const file_shit_relay_v1_relay_proto_rawDesc = "" +
 	"\n" +
 	"public_key\x18\x01 \x01(\fR\tpublicKey\x12\x10\n" +
 	"\x03mac\x18\x02 \x01(\fR\x03mac\x12'\n" +
-	"\x0fcontrol_version\x18\x03 \x01(\rR\x0econtrolVersion\"0\n" +
+	"\x0fcontrol_version\x18\x03 \x01(\rR\x0econtrolVersion\"F\n" +
 	"\n" +
 	"Registered\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04push\x18\x02 \x01(\bR\x04push\"\xaf\x01\n" +
+	"\x04push\x18\x02 \x01(\bR\x04push\x12\x14\n" +
+	"\x05joins\x18\x03 \x01(\bR\x05joins\"\xaf\x01\n" +
 	"\aRefused\x125\n" +
 	"\x06reason\x18\x01 \x01(\x0e2\x1d.shit.relay.v1.Refused.ReasonR\x06reason\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\"S\n" +
 	"\x06Reason\x12\x16\n" +
 	"\x12REASON_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10REASON_BAD_PROOF\x10\x01\x12\x1b\n" +
-	"\x17REASON_VERSION_MISMATCH\x10\x02\"\xd6\x01\n" +
+	"\x17REASON_VERSION_MISMATCH\x10\x02\"\xe5\x01\n" +
 	"\bIncoming\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x120\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x1c.shit.relay.v1.Incoming.KindR\x04kind\x12\x1b\n" +
 	"\tclient_ip\x18\x03 \x01(\tR\bclientIp\x12#\n" +
-	"\rfirst_message\x18\x04 \x01(\fR\ffirstMessage\"@\n" +
+	"\rfirst_message\x18\x04 \x01(\fR\ffirstMessage\"O\n" +
 	"\x04Kind\x12\x14\n" +
 	"\x10KIND_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fKIND_CHANNEL\x10\x01\x12\x10\n" +
-	"\fKIND_PAIRING\x10\x02\"7\n" +
+	"\fKIND_PAIRING\x10\x02\x12\r\n" +
+	"\tKIND_JOIN\x10\x03\"7\n" +
 	"\aDecline\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12\x16\n" +
 	"\x06answer\x18\x02 \x01(\fR\x06answer\"\x8c\x02\n" +

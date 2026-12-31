@@ -139,6 +139,8 @@ const (
 	Author_AUTHOR_AGENT       Author = 2
 	// A device's report of a block it couldn't draw, never the owner's words.
 	Author_AUTHOR_DEVICE Author = 3
+	// A guest: someone the owner let in through the review's share link, never the owner's words.
+	Author_AUTHOR_GUEST Author = 4
 )
 
 // Enum value maps for Author.
@@ -148,12 +150,14 @@ var (
 		1: "AUTHOR_OWNER",
 		2: "AUTHOR_AGENT",
 		3: "AUTHOR_DEVICE",
+		4: "AUTHOR_GUEST",
 	}
 	Author_value = map[string]int32{
 		"AUTHOR_UNSPECIFIED": 0,
 		"AUTHOR_OWNER":       1,
 		"AUTHOR_AGENT":       2,
 		"AUTHOR_DEVICE":      3,
+		"AUTHOR_GUEST":       4,
 	}
 )
 
@@ -251,9 +255,12 @@ func (PlacementState) EnumDescriptor() ([]byte, []int) {
 type CreateThreadRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The review's handle.
-	Review        string  `protobuf:"bytes,1,opt,name=review,proto3" json:"review,omitempty"`
-	Anchor        *Anchor `protobuf:"bytes,2,opt,name=anchor,proto3" json:"anchor,omitempty"`
-	Text          string  `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	Review string  `protobuf:"bytes,1,opt,name=review,proto3" json:"review,omitempty"`
+	Anchor *Anchor `protobuf:"bytes,2,opt,name=anchor,proto3" json:"anchor,omitempty"`
+	Text   string  `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	// The name a guest comments under, as Comment's. The connection says whether it is a guest's, never this:
+	// it is ignored on the owner's.
+	GuestName     string `protobuf:"bytes,4,opt,name=guest_name,json=guestName,proto3" json:"guest_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -305,6 +312,13 @@ func (x *CreateThreadRequest) GetAnchor() *Anchor {
 func (x *CreateThreadRequest) GetText() string {
 	if x != nil {
 		return x.Text
+	}
+	return ""
+}
+
+func (x *CreateThreadRequest) GetGuestName() string {
+	if x != nil {
+		return x.GuestName
 	}
 	return ""
 }
@@ -509,10 +523,12 @@ func (x *CreateThreadResponse) GetRevision() uint64 {
 
 // Reply: the owner's comment in a thread. An empty text is ERROR_CODE_INVALID_ARGUMENT.
 type ReplyRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Review        string                 `protobuf:"bytes,1,opt,name=review,proto3" json:"review,omitempty"`
-	Thread        uint64                 `protobuf:"varint,2,opt,name=thread,proto3" json:"thread,omitempty"`
-	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Review string                 `protobuf:"bytes,1,opt,name=review,proto3" json:"review,omitempty"`
+	Thread uint64                 `protobuf:"varint,2,opt,name=thread,proto3" json:"thread,omitempty"`
+	Text   string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	// As CreateThreadRequest's.
+	GuestName     string `protobuf:"bytes,4,opt,name=guest_name,json=guestName,proto3" json:"guest_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -564,6 +580,13 @@ func (x *ReplyRequest) GetThread() uint64 {
 func (x *ReplyRequest) GetText() string {
 	if x != nil {
 		return x.Text
+	}
+	return ""
+}
+
+func (x *ReplyRequest) GetGuestName() string {
+	if x != nil {
+		return x.GuestName
 	}
 	return ""
 }
@@ -1308,11 +1331,19 @@ type Comment struct {
 	// Plain text, never rendered as HTML.
 	Text      string                 `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	// Whether the review's agent picked up this owner or device comment;
-	// false for agent comments.
+	// Whether the review's agent picked up this owner, device or guest comment;
+	// false for agent comments, and for a guest's while it waits.
 	PickedUp bool `protobuf:"varint,6,opt,name=picked_up,json=pickedUp,proto3" json:"picked_up,omitempty"`
 	// A device comment's device.
-	Device        *Device `protobuf:"bytes,7,opt,name=device,proto3" json:"device,omitempty"`
+	Device *Device `protobuf:"bytes,7,opt,name=device,proto3" json:"device,omitempty"`
+	// A guest comment's: the name it came with, which the guest typed, so it is shown as plain text and marked
+	// as a guest's, whatever it says.
+	GuestName string `protobuf:"bytes,8,opt,name=guest_name,json=guestName,proto3" json:"guest_name,omitempty"`
+	// Whether this guest comment waits for the owner to send it to the agent. A guest is told so of its own
+	// alone.
+	Waiting bool `protobuf:"varint,9,opt,name=waiting,proto3" json:"waiting,omitempty"`
+	// Whether this connection's guest wrote it; never set for the owner.
+	Own           bool `protobuf:"varint,10,opt,name=own,proto3" json:"own,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1394,6 +1425,27 @@ func (x *Comment) GetDevice() *Device {
 		return x.Device
 	}
 	return nil
+}
+
+func (x *Comment) GetGuestName() string {
+	if x != nil {
+		return x.GuestName
+	}
+	return ""
+}
+
+func (x *Comment) GetWaiting() bool {
+	if x != nil {
+		return x.Waiting
+	}
+	return false
+}
+
+func (x *Comment) GetOwn() bool {
+	if x != nil {
+		return x.Own
+	}
+	return false
 }
 
 // Where a thread is in one doc version. A device draws it only on
@@ -1815,7 +1867,7 @@ func (x *CommentAdded) GetPassages() []*Passage {
 	return nil
 }
 
-// Event: the review's agent picked up these owner or device comments, and these edit-conflict threads.
+// Event: the review's agent picked up these owner, device or guest comments, and these edit-conflict threads.
 type CommentPickedUp struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Comments      []uint64               `protobuf:"varint,1,rep,packed,name=comments,proto3" json:"comments,omitempty"`
@@ -1872,11 +1924,13 @@ var File_shit_app_v1_thread_proto protoreflect.FileDescriptor
 
 const file_shit_app_v1_thread_proto_rawDesc = "" +
 	"\n" +
-	"\x18shit/app/v1/thread.proto\x12\vshit.app.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"n\n" +
+	"\x18shit/app/v1/thread.proto\x12\vshit.app.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x8d\x01\n" +
 	"\x13CreateThreadRequest\x12\x16\n" +
 	"\x06review\x18\x01 \x01(\tR\x06review\x12+\n" +
 	"\x06anchor\x18\x02 \x01(\v2\x13.shit.app.v1.AnchorR\x06anchor\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\"\x86\x01\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12\x1d\n" +
+	"\n" +
+	"guest_name\x18\x04 \x01(\tR\tguestName\"\x86\x01\n" +
 	"\x17CreateFileThreadRequest\x12\x16\n" +
 	"\x06review\x18\x01 \x01(\tR\x06review\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12+\n" +
@@ -1889,11 +1943,13 @@ const file_shit_app_v1_thread_proto_rawDesc = "" +
 	"\x14CreateThreadResponse\x12\x16\n" +
 	"\x06thread\x18\x02 \x01(\x04R\x06thread\x12\x18\n" +
 	"\acomment\x18\x03 \x01(\x04R\acomment\x12\x1a\n" +
-	"\brevision\x18\x04 \x01(\x04R\brevisionJ\x04\b\x01\x10\x02\"R\n" +
+	"\brevision\x18\x04 \x01(\x04R\brevisionJ\x04\b\x01\x10\x02\"q\n" +
 	"\fReplyRequest\x12\x16\n" +
 	"\x06review\x18\x01 \x01(\tR\x06review\x12\x16\n" +
 	"\x06thread\x18\x02 \x01(\x04R\x06thread\x12\x12\n" +
-	"\x04text\x18\x03 \x01(\tR\x04text\"K\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12\x1d\n" +
+	"\n" +
+	"guest_name\x18\x04 \x01(\tR\tguestName\"K\n" +
 	"\rReplyResponse\x12\x18\n" +
 	"\acomment\x18\x02 \x01(\x04R\acomment\x12\x1a\n" +
 	"\brevision\x18\x03 \x01(\x04R\brevisionJ\x04\b\x01\x10\x02\"\xa7\x01\n" +
@@ -1946,7 +2002,7 @@ const file_shit_app_v1_thread_proto_rawDesc = "" +
 	"\x06theirs\x18\x03 \x01(\tR\x06theirs\":\n" +
 	"\x06Device\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\"\xf7\x01\n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\"\xc2\x02\n" +
 	"\aComment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x16\n" +
 	"\x06thread\x18\x02 \x01(\x04R\x06thread\x12+\n" +
@@ -1955,7 +2011,12 @@ const file_shit_app_v1_thread_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x1b\n" +
 	"\tpicked_up\x18\x06 \x01(\bR\bpickedUp\x12+\n" +
-	"\x06device\x18\a \x01(\v2\x13.shit.app.v1.DeviceR\x06device\"\xc8\x01\n" +
+	"\x06device\x18\a \x01(\v2\x13.shit.app.v1.DeviceR\x06device\x12\x1d\n" +
+	"\n" +
+	"guest_name\x18\b \x01(\tR\tguestName\x12\x18\n" +
+	"\awaiting\x18\t \x01(\bR\awaiting\x12\x10\n" +
+	"\x03own\x18\n" +
+	" \x01(\bR\x03own\"\xc8\x01\n" +
 	"\x0fThreadPlacement\x12\x16\n" +
 	"\x06thread\x18\x01 \x01(\x04R\x06thread\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x04R\aversion\x121\n" +
@@ -2001,12 +2062,13 @@ const file_shit_app_v1_thread_proto_rawDesc = "" +
 	"\x17THREAD_KIND_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13THREAD_KIND_COMMENT\x10\x01\x12\x1e\n" +
 	"\x1aTHREAD_KIND_RENDER_PROBLEM\x10\x02\x12\x1d\n" +
-	"\x19THREAD_KIND_EDIT_CONFLICT\x10\x03*W\n" +
+	"\x19THREAD_KIND_EDIT_CONFLICT\x10\x03*i\n" +
 	"\x06Author\x12\x16\n" +
 	"\x12AUTHOR_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fAUTHOR_OWNER\x10\x01\x12\x10\n" +
 	"\fAUTHOR_AGENT\x10\x02\x12\x11\n" +
-	"\rAUTHOR_DEVICE\x10\x03*\xc4\x01\n" +
+	"\rAUTHOR_DEVICE\x10\x03\x12\x10\n" +
+	"\fAUTHOR_GUEST\x10\x04*\xc4\x01\n" +
 	"\x0ePlacementState\x12\x1f\n" +
 	"\x1bPLACEMENT_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19PLACEMENT_STATE_UNCHANGED\x10\x01\x12\x1a\n" +

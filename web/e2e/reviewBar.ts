@@ -45,3 +45,15 @@ export async function showAs(page: Page, view: 'Rendered' | 'Source', isMobile: 
   await press((await viewSwitch(page, isMobile)).getByRole('button', { name: view }), isMobile);
   if (isMobile) await closeMore(page, isMobile);
 }
+
+/** Share, or Shared, in a desktop's review bar. */
+export const shareButton = (page: Page) => page.getByRole('banner').getByRole('button', { name: /^Shared?$/ });
+
+/** Opens the Share dialog, from the review bar on a desktop and from ⋯ on a phone, and returns it. */
+export async function openShare(page: Page, isMobile: boolean) {
+  if (isMobile) await press((await openMore(page, isMobile)).getByRole('button', { name: 'Share this review' }), isMobile);
+  else await shareButton(page).click();
+  const dialog = page.getByRole('dialog', { name: 'Share this review' });
+  await expect(dialog.getByRole('heading', { name: 'Share this review' })).toBeFocused();
+  return dialog;
+}

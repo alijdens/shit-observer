@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react';
 import { Route, Routes, useLocation, useNavigate, useParams } from 'react-router';
 
 import { Shell } from './AppHeader';
-import { COMMENT_PARAM, THREAD_PARAM } from './appPages';
+import { COMMENT_PARAM, SHOW_WHO_ASKS, THREAD_PARAM } from './appPages';
 import { HomeDemo } from './HomeDemo';
-import { browserKey, isInstanceId, pinnedInstance } from './channel/keys';
+import { browserKey, guestOf, isInstanceId, pinnedInstance } from './channel/keys';
 import { channelURL, openWebSocket } from './channel/websocket';
 import { InstallSuggestionAfterPairing } from './InstallSuggestion';
+import { Join } from './Join';
 import { NewerStore } from './NewerStore';
 import { Pair } from './Pair';
 import { PairFirst } from './PairFirst';
@@ -24,6 +25,7 @@ export function App() {
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/pair" element={<Pair />} />
+        <Route path="/join" element={<Join />} />
         <Route path="/i/:instance/r/:review" element={<Review />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
@@ -46,6 +48,9 @@ function useOpenFromWorker() {
       // The open page, or a thread of it, takes its entry: whether the thread is the open one, which gets
       // no second entry, only the review's page can tell (viewer/threadHistory.ts).
       const to = new URL(page, window.location.origin);
+      // The open review with nothing to open in it, as for who asks to join: its bar has them already, over the
+      // thread or file the owner is at.
+      if (to.pathname === pathname && !to.search && !to.hash) return void window.dispatchEvent(new Event(SHOW_WHO_ASKS));
       const same = page === pathname + search + hash || (to.pathname === pathname && (to.searchParams.has(THREAD_PARAM) || to.searchParams.has(COMMENT_PARAM)));
       if (!same) navigate(page);
       else pushUnder(() => void navigate(page, { replace: true, state: { from: search + hash, ...keptCameFrom() } satisfies ReplacedState }));
@@ -70,8 +75,9 @@ function Home() {
   );
 }
 
-// The instance id names, reached on the app's origin, if this browser kept its key; null when it kept
-// none, a NewerStoreError when a newer app changed the keys' store, undefined until known.
+// The instance id names, reached on the app's origin, if this browser kept its key, as paired with it or as its
+// guest; null when it kept none, a NewerStoreError when a newer app changed the keys' store, undefined until
+// known.
 function useAccess(id: string): InstanceAccess | NewerStoreError | null | undefined {
   const [access, setAccess] = useState<InstanceAccess | NewerStoreError | null>();
   useEffect(() => {
@@ -79,9 +85,11 @@ function useAccess(id: string): InstanceAccess | NewerStoreError | null | undefi
     void (async () => {
       let access;
       try {
-        const instance = await pinnedInstance(id);
+        // A pairing that ended leaves its key behind, so one that is a guest too goes by that.
+        const guest = await guestOf(id);
+        const instance = guest ?? (await pinnedInstance(id));
         access = instance
-          ? { id, key: await browserKey(), instanceKey: instance.key, open: () => openWebSocket(channelURL(id)) }
+          ? { id, key: await browserKey(), instanceKey: instance.key, guest: !!guest, open: () => openWebSocket(channelURL(id)) }
           : null;
       } catch (err) {
         if (!(err instanceof NewerStoreError)) throw err;

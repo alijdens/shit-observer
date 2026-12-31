@@ -2,13 +2,15 @@
 import 'fake-indexeddb/auto';
 
 import { create } from '@bufbuild/protobuf';
-import { anyPack } from '@bufbuild/protobuf/wkt';
+import { anyPack, anyUnpack } from '@bufbuild/protobuf/wkt';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, expect, it } from 'vitest';
 
-import { newPeers, nextRequest, setup } from '../api/testing';
+import { sendGuestComments } from '../api/share';
+import { acknowledge, newPeers, nextRequest, setup } from '../api/testing';
 import { createThread } from '../api/threads';
-import { ResponseSchema } from '../protogen/shit/app/v1/envelope_pb';
+import { ErrorCode, ResponseSchema } from '../protogen/shit/app/v1/envelope_pb';
+import { SendGuestCommentsRequestSchema, SendGuestCommentsResponseSchema } from '../protogen/shit/app/v1/share_pb';
 import { CreateThreadResponseSchema } from '../protogen/shit/app/v1/thread_pb';
 import { DeliveryAckSchema } from '../protogen/shit/channel/v1/channel_pb';
 import { ReviewCache } from './reviewCache';
@@ -62,4 +64,37 @@ it('answers an acknowledged comment as soon as the client stops counting it as p
   await instance.send(DeliveryAckSchema, create(DeliveryAckSchema, { id: delivery!, reply: anyPack(ResponseSchema, res) }));
 
   expect(await seen).toMatchObject({ pending: [], answered: [{ delivery, thread: 7n, id: 1n, comment: { text: 'Why?' } }] });
+});
+
+it('counts guests’ comments as sent to the agent from the send on, through a reload and past the answer, but not one refused', async () => {
+  const peers = await newPeers();
+  const first = await setup(peers);
+  const cache = await ReviewCache.open(peers.pub);
+  const before = new SentComments(first.client, cache);
+  const told = new Promise<void>((resolve) => before.subscribe(resolve));
+  void sendGuestComments(first.client, 'r1', [2n, 3n]).catch(() => {});
+  await told;
+  expect(before.guestsSent('r1')).toEqual(new Set([2n, 3n]));
+  expect(before.guestsSent('r2')).toEqual(new Set());
+  before.close();
+  first.client.close();
+
+  const { client, connect } = await setup(peers);
+  const sent = new SentComments(client, cache);
+  expect(sent.guestsSent('r1')).toEqual(new Set([2n, 3n]));
+  const instance = await connect();
+  const changed = () => new Promise<void>((resolve) => void sent.subscribe(resolve));
+  const answered = changed();
+  const request = await acknowledge(instance, 'SendGuestComments', SendGuestCommentsResponseSchema, { revision: 5n, sent: 2 });
+  expect(anyUnpack(request.params!, SendGuestCommentsRequestSchema)).toMatchObject({ review: 'r1', comments: [2n, 3n] });
+  await answered;
+  expect(client.pendingCommands()).toEqual([]);
+  expect(sent.guestsSent('r1')).toEqual(new Set([2n, 3n]));
+
+  const refused = sendGuestComments(client, 'r1', [9n]);
+  const { request: second, delivery } = await nextRequest(instance);
+  const res = create(ResponseSchema, { id: second.id, outcome: { case: 'error', value: { code: ErrorCode.NOT_FOUND, message: 'no comment 9' } } });
+  await instance.send(DeliveryAckSchema, create(DeliveryAckSchema, { id: delivery!, reply: anyPack(ResponseSchema, res) }));
+  await expect(refused).rejects.toThrow('no comment 9');
+  expect(sent.guestsSent('r1')).toEqual(new Set([2n, 3n]));
 });

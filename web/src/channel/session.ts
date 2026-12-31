@@ -11,7 +11,6 @@ import {
   InstanceHelloSchema,
   SealedSchema,
   type Frame,
-  type InstanceHello,
 } from '../protogen/shit/channel/v1/channel_pb';
 import { ProtocolVersion } from '../protogen/shit/channel/v1/version_pb';
 import { CloseCode } from '../protogen/shit/relay/v1/relay_pb';
@@ -279,6 +278,32 @@ export function frame(kind: Frame['kind']): Uint8Array {
   return toBinary(FrameSchema, create(FrameSchema, { kind }));
 }
 
+// Sends the initiation of hs over t, with e and the payload hello, and returns the response's payload, a schema
+// message.
+export async function exchange<Desc extends DescMessage>(
+  t: Transport,
+  hs: Initiator,
+  e: CryptoKeyPair,
+  hello: Uint8Array,
+  schema: Desc,
+): Promise<MessageShape<Desc>> {
+  await t.send(frame({ case: 'handshakeInitiation', value: await hs.writeInitiation(e, hello) }));
+  const raw = await t.receive();
+  let response: Frame;
+  try {
+    response = fromBinary(FrameSchema, raw);
+  } catch (err) {
+    throw new HandshakeError(`frame: ${err}`);
+  }
+  if (response.kind.case !== 'handshakeResponse') throw new HandshakeError('expected the handshake response');
+  const payload = await hs.readResponse(response.kind.value);
+  try {
+    return fromBinary(schema, payload);
+  } catch (err) {
+    throw new HandshakeError(`${schema.typeName}: ${err}`);
+  }
+}
+
 // Runs the device's side of the handshake over t, with key the device's static ECDH key, which the
 // instance trusts it by, and instanceKey the instance key the device pinned at pairing. On failure it
 // closes t; an instance on another protocol version fails it with VersionMismatchError, one that
@@ -298,27 +323,9 @@ export async function initiateWith(
   version = PROTOCOL_VERSION,
 ): Promise<Session> {
   try {
-    const hello = create(DeviceHelloSchema, { protocolVersion: version });
     const hs = await Initiator.start(key, instanceKey);
-    const msg = await hs.writeInitiation(e, toBinary(DeviceHelloSchema, hello));
-    await t.send(frame({ case: 'handshakeInitiation', value: msg }));
-    const raw = await t.receive();
-    let response: Frame;
-    try {
-      response = fromBinary(FrameSchema, raw);
-    } catch (err) {
-      throw new HandshakeError(`frame: ${err}`);
-    }
-    if (response.kind.case !== 'handshakeResponse') {
-      throw new HandshakeError('expected the handshake response');
-    }
-    const payload = await hs.readResponse(response.kind.value);
-    let instanceHello: InstanceHello;
-    try {
-      instanceHello = fromBinary(InstanceHelloSchema, payload);
-    } catch (err) {
-      throw new HandshakeError(`instance hello: ${err}`);
-    }
+    const hello = toBinary(DeviceHelloSchema, create(DeviceHelloSchema, { protocolVersion: version }));
+    const instanceHello = await exchange(t, hs, e, hello, InstanceHelloSchema);
     if (instanceHello.protocolVersion !== version) throw new VersionMismatchError(version, instanceHello.protocolVersion);
     if (instanceHello.notPaired) throw new NotPairedError('shit answered that it hasn’t paired this browser');
     return await newSession(t, hs.sym, true);

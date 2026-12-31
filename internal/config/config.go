@@ -38,6 +38,10 @@ type Config struct {
 	Edits Edits
 	// Files is the [files] table.
 	Files Files
+	// Owner is the [owner] table.
+	Owner Owner
+	// Guests is the [sharing] table.
+	Guests Guests
 	// Ignored are the file's keys this version doesn't know, such as a newer one's, in the file's order:
 	// a table's, not each of its keys.
 	Ignored []string
@@ -67,6 +71,21 @@ type Files struct {
 	OpenOutside bool
 	// Allow are the full paths of the files and folders the owner allowed, with ~/ expanded.
 	Allow []string
+}
+
+// Owner is the [owner] table: who the owner is to the people they share a review with.
+type Owner struct {
+	// Name is what those people see the owner as, empty while there is none.
+	Name string
+}
+
+// Guests is the [sharing] table: what the guests of the reviews the owner shares may do without the owner.
+// Only the terminal sets it.
+type Guests struct {
+	// Approve asks the owner about each guest, instead of letting in whoever has a review's link.
+	Approve bool
+	// SendComments sends a guest's comment to the agent as it arrives, instead of when the owner sends it.
+	SendComments bool
 }
 
 // Default is the config of a daemon without a config file.

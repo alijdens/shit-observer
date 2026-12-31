@@ -17,6 +17,11 @@ export function pairingURL(id: string, origin: string = location.origin): string
   return socketURL(origin, `/i/${id}/pair/channel`);
 }
 
+// The instance's endpoint for the joins of the reviews it shares.
+export function joinURL(id: string, origin: string = location.origin): string {
+  return socketURL(origin, `/i/${id}/join/channel`);
+}
+
 function socketURL(origin: string, path: string): string {
   const url = new URL(path, origin);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';

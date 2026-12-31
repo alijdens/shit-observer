@@ -8,6 +8,7 @@
 //   - instancedb: the instance and the browsers paired with it;
 //   - reviewsdb: reviews, their doc contents and versions, and their events;
 //   - threadsdb: threads, their placements and comments, and the passages comments link;
+//   - sharesdb: the reviews' shares, their guests, and who is always let in;
 //   - deliveriesdb: the outbound deliveries and the handled ones.
 //
 // A query goes in its owner's package: it writes only the owner's tables, and may read other domains'
@@ -36,6 +37,7 @@ import (
 	"github.com/alijdens/shit-observer/internal/store/internal/deliveriesdb"
 	"github.com/alijdens/shit-observer/internal/store/internal/instancedb"
 	"github.com/alijdens/shit-observer/internal/store/internal/reviewsdb"
+	"github.com/alijdens/shit-observer/internal/store/internal/sharesdb"
 	"github.com/alijdens/shit-observer/internal/store/internal/threadsdb"
 	"github.com/alijdens/shit-observer/internal/version"
 )
@@ -77,6 +79,8 @@ type Store struct {
 	keptEvents int64
 	// keptHandled is how many of a sender's latest handled deliveries are remembered.
 	keptHandled int64
+	// keptGuest is how many of a guest's are.
+	keptGuest int64
 	// shitVersion is recorded as the shit that applied the migrations Open applies.
 	shitVersion string
 	// migrations are applied on open.
@@ -148,7 +152,7 @@ func KeyFiles(dataDir string) ([]string, error) {
 // (Backup). It refuses a database newer than the binary's migrations with a *NewerSchemaError, leaving
 // it untouched.
 func Open(ctx context.Context, path string, opts ...Option) (*Store, error) {
-	s := &Store{path: path, dir: filepath.Dir(path), now: time.Now, newHandle: newShortID, keptEvents: KeptReviewEvents, keptHandled: KeptHandledDeliveries, shitVersion: version.Version, migrations: migrations()}
+	s := &Store{path: path, dir: filepath.Dir(path), now: time.Now, newHandle: newShortID, keptEvents: KeptReviewEvents, keptHandled: KeptHandledDeliveries, keptGuest: KeptGuestDeliveries, shitVersion: version.Version, migrations: migrations()}
 	for _, o := range opts {
 		o(s)
 	}
@@ -238,6 +242,7 @@ type queries struct {
 	instance   *instancedb.Queries
 	reviews    *reviewsdb.Queries
 	threads    *threadsdb.Queries
+	shares     *sharesdb.Queries
 	deliveries *deliveriesdb.Queries
 }
 
@@ -246,6 +251,7 @@ func newQueries(db *sql.DB) queries {
 		instance:   instancedb.New(db),
 		reviews:    reviewsdb.New(db),
 		threads:    threadsdb.New(db),
+		shares:     sharesdb.New(db),
 		deliveries: deliveriesdb.New(db),
 	}
 }
@@ -255,6 +261,7 @@ func (q queries) WithTx(tx *sql.Tx) queries {
 		instance:   q.instance.WithTx(tx),
 		reviews:    q.reviews.WithTx(tx),
 		threads:    q.threads.WithTx(tx),
+		shares:     q.shares.WithTx(tx),
 		deliveries: q.deliveries.WithTx(tx),
 	}
 }

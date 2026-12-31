@@ -9,6 +9,8 @@ export const SAVE_AFTER_MS = 500;
 export class DraftKeeper {
   // By review, the drafts not saved yet.
   private readonly unsaved = new Map<string, Drafts>();
+  // By review, the drafts the page last read or wrote, which outlive the cache.
+  private readonly last = new Map<string, Drafts>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private readonly onHide = (e: Event) => {
     if (e.type === 'pagehide' || document.visibilityState === 'hidden') void this.flush();
@@ -22,15 +24,22 @@ export class DraftKeeper {
     document.addEventListener('visibilitychange', this.onHide);
   }
 
-  load(review: string): Promise<Drafts> {
-    const unsaved = this.unsaved.get(review);
-    return unsaved ? Promise.resolve(unsaved) : this.cache.drafts(review);
+  async load(review: string): Promise<Drafts> {
+    const drafts = this.unsaved.get(review) ?? (await this.cache.drafts(review));
+    if (!this.last.has(review)) this.last.set(review, drafts);
+    return drafts;
+  }
+
+  // The review's drafts as the page has them, once a guest's access ended and its cache is gone.
+  latest(review: string): Drafts | undefined {
+    return this.last.get(review);
   }
 
   // Keeps drafts as the review's once no other change came for a moment, or at once on a hidden page: the
   // doc's frame sends the edit's last words as the page goes.
   save(review: string, drafts: Drafts): void {
     this.unsaved.set(review, drafts);
+    this.last.set(review, drafts);
     clearTimeout(this.timer);
     if (document.visibilityState === 'hidden') void this.flush();
     else this.timer = setTimeout(() => void this.flush(), this.saveAfterMs);

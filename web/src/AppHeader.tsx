@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useMatch } from 'react-router';
 
@@ -17,6 +17,10 @@ interface ShellContext {
   more: HTMLElement | null;
   // The review bar's threads' controls, after the page's actions and before ⋯.
   threads: HTMLElement | null;
+  // Share, between those and ⋯.
+  share: HTMLElement | null;
+  // Under the bar's line, over the notices: who asks to join.
+  asks: HTMLElement | null;
   // The notice slot's parts: before the update line, and after it.
   urgent: HTMLElement | null;
   notices: HTMLElement | null;
@@ -26,10 +30,12 @@ interface ShellContext {
   bar: () => () => void;
   // Hides the bar's line, for the navigator, until the returned function is called.
   navigating: () => () => void;
+  // Closes the review bar's ⋯, giving its button the focus.
+  closeMore: () => void;
 }
 
 const none = () => () => {};
-const SlotsContext = createContext<ShellContext>({ slots: null, actions: null, more: null, threads: null, urgent: null, notices: null, navigator: null, bar: none, navigating: none });
+const SlotsContext = createContext<ShellContext>({ slots: null, actions: null, more: null, threads: null, share: null, asks: null, urgent: null, notices: null, navigator: null, bar: none, navigating: none, closeMore: () => {} });
 
 // Whether any mounted part of the page asks for something, and the function a part calls to ask, until
 // the function it returns is called. A count, so one that takes another's place in the same render keeps it.
@@ -44,8 +50,8 @@ function useAsked(): [boolean, () => () => void] {
 
 /** The app's header with the logo and the text size control, above the page; pages add to it with
  * HeaderSlots and HeaderActions, and a review makes it its bar with ReviewBar, which ends with its threads'
- * controls (HeaderThreads) and ⋯ in the text size control's place, and adds to ⋯ with HeaderMore;
- * HeaderNavigator takes its line's place a while. Under its line, the notice slot holds the
+ * controls (HeaderThreads), Share (HeaderShare) and ⋯ in the text size control's place, and adds to ⋯ with HeaderMore;
+ * HeaderNavigator takes its line's place a while. Under its line come who asks to join (HeaderAsks) and the notice slot, which holds the
  * page's notices (HeaderNotices). With update, it says whether this shit needs updating: among the
  * notices on a review bar, above the header on any other page; the landing page's demo, which asks
  * nothing of the network, goes without. */
@@ -54,6 +60,8 @@ export function Shell({ update, children }: { update?: boolean; children: ReactN
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const [more, setMore] = useState<HTMLElement | null>(null);
   const [threads, setThreads] = useState<HTMLElement | null>(null);
+  const [share, setShare] = useState<HTMLElement | null>(null);
+  const [asks, setAsks] = useState<HTMLElement | null>(null);
   const [urgent, setUrgent] = useState<HTMLElement | null>(null);
   const [notices, setNotices] = useState<HTMLElement | null>(null);
   const [navigator, setNavigator] = useState<HTMLElement | null>(null);
@@ -74,13 +82,15 @@ export function Shell({ update, children }: { update?: boolean; children: ReactN
     else if (document.activeElement === document.body || document.activeElement === null) back.focus();
     if (!navigated) focusBack.current = null;
   }, [navigated, navigator]);
+  const closeOpenMore = useRef<() => void>(null);
+  const closeMore = useCallback(() => closeOpenMore.current?.(), []);
   const header = useRef<HTMLElement>(null);
   useBarHeight(header, sticky);
   // On the home page the logo is the page's heading; elsewhere it links home, since each page has its own.
   const home = useMatch('/') !== null;
   const logo = <Logo size={1.75} />;
   return (
-    <SlotsContext.Provider value={{ slots, actions, more, threads, urgent, notices, navigator, bar, navigating }}>
+    <SlotsContext.Provider value={{ slots, actions, more, threads, share, asks, urgent, notices, navigator, bar, navigating, closeMore }}>
       {update && !sticky && <OlderLine />}
       <header ref={header} className={sticky ? 'app-header review-bar' : 'app-header'} data-covers={sticky ? 'top' : undefined}>
         {/* Hidden rather than unmounted, so what the page put in it comes back as it was. */}
@@ -96,10 +106,12 @@ export function Shell({ update, children }: { update?: boolean; children: ReactN
           <span className="header-actions">
             <span className="header-slots" ref={setActions} />
             <span className="header-slots" ref={setThreads} />
-            {sticky ? <More items={setMore} /> : <TextSizeMenu />}
+            <span className="header-slots" ref={setShare} />
+            {sticky ? <More items={setMore} closer={closeOpenMore} /> : <TextSizeMenu />}
           </span>
         </div>
         <div className="header-navigator" ref={setNavigator} />
+        <div ref={setAsks} />
         {/* The most urgent first. */}
         <div className="notice-slot">
           <div className="notice-group" ref={setUrgent} />
@@ -117,7 +129,7 @@ export function Shell({ update, children }: { update?: boolean; children: ReactN
 // there is rendered only while it's open, so a control folded into it isn't found twice. A press in the
 // panel on what's marked data-returns-focus gives the focus back, as ⋯ closes, to the doc's field it was
 // taken from.
-function More({ items }: { items: (el: HTMLElement | null) => void }) {
+function More({ items, closer }: { items: (el: HTMLElement | null) => void; closer: Ref<() => void> }) {
   const [open, setOpen] = useState(false);
   const phone = useSyncExternalStore(onBreakpoints, () => under(40));
   const box = useRef<HTMLSpanElement>(null);
@@ -139,6 +151,7 @@ function More({ items }: { items: (el: HTMLElement | null) => void }) {
     setOpen(false);
     if (!giveBack()) button.current?.focus();
   };
+  useImperativeHandle(closer, () => close);
 
   useEffect(() => {
     const el = box.current;
@@ -271,11 +284,24 @@ export function HeaderActions({ children }: { children: ReactNode }) {
   return actions && createPortal(children, actions);
 }
 
-/** Renders children among the header's actions after HeaderActions', before ⋯, while mounted: Tell Claude
+/** Renders children among the header's actions after HeaderActions', before HeaderShare's, while mounted: Tell Claude
  * and the review bar's threads' controls, whichever of the two mounts first. */
 export function HeaderThreads({ children }: { children: ReactNode }) {
   const { threads } = useContext(SlotsContext);
   return threads && createPortal(children, threads);
+}
+
+/** Renders children among the header's actions, right before ⋯, while mounted: Share, which so keeps its place as
+ * the threads' controls come and go. */
+export function HeaderShare({ children }: { children: ReactNode }) {
+  const { share } = useContext(SlotsContext);
+  return share && createPortal(children, share);
+}
+
+/** Renders children right under the header's line, over its notices, while mounted. */
+export function HeaderAsks({ children }: { children: ReactNode }) {
+  const { asks } = useContext(SlotsContext);
+  return asks && createPortal(children, asks);
 }
 
 /** Renders children in the header's notice slot, under its line, while mounted: urgent ones (the
@@ -294,8 +320,10 @@ export function HeaderNavigator({ children }: { children: ReactNode }) {
   return navigator && createPortal(children, navigator);
 }
 
-/** Renders children at the start of the review bar's ⋯ panel, while both are open. */
-export function HeaderMore({ children }: { children: ReactNode }) {
-  const { more } = useContext(SlotsContext);
-  return more && createPortal(children, more);
+/** Renders children at the start of the review bar's ⋯ panel, while both are open. As a function they are given
+ * what closes it and gives its button the focus: for an item that opens something, which gives the focus back
+ * there as it closes. */
+export function HeaderMore({ children }: { children: ReactNode | ((close: () => void) => ReactNode) }) {
+  const { more, closeMore } = useContext(SlotsContext);
+  return more && createPortal(typeof children === 'function' ? children(closeMore) : children, more);
 }

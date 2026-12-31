@@ -18,6 +18,7 @@ import (
 	"github.com/alijdens/shit-observer/internal/api"
 	"github.com/alijdens/shit-observer/internal/cmdline"
 	"github.com/alijdens/shit-observer/internal/config"
+	"github.com/alijdens/shit-observer/internal/connections"
 	"github.com/alijdens/shit-observer/internal/integrations"
 	"github.com/alijdens/shit-observer/internal/pairing"
 	"github.com/alijdens/shit-observer/internal/relay"
@@ -70,7 +71,7 @@ type Reviews interface {
 	AgentFileComment(ctx context.Context, handle, file, quote, text string, line int) (reviews.AgentOpened, error)
 	AgentReply(ctx context.Context, handle string, thread int64, text string) (reviews.AgentPosted, error)
 	AgentResolve(ctx context.Context, handle string, thread int64) (reviews.Thread, error)
-	Finish(ctx context.Context, handle string) error
+	Finish(ctx context.Context, handle string, discardWaiting bool) error
 	ReviewAgent(ctx context.Context, handle string) (conn, warning string, err error)
 	AgentListening(ctx context.Context, handle string) (bool, error)
 	UnreadEdits(ctx context.Context, handle string) ([]reviews.AgentEdit, error)
@@ -95,11 +96,12 @@ func WithPairings(p Pairings) Option {
 	return func(d *Daemon) { d.pairings = p }
 }
 
-// Devices serves the API's operations on the paired browsers. Removing one closes its connections.
+// Devices serves the API's operations on the paired browsers. Removing one closes its connections and ends all
+// sharing.
 type Devices interface {
 	PairedBrowsers(ctx context.Context) ([]store.PairedBrowser, error)
-	RemoveBrowser(ctx context.Context, id string) (store.PairedBrowser, error)
-	RemoveBrowsers(ctx context.Context) ([]store.PairedBrowser, error)
+	RemoveBrowser(ctx context.Context, id string) (connections.Removed, error)
+	RemoveBrowsers(ctx context.Context) (connections.Removed, error)
 }
 
 // WithDevices serves the operations on the paired browsers with dv. Without it, they fail.
@@ -576,25 +578,33 @@ func (s *server) RevokeDevice(ctx context.Context, req api.RevokeDeviceRequestOb
 	if s.devices == nil {
 		return nil, errNoDevices
 	}
-	b, err := s.devices.RemoveBrowser(ctx, req.Id)
+	removed, err := s.devices.RemoveBrowser(ctx, req.Id)
 	if errors.Is(err, store.ErrNotFound) {
 		return api.RevokeDevice404JSONResponse{Message: fmt.Sprintf("no paired browser with id %q", req.Id)}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return api.RevokeDevice200JSONResponse(device(b)), nil
+	return api.RevokeDevice200JSONResponse(revocation(removed)), nil
 }
 
 func (s *server) RevokeAllDevices(ctx context.Context, _ api.RevokeAllDevicesRequestObject) (api.RevokeAllDevicesResponseObject, error) {
 	if s.devices == nil {
 		return nil, errNoDevices
 	}
-	bs, err := s.devices.RemoveBrowsers(ctx)
+	removed, err := s.devices.RemoveBrowsers(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return api.RevokeAllDevices200JSONResponse(devices(bs)), nil
+	return api.RevokeAllDevices200JSONResponse(revocation(removed)), nil
+}
+
+func revocation(r connections.Removed) api.Revocation {
+	return api.Revocation{
+		Devices:         devices(r.Browsers).Devices,
+		StoppedShares:   len(r.Sharing.Reviews),
+		ForgottenGuests: len(r.Sharing.AlwaysLetIn),
+	}
 }
 
 func devices(bs []store.PairedBrowser) api.Devices {
@@ -633,6 +643,10 @@ func (s *server) GetConfig(context.Context, api.GetConfigRequestObject) (api.Get
 		Transport:            api.DaemonConfigTransportLoopback,
 		UpdateCheck:          cfg.Update.Check,
 		AgentMergesConflicts: live.Edits.AgentMergesConflicts,
+		OwnerName:            live.Owner.Name,
+		OwnerNameSet:         s.config.live.OwnerNameSet(),
+		ApproveGuests:        live.Guests.Approve,
+		SendGuestComments:    live.Guests.SendComments,
 		Files: api.FilesConfig{
 			Open:        append([]string{}, live.Files.Open...),
 			Ask:         append([]string{}, live.Files.Ask...),
@@ -705,7 +719,11 @@ func (s *server) SetSetting(_ context.Context, req api.SetSettingRequestObject) 
 	if err != nil {
 		return nil, err
 	}
-	return api.SetSetting200JSONResponse{File: path}, nil
+	value, err := config.Literal(v)
+	if err != nil {
+		return nil, err
+	}
+	return api.SetSetting200JSONResponse{File: path, Value: value}, nil
 }
 
 var errNoIntegrations = errors.New("the setup operation isn't served")

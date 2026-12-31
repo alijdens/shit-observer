@@ -16,6 +16,8 @@ const (
 	KindChannel
 	// KindPairing is a browser's pairing handshake, at /i/<id>/pair/channel.
 	KindPairing
+	// KindJoin is a browser's join through a share link, at /i/<id>/join/channel.
+	KindJoin
 )
 
 // Conn is a connection to the relay, as an Observer sees it.

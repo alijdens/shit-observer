@@ -63,16 +63,21 @@ func (f *fixture) call(t *testing.T, method string, params proto.Message) *appv1
 	return f.send(t, method, p)
 }
 
-func (f *fixture) settings(t *testing.T) map[string]bool {
+func (f *fixture) settings(t *testing.T) map[string]any {
 	t.Helper()
 	res := f.call(t, "GetSettings", &appv1.GetSettingsRequest{})
 	var got appv1.GetSettingsResponse
 	if err := res.GetResult().UnmarshalTo(&got); err != nil {
 		t.Fatalf("GetSettings = %v: %v", res, err)
 	}
-	out := map[string]bool{}
+	out := map[string]any{}
 	for _, s := range got.GetSettings() {
-		out[s.GetName()] = s.GetValue().GetBoolValue()
+		switch k := s.GetValue().GetKind().(type) {
+		case *appv1.SettingValue_BoolValue:
+			out[s.GetName()] = k.BoolValue
+		case *appv1.SettingValue_StringValue:
+			out[s.GetName()] = k.StringValue
+		}
 	}
 	return out
 }
@@ -81,14 +86,18 @@ func boolValue(v bool) *appv1.SettingValue {
 	return &appv1.SettingValue{Kind: &appv1.SettingValue_BoolValue{BoolValue: v}}
 }
 
+func textValue(v string) *appv1.SettingValue {
+	return &appv1.SettingValue{Kind: &appv1.SettingValue_StringValue{StringValue: v}}
+}
+
 func TestGetSettingsListsTheBrowsersSettingsAlone(t *testing.T) {
 	f := newFixture(t, "port = 0\n")
-	if got := f.settings(t); !reflect.DeepEqual(got, map[string]bool{merges: true}) {
-		t.Errorf("GetSettings = %v, want %s on by default, alone", got, merges)
+	if got := f.settings(t); !reflect.DeepEqual(got, map[string]any{merges: true, config.OwnerName: ""}) {
+		t.Errorf("GetSettings = %v, want %s on by default, and no name, alone", got, merges)
 	}
-	f = newFixture(t, "[edits]\nagent_merges_conflicts = false\n")
-	if got := f.settings(t); !reflect.DeepEqual(got, map[string]bool{merges: false}) {
-		t.Errorf("GetSettings = %v, want %s off as the file says", got, merges)
+	f = newFixture(t, "[edits]\nagent_merges_conflicts = false\n[owner]\nname = \"Sam\"\n")
+	if got := f.settings(t); !reflect.DeepEqual(got, map[string]any{merges: false, config.OwnerName: "Sam"}) {
+		t.Errorf("GetSettings = %v, want %s off and the name Sam, as the file says", got, merges)
 	}
 }
 
@@ -99,7 +108,7 @@ func TestSetSetting(t *testing.T) {
 	if res.GetError() != nil {
 		t.Fatalf("SetSetting = %v", res)
 	}
-	if got := f.settings(t); got[merges] {
+	if got := f.settings(t); got[merges] != false {
 		t.Errorf("GetSettings = %v after setting it off", got)
 	}
 	if f.live.Config().Edits.AgentMergesConflicts {
@@ -111,6 +120,22 @@ func TestSetSetting(t *testing.T) {
 	}
 	if fi, err := os.Stat(f.file); err != nil || fi.Mode().Perm() != 0o640 {
 		t.Errorf("mode = %v, %v: want 0640 kept", fi.Mode(), err)
+	}
+}
+
+// A browser sets a text too, and hears why a value isn't one the setting takes.
+func TestSetTheOwnersName(t *testing.T) {
+	f := newFixture(t, "# mine\n")
+	if res := f.call(t, "SetSetting", &appv1.SetSettingRequest{Name: config.OwnerName, Value: textValue(" Sam ")}); res.GetError() != nil {
+		t.Fatalf("SetSetting = %v", res)
+	}
+	const want = "# mine\n\n[owner]\nname = \"Sam\"\n"
+	res := f.call(t, "SetSetting", &appv1.SetSettingRequest{Name: config.OwnerName, Value: textValue(strings.Repeat("a", 61))})
+	if e := res.GetError(); e.GetCode() != appv1.ErrorCode_ERROR_CODE_FAILED_PRECONDITION || e.GetMessage() != "a name has at most 60 characters, and this one has 61" {
+		t.Errorf("SetSetting of a long name = %v, want FAILED_PRECONDITION saying why", res)
+	}
+	if b, _ := os.ReadFile(f.file); string(b) != want || f.settings(t)[config.OwnerName] != "Sam" {
+		t.Errorf("file = %q and settings %v, want the first name in both", b, f.settings(t))
 	}
 }
 
@@ -131,7 +156,7 @@ func TestSetSettingRefusesWritingNothing(t *testing.T) {
 	// A value of a kind a newer browser might send, which this daemon's SettingValue doesn't have.
 	newerKind := request(merges, nil)
 	newerKind.Value = protowire.AppendTag(newerKind.Value, 2, protowire.BytesType)
-	newerKind.Value = protowire.AppendBytes(newerKind.Value, protowire.AppendString(protowire.AppendTag(nil, 2, protowire.BytesType), "yes"))
+	newerKind.Value = protowire.AppendBytes(newerKind.Value, protowire.AppendString(protowire.AppendTag(nil, 1000, protowire.BytesType), "yes"))
 	otherType, err := anypb.New(wrapperspb.String(merges))
 	if err != nil {
 		t.Fatal(err)
@@ -145,6 +170,8 @@ func TestSetSettingRefusesWritingNothing(t *testing.T) {
 		{"the relay", request("relay", boolValue(true)), appv1.ErrorCode_ERROR_CODE_UNKNOWN_SETTING},
 		{"the port", request("port", boolValue(false)), appv1.ErrorCode_ERROR_CODE_UNKNOWN_SETTING},
 		{"the update check", request("update.check", boolValue(false)), appv1.ErrorCode_ERROR_CODE_UNKNOWN_SETTING},
+		{"whether the owner is asked about guests", request(config.ApproveGuests, boolValue(false)), appv1.ErrorCode_ERROR_CODE_UNKNOWN_SETTING},
+		{"whether guests' comments go to the agent on arrival", request(config.SendGuestComments, boolValue(true)), appv1.ErrorCode_ERROR_CODE_UNKNOWN_SETTING},
 		{"the setting's table", request("edits", boolValue(false)), appv1.ErrorCode_ERROR_CODE_UNKNOWN_SETTING},
 		{"a key under the setting", request(merges+".x", boolValue(false)), appv1.ErrorCode_ERROR_CODE_UNKNOWN_SETTING},
 		{"the setting in capitals", request(strings.ToUpper(merges), boolValue(false)), appv1.ErrorCode_ERROR_CODE_UNKNOWN_SETTING},
@@ -153,7 +180,11 @@ func TestSetSettingRefusesWritingNothing(t *testing.T) {
 		{"no name", request("", boolValue(false)), appv1.ErrorCode_ERROR_CODE_UNKNOWN_SETTING},
 		{"no value", request(merges, nil), appv1.ErrorCode_ERROR_CODE_WRONG_SETTING_TYPE},
 		{"a value of no kind", request(merges, &appv1.SettingValue{}), appv1.ErrorCode_ERROR_CODE_WRONG_SETTING_TYPE},
-		{"a value of another kind", newerKind, appv1.ErrorCode_ERROR_CODE_WRONG_SETTING_TYPE},
+		{"a text for a bool", request(merges, textValue("false")), appv1.ErrorCode_ERROR_CODE_WRONG_SETTING_TYPE},
+		{"a bool for a text", request(config.OwnerName, boolValue(true)), appv1.ErrorCode_ERROR_CODE_WRONG_SETTING_TYPE},
+		{"the relay, as text", request("relay", textValue("none")), appv1.ErrorCode_ERROR_CODE_UNKNOWN_SETTING},
+		{"the data directory, as text", request("data_dir", textValue("/tmp")), appv1.ErrorCode_ERROR_CODE_UNKNOWN_SETTING},
+		{"a value of a newer kind", newerKind, appv1.ErrorCode_ERROR_CODE_WRONG_SETTING_TYPE},
 		{"params that aren't a message", malformed([]byte{0xff, 0xff, 0xff}), appv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT},
 		{"params of another type", otherType, appv1.ErrorCode_ERROR_CODE_INVALID_ARGUMENT},
 	} {

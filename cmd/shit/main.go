@@ -28,6 +28,7 @@ import (
 	"github.com/alijdens/shit-observer/internal/daemon"
 	"github.com/alijdens/shit-observer/internal/daemonclient"
 	"github.com/alijdens/shit-observer/internal/integrations"
+	"github.com/alijdens/shit-observer/internal/joining"
 	"github.com/alijdens/shit-observer/internal/pairing"
 	"github.com/alijdens/shit-observer/internal/push"
 	"github.com/alijdens/shit-observer/internal/relay"
@@ -248,7 +249,9 @@ var commands = []command{
 	{name: "finish", summary: "delete a review you're done with", run: runFinish,
 		description: "Deletes the review, with its versions, threads and comments, once you're done with it. Refused while\n" +
 			"it has comments you haven't read.",
-		args:     []argDecl{reviewArg},
+		args: []argDecl{reviewArg},
+		flags: []flagDecl{{name: discardGuestComments, def: false,
+			description: "finish although guests' comments wait for the owner to send them to you, deleting them; only once the owner agreed"}},
 		examples: []example{{"shit finish " + exampleReview, "delete the review"}}},
 	{name: "hook", summary: "run a harness's hook, as its integration configures it", run: runHook,
 		description: "Reads the hook's input on stdin and answers on stdout. Only integrations run it, and it never starts a\n" +
@@ -489,9 +492,10 @@ func runConfig(ctx context.Context, stdout io.Writer, _ values) error {
 	if !cfg.FileFound {
 		file = fmt.Sprintf("no file at %s, defaults", cfg.File)
 	}
-	_, err = fmt.Fprintf(stdout, "%-12s %s\n%-12s %s\n%-12s %s\n%s%-12s %s\n%-12s %s\n",
+	_, err = fmt.Fprintf(stdout, "%-12s %s\n%-12s %s\n%-12s %s\n%s%-12s %s\n%-12s %s\n%-12s %s\n%-12s %s\n%-12s %s\n",
 		"config", file, "data", cfg.DataDir, "socket", cfg.Socket, transportLines(*cfg),
-		"update", updateLine(cfg.UpdateCheck, v.JSON200.Update), "edits", editsLine(cfg.AgentMergesConflicts))
+		"update", updateLine(cfg.UpdateCheck, v.JSON200.Update), "edits", editsLine(cfg.AgentMergesConflicts),
+		"name", nameLine(cfg.OwnerName), "joining", joiningLine(cfg.ApproveGuests), "guests", guestsLine(cfg.SendGuestComments))
 	if err != nil {
 		return err
 	}
@@ -531,6 +535,35 @@ func editsLine(agentMerges bool) string {
 		return "the agent merges conflicts (edits.agent_merges_conflicts = true)"
 	}
 	return "the owner merges conflicts by hand (edits.agent_merges_conflicts = false)"
+}
+
+// nameLine is the name the people the owner shares a review with see.
+func nameLine(name string) string {
+	shown := name
+	if name == "" {
+		shown = "none"
+	}
+	// A string, which it always writes.
+	literal, _ := config.Literal(name)
+	return fmt.Sprintf("%s, used only in the reviews you share (%s = %s)", shown, config.OwnerName, literal)
+}
+
+// joiningLine says who gets into the reviews the owner shares.
+func joiningLine(asks bool) string {
+	who := "you're asked about each person who opens the link of a review you share"
+	if !asks {
+		who = "anyone with the link of a review you share gets in without asking you"
+	}
+	return fmt.Sprintf("%s (%s = %v)", who, config.ApproveGuests, asks)
+}
+
+// guestsLine says when the agent gets what the guests of the reviews the owner shares write.
+func guestsLine(onArrival bool) string {
+	when := "once you send them"
+	if onArrival {
+		when = "as they arrive, unchecked"
+	}
+	return fmt.Sprintf("the agent gets their comments %s (%s = %v)", when, config.SendGuestComments, onArrival)
 }
 
 // settingsHelp explains each setting of the config file, as the config package declares it.
@@ -582,7 +615,7 @@ func settingExamples(settings []config.SettingHelp) []example {
 	var out []example
 	for _, s := range settings {
 		if s.Example != "" {
-			out = append(out, example{"shit config set " + s.Name + " " + cmdline.Quote(s.Example), s.ExampleDoes})
+			out = append(out, example{"shit config set " + s.Name + " " + cmdline.Quote(s.ExampleArg), s.ExampleDoes})
 		}
 	}
 	return out
@@ -605,7 +638,7 @@ func runConfigSet(ctx context.Context, stdout io.Writer, v values) error {
 	if res.JSON200 == nil {
 		return fmt.Errorf("config set: %s", res.Status())
 	}
-	_, err = fmt.Fprintf(stdout, "%s = %s, saved in %s\n", name, value, res.JSON200.File)
+	_, err = fmt.Fprintf(stdout, "%s = %s, saved in %s\n", name, res.JSON200.Value, res.JSON200.File)
 	return err
 }
 
@@ -729,7 +762,8 @@ func runDaemon(ctx context.Context, stdout io.Writer, cfg config.Config, isDefau
 	var instanceID string
 	id := func() string { return instanceID }
 	router := appapi.NewRouter()
-	conns := connections.New(router.Serve, connections.WithGuard(router.Guard))
+	guests := appapi.NewGuestRouter()
+	conns := newConnections(router, guests)
 	ws.Handle(webserver.ChannelPattern, webserver.ForInstance(id, connections.WebSocket(conns.Serve)))
 	ws.Handle(webserver.InstancePattern, webserver.Instance(id))
 	// Browsers show the name to the owner as plain text; an instance without one still pairs them.
@@ -747,17 +781,30 @@ func runDaemon(ctx context.Context, stdout io.Writer, cfg config.Config, isDefau
 		accessOrigin = accessPort.Origin
 		reviewOpts = append(reviewOpts, reviews.WithAccessWaiting(accessPort.Waiting))
 	}
+	// Set below, before anything is served.
+	var rc *relay.Client
+	reviewOpts = append(reviewOpts, reviews.WithSharing(reviews.Sharing{
+		Link: func(fragment string) string { return webserver.JoinURL(origin(), fragment) },
+		Relay: func() (has, joins bool) {
+			if rc == nil {
+				return false, false
+			}
+			return true, rc.State().Joins
+		},
+	}))
 	svc := newReviews(live, func(handle string) string { return webserver.ReviewURL(origin(), id(), handle) }, appapi.NewBus(conns), reviewOpts...)
+	conns.OnSharingEnded(svc.SharingEnded)
+	pair.OnPaired(svc.BrowserPaired)
 	accessPage := loopback.NewAccessPage(svc, live.Path)
 	if accessPort != nil {
 		accessPort.Serve(accessPage)
 	} else {
 		ws.ServeAccess(accessPage)
 	}
-	var rc *relay.Client
+	joins := joining.New(svc)
 	if cfg.Relay != "" {
 		// The registry reads the instance key and the paired browsers when asked, once the store is open.
-		rc = relay.NewClient(cfg.Relay, conns.Answer, serveRelayed(conns, pair))
+		rc = relay.NewClient(cfg.Relay, conns.Answer, joins.Check, serveRelayed(conns, pair, joins))
 	}
 	agentConns := agents.New(grace, svc.EndAgentReviews)
 	// The default daemon's plugin sets SHIT_DAEMON empty, so it reaches the default daemon wherever it runs.
@@ -783,6 +830,7 @@ func runDaemon(ctx context.Context, stdout io.Writer, cfg config.Config, isDefau
 	var st *store.Store
 	d.Register(storeHook(store.Path(cfg.DataDir), svc, &st, &instanceID))
 	registerAPI(router, svc, func() *store.Store { return st }, live)
+	registerGuestAPI(guests, svc)
 	// Loopback has no relay to send notifications through, so it sends none.
 	if rc != nil {
 		notifier := push.NewNotifier(svc, rc, func() *store.Store { return st }, id)
@@ -810,6 +858,18 @@ func runDaemon(ctx context.Context, stdout io.Writer, cfg config.Config, isDefau
 		Name:  "pairing",
 		Start: func(ctx context.Context) error { return pair.Open(ctx, st) },
 		Stop:  pair.Close,
+	})
+	d.Register(daemon.Hook{
+		Name: "joining",
+		Start: func(ctx context.Context) error {
+			key, err := st.InstanceKey(ctx)
+			if err != nil {
+				return err
+			}
+			joins.Open(ctx, key)
+			return nil
+		},
+		Stop: joins.Close,
 	})
 	if rc == nil {
 		d.Register(ws.Hook())
@@ -846,6 +906,18 @@ func registerAPI(r *appapi.Router, svc *reviews.Service, st func() *store.Store,
 	svc.RegisterAPI(r)
 	push.RegisterAPI(r, st)
 	settings.RegisterAPI(r, cfg)
+}
+
+// registerGuestAPI registers on r everything a guest may ask of the daemon: any other method is unknown to
+// guests.
+func registerGuestAPI(r *appapi.GuestRouter, svc *reviews.Service) {
+	svc.RegisterGuestAPI(r)
+}
+
+// newConnections is the daemon's registry of connections: owner answers the paired browsers, and guests the
+// guests, who reach nothing that isn't on it.
+func newConnections(owner *appapi.Router, guests *appapi.GuestRouter) *connections.Registry {
+	return connections.New(owner.Serve, connections.WithGuard(owner.Guard), connections.WithGuests(guests))
 }
 
 // storeHook opens the store into *st when the daemon starts, creates the instance key on the first run
@@ -903,26 +975,51 @@ func relayHook(rc *relay.Client, st **store.Store) daemon.Hook {
 }
 
 // newReviews is the daemon's reviews service, which reads the owner's settings from live at each use, so a
-// change applies at once.
+// change applies at once, and tells the devices of the ones they show.
 func newReviews(live *config.Live, link func(handle string) string, bus *appapi.Bus, opts ...reviews.Option) *reviews.Service {
-	return reviews.New(link, bus, append([]reviews.Option{
+	svc := reviews.New(link, bus, append([]reviews.Option{
 		reviews.WithAgentMerges(func() bool { return live.Config().Edits.AgentMergesConflicts }),
+		reviews.WithOwnerName(func() string { return live.Config().Owner.Name }),
+		reviews.WithAsksOwner(func() bool { return live.Config().Guests.Approve }),
+		reviews.WithSendsOnArrival(func() bool { return live.Config().Guests.SendComments }),
 		reviews.WithFileRules(func() config.Files { return live.Config().Files }),
 		reviews.WithFileSettings(live),
 	}, opts...)...)
+	tell := map[string]func(context.Context) error{
+		config.OwnerName:         svc.OwnerNameChanged,
+		config.ApproveGuests:     svc.AsksOwnerChanged,
+		config.SendGuestComments: svc.SendsOnArrivalChanged,
+	}
+	live.OnChange(func(name string) {
+		changed, ok := tell[name]
+		if !ok {
+			return
+		}
+		// The setting is saved either way, and a device that isn't told now is when it subscribes again.
+		if err := changed(context.Background()); err != nil {
+			slog.Error("telling devices that a setting changed", "setting", name, "err", err)
+		}
+	})
+	return svc
 }
 
 // serveRelayed serves the browsers' connections a relay splices to the instance's dial-backs as loopback
-// serves theirs. The relay checks no Host or Origin for the instance: the channel lets in only paired
-// browsers, so the instance trusts nothing about where a socket came from.
-func serveRelayed(conns *connections.Registry, pair *pairing.Service) relay.Serve {
+// serves theirs, and the joins, which only a relay carries. The relay checks no Host or Origin for the instance:
+// the channel lets in only paired browsers and guests, so the instance trusts nothing about where a socket came
+// from.
+func serveRelayed(conns *connections.Registry, pair *pairing.Service, joins *joining.Service) relay.Serve {
 	return func(kind relay.Kind, c *websocket.Conn, clientIP string) {
-		t := connections.WebSocketTransport(c)
+		t := connections.RelayedTransport(c)
 		var err error
-		if kind == relay.KindPairing {
-			err = pair.Serve(t, clientIP)
-		} else {
+		switch kind {
+		case relay.KindChannel:
 			err = conns.Serve(t)
+		case relay.KindPairing:
+			err = pair.Serve(t, clientIP)
+		case relay.KindJoin:
+			err = joins.Serve(t)
+		default:
+			c.CloseNow()
 		}
 		slog.Debug("channel closed", "err", err)
 	}

@@ -10,6 +10,7 @@ import type { DocView } from '../frame/messages';
 import type { Anchor } from './DocFrame';
 import { chipShows, useDocHistory, type DocVersions, type NumberTaken } from './docHistory';
 import { HistoryDoc, type HistoryThreads } from './History';
+import { PageTitle } from './PageTitle';
 import { VersionAge, VersionChip } from './VersionChip';
 
 export interface FileThreadsProps {
@@ -17,6 +18,8 @@ export interface FileThreadsProps {
   path: string;
   // The version OpenFile answered with.
   content: string;
+  // Whether it's a markdown doc, rather than other text.
+  markdown: boolean;
   joined: Joined;
   // The latest one that came in the review's events, and whether it came live (ReviewView.filesLive).
   live?: DocVersion;
@@ -41,7 +44,7 @@ const NOT_KNOWN = (): NumberTaken => 'unknown';
 const newest = (versions: (DocVersion | undefined)[]) =>
   versions.reduce<DocVersion | undefined>((a, v) => (v && (!a || v.number > a.number) ? v : a), undefined)!;
 
-export function FileThreads({ review, path, content, joined, live, docLive, latest, fileVersions, lastShown, markShown, view, anchor, threads, header }: FileThreadsProps) {
+export function FileThreads({ review, path, content, markdown, joined, live, docLive, latest, fileVersions, lastShown, markShown, view, anchor, threads, header }: FileThreadsProps) {
   const versions = useMemo(() => fileVersions?.(path), [fileVersions, path]);
   const opened = useMemo(() => ({ ...joined.version, content, placements: joined.placements }), [joined, content]);
   const [fetched, setFetched] = useState<DocVersion>();
@@ -66,6 +69,7 @@ export function FileThreads({ review, path, content, joined, live, docLive, late
   const fileThreads = threads.state.files?.find((f) => f.path === path)?.threads ?? [];
   return (
     <>
+      <PageTitle path={path} markdown={markdown ? doc.content : undefined} />
       {header(<VersionChip history={history} threads={fileThreads} shows={chipShows(history)} />, <VersionAge history={history} />)}
       <HistoryDoc history={history} view={view} anchor={anchor} threads={{ ...threads, file }} />
     </>

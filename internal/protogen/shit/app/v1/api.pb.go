@@ -30,7 +30,7 @@ var File_shit_app_v1_api_proto protoreflect.FileDescriptor
 
 const file_shit_app_v1_api_proto_rawDesc = "" +
 	"\n" +
-	"\x15shit/app/v1/api.proto\x12\vshit.app.v1\x1a\x16shit/app/v1/edit.proto\x1a\x1cshit/app/v1/linked_doc.proto\x1a\x1bshit/app/v1/open_file.proto\x1a\x16shit/app/v1/push.proto\x1a\x18shit/app/v1/review.proto\x1a\x1ashit/app/v1/settings.proto\x1a\x18shit/app/v1/thread.proto2\xfc\x0e\n" +
+	"\x15shit/app/v1/api.proto\x12\vshit.app.v1\x1a\x16shit/app/v1/edit.proto\x1a\x1cshit/app/v1/linked_doc.proto\x1a\x1bshit/app/v1/open_file.proto\x1a\x16shit/app/v1/push.proto\x1a\x18shit/app/v1/review.proto\x1a\x1ashit/app/v1/settings.proto\x1a\x17shit/app/v1/share.proto\x1a\x18shit/app/v1/thread.proto2\x8a\x13\n" +
 	"\n" +
 	"AppService\x12a\n" +
 	"\x0fSubscribeReview\x12#.shit.app.v1.SubscribeReviewRequest\x1a$.shit.app.v1.SubscribeReviewResponse\"\x03\x90\x02\x01\x12g\n" +
@@ -54,7 +54,15 @@ const file_shit_app_v1_api_proto_rawDesc = "" +
 	"\rResolveThread\x12!.shit.app.v1.ResolveThreadRequest\x1a\".shit.app.v1.ResolveThreadResponse\x12S\n" +
 	"\fReopenThread\x12 .shit.app.v1.ReopenThreadRequest\x1a!.shit.app.v1.ReopenThreadResponse\x12D\n" +
 	"\aEditDoc\x12\x1b.shit.app.v1.EditDocRequest\x1a\x1c.shit.app.v1.EditDocResponse\x12J\n" +
-	"\tTellAgent\x12\x1d.shit.app.v1.TellAgentRequest\x1a\x1e.shit.app.v1.TellAgentResponseB\xb0\x01\n" +
+	"\tTellAgent\x12\x1d.shit.app.v1.TellAgentRequest\x1a\x1e.shit.app.v1.TellAgentResponse\x12U\n" +
+	"\vShareReview\x12\x1f.shit.app.v1.ShareReviewRequest\x1a .shit.app.v1.ShareReviewResponse\"\x03\x90\x02\x01\x12U\n" +
+	"\vStopSharing\x12\x1f.shit.app.v1.StopSharingRequest\x1a .shit.app.v1.StopSharingResponse\"\x03\x90\x02\x01\x12L\n" +
+	"\bGetShare\x12\x1c.shit.app.v1.GetShareRequest\x1a\x1d.shit.app.v1.GetShareResponse\"\x03\x90\x02\x01\x12U\n" +
+	"\vAnswerGuest\x12\x1f.shit.app.v1.AnswerGuestRequest\x1a .shit.app.v1.AnswerGuestResponse\"\x03\x90\x02\x01\x12U\n" +
+	"\vRemoveGuest\x12\x1f.shit.app.v1.RemoveGuestRequest\x1a .shit.app.v1.RemoveGuestResponse\"\x03\x90\x02\x01\x12b\n" +
+	"\x11SendGuestComments\x12%.shit.app.v1.SendGuestCommentsRequest\x1a&.shit.app.v1.SendGuestCommentsResponse2e\n" +
+	"\fGuestService\x12U\n" +
+	"\vGetDocImage\x12\x1f.shit.app.v1.GetDocImageRequest\x1a .shit.app.v1.GetDocImageResponse\"\x03\x90\x02\x01B\xb0\x01\n" +
 	"\x0fcom.shit.app.v1B\bApiProtoP\x01ZEgithub.com/alijdens/shit-observer/internal/protogen/shit/app/v1;appv1\xa2\x02\x03SAX\xaa\x02\vShit.App.V1\xca\x02\vShit\\App\\V1\xe2\x02\x17Shit\\App\\V1\\GPBMetadata\xea\x02\rShit::App::V1b\x06proto3"
 
 var file_shit_app_v1_api_proto_goTypes = []any{
@@ -79,27 +87,41 @@ var file_shit_app_v1_api_proto_goTypes = []any{
 	(*ReopenThreadRequest)(nil),         // 18: shit.app.v1.ReopenThreadRequest
 	(*EditDocRequest)(nil),              // 19: shit.app.v1.EditDocRequest
 	(*TellAgentRequest)(nil),            // 20: shit.app.v1.TellAgentRequest
-	(*SubscribeReviewResponse)(nil),     // 21: shit.app.v1.SubscribeReviewResponse
-	(*UnsubscribeReviewResponse)(nil),   // 22: shit.app.v1.UnsubscribeReviewResponse
-	(*SetReviewVisibilityResponse)(nil), // 23: shit.app.v1.SetReviewVisibilityResponse
-	(*ListDocVersionsResponse)(nil),     // 24: shit.app.v1.ListDocVersionsResponse
-	(*GetDocVersionResponse)(nil),       // 25: shit.app.v1.GetDocVersionResponse
-	(*ListFileVersionsResponse)(nil),    // 26: shit.app.v1.ListFileVersionsResponse
-	(*GetFileVersionResponse)(nil),      // 27: shit.app.v1.GetFileVersionResponse
-	(*OpenLinkedDocResponse)(nil),       // 28: shit.app.v1.OpenLinkedDocResponse
-	(*OpenFileResponse)(nil),            // 29: shit.app.v1.OpenFileResponse
-	(*RegisterPushResponse)(nil),        // 30: shit.app.v1.RegisterPushResponse
-	(*UnregisterPushResponse)(nil),      // 31: shit.app.v1.UnregisterPushResponse
-	(*GetSettingsResponse)(nil),         // 32: shit.app.v1.GetSettingsResponse
-	(*SetSettingResponse)(nil),          // 33: shit.app.v1.SetSettingResponse
-	(*CreateThreadResponse)(nil),        // 34: shit.app.v1.CreateThreadResponse
-	(*CreateFileThreadResponse)(nil),    // 35: shit.app.v1.CreateFileThreadResponse
-	(*ReplyResponse)(nil),               // 36: shit.app.v1.ReplyResponse
-	(*ReportRenderProblemResponse)(nil), // 37: shit.app.v1.ReportRenderProblemResponse
-	(*ResolveThreadResponse)(nil),       // 38: shit.app.v1.ResolveThreadResponse
-	(*ReopenThreadResponse)(nil),        // 39: shit.app.v1.ReopenThreadResponse
-	(*EditDocResponse)(nil),             // 40: shit.app.v1.EditDocResponse
-	(*TellAgentResponse)(nil),           // 41: shit.app.v1.TellAgentResponse
+	(*ShareReviewRequest)(nil),          // 21: shit.app.v1.ShareReviewRequest
+	(*StopSharingRequest)(nil),          // 22: shit.app.v1.StopSharingRequest
+	(*GetShareRequest)(nil),             // 23: shit.app.v1.GetShareRequest
+	(*AnswerGuestRequest)(nil),          // 24: shit.app.v1.AnswerGuestRequest
+	(*RemoveGuestRequest)(nil),          // 25: shit.app.v1.RemoveGuestRequest
+	(*SendGuestCommentsRequest)(nil),    // 26: shit.app.v1.SendGuestCommentsRequest
+	(*GetDocImageRequest)(nil),          // 27: shit.app.v1.GetDocImageRequest
+	(*SubscribeReviewResponse)(nil),     // 28: shit.app.v1.SubscribeReviewResponse
+	(*UnsubscribeReviewResponse)(nil),   // 29: shit.app.v1.UnsubscribeReviewResponse
+	(*SetReviewVisibilityResponse)(nil), // 30: shit.app.v1.SetReviewVisibilityResponse
+	(*ListDocVersionsResponse)(nil),     // 31: shit.app.v1.ListDocVersionsResponse
+	(*GetDocVersionResponse)(nil),       // 32: shit.app.v1.GetDocVersionResponse
+	(*ListFileVersionsResponse)(nil),    // 33: shit.app.v1.ListFileVersionsResponse
+	(*GetFileVersionResponse)(nil),      // 34: shit.app.v1.GetFileVersionResponse
+	(*OpenLinkedDocResponse)(nil),       // 35: shit.app.v1.OpenLinkedDocResponse
+	(*OpenFileResponse)(nil),            // 36: shit.app.v1.OpenFileResponse
+	(*RegisterPushResponse)(nil),        // 37: shit.app.v1.RegisterPushResponse
+	(*UnregisterPushResponse)(nil),      // 38: shit.app.v1.UnregisterPushResponse
+	(*GetSettingsResponse)(nil),         // 39: shit.app.v1.GetSettingsResponse
+	(*SetSettingResponse)(nil),          // 40: shit.app.v1.SetSettingResponse
+	(*CreateThreadResponse)(nil),        // 41: shit.app.v1.CreateThreadResponse
+	(*CreateFileThreadResponse)(nil),    // 42: shit.app.v1.CreateFileThreadResponse
+	(*ReplyResponse)(nil),               // 43: shit.app.v1.ReplyResponse
+	(*ReportRenderProblemResponse)(nil), // 44: shit.app.v1.ReportRenderProblemResponse
+	(*ResolveThreadResponse)(nil),       // 45: shit.app.v1.ResolveThreadResponse
+	(*ReopenThreadResponse)(nil),        // 46: shit.app.v1.ReopenThreadResponse
+	(*EditDocResponse)(nil),             // 47: shit.app.v1.EditDocResponse
+	(*TellAgentResponse)(nil),           // 48: shit.app.v1.TellAgentResponse
+	(*ShareReviewResponse)(nil),         // 49: shit.app.v1.ShareReviewResponse
+	(*StopSharingResponse)(nil),         // 50: shit.app.v1.StopSharingResponse
+	(*GetShareResponse)(nil),            // 51: shit.app.v1.GetShareResponse
+	(*AnswerGuestResponse)(nil),         // 52: shit.app.v1.AnswerGuestResponse
+	(*RemoveGuestResponse)(nil),         // 53: shit.app.v1.RemoveGuestResponse
+	(*SendGuestCommentsResponse)(nil),   // 54: shit.app.v1.SendGuestCommentsResponse
+	(*GetDocImageResponse)(nil),         // 55: shit.app.v1.GetDocImageResponse
 }
 var file_shit_app_v1_api_proto_depIdxs = []int32{
 	0,  // 0: shit.app.v1.AppService.SubscribeReview:input_type -> shit.app.v1.SubscribeReviewRequest
@@ -123,29 +145,43 @@ var file_shit_app_v1_api_proto_depIdxs = []int32{
 	18, // 18: shit.app.v1.AppService.ReopenThread:input_type -> shit.app.v1.ReopenThreadRequest
 	19, // 19: shit.app.v1.AppService.EditDoc:input_type -> shit.app.v1.EditDocRequest
 	20, // 20: shit.app.v1.AppService.TellAgent:input_type -> shit.app.v1.TellAgentRequest
-	21, // 21: shit.app.v1.AppService.SubscribeReview:output_type -> shit.app.v1.SubscribeReviewResponse
-	22, // 22: shit.app.v1.AppService.UnsubscribeReview:output_type -> shit.app.v1.UnsubscribeReviewResponse
-	23, // 23: shit.app.v1.AppService.SetReviewVisibility:output_type -> shit.app.v1.SetReviewVisibilityResponse
-	24, // 24: shit.app.v1.AppService.ListDocVersions:output_type -> shit.app.v1.ListDocVersionsResponse
-	25, // 25: shit.app.v1.AppService.GetDocVersion:output_type -> shit.app.v1.GetDocVersionResponse
-	26, // 26: shit.app.v1.AppService.ListFileVersions:output_type -> shit.app.v1.ListFileVersionsResponse
-	27, // 27: shit.app.v1.AppService.GetFileVersion:output_type -> shit.app.v1.GetFileVersionResponse
-	28, // 28: shit.app.v1.AppService.OpenLinkedDoc:output_type -> shit.app.v1.OpenLinkedDocResponse
-	29, // 29: shit.app.v1.AppService.OpenFile:output_type -> shit.app.v1.OpenFileResponse
-	30, // 30: shit.app.v1.AppService.RegisterPush:output_type -> shit.app.v1.RegisterPushResponse
-	31, // 31: shit.app.v1.AppService.UnregisterPush:output_type -> shit.app.v1.UnregisterPushResponse
-	32, // 32: shit.app.v1.AppService.GetSettings:output_type -> shit.app.v1.GetSettingsResponse
-	33, // 33: shit.app.v1.AppService.SetSetting:output_type -> shit.app.v1.SetSettingResponse
-	34, // 34: shit.app.v1.AppService.CreateThread:output_type -> shit.app.v1.CreateThreadResponse
-	35, // 35: shit.app.v1.AppService.CreateFileThread:output_type -> shit.app.v1.CreateFileThreadResponse
-	36, // 36: shit.app.v1.AppService.Reply:output_type -> shit.app.v1.ReplyResponse
-	37, // 37: shit.app.v1.AppService.ReportRenderProblem:output_type -> shit.app.v1.ReportRenderProblemResponse
-	38, // 38: shit.app.v1.AppService.ResolveThread:output_type -> shit.app.v1.ResolveThreadResponse
-	39, // 39: shit.app.v1.AppService.ReopenThread:output_type -> shit.app.v1.ReopenThreadResponse
-	40, // 40: shit.app.v1.AppService.EditDoc:output_type -> shit.app.v1.EditDocResponse
-	41, // 41: shit.app.v1.AppService.TellAgent:output_type -> shit.app.v1.TellAgentResponse
-	21, // [21:42] is the sub-list for method output_type
-	0,  // [0:21] is the sub-list for method input_type
+	21, // 21: shit.app.v1.AppService.ShareReview:input_type -> shit.app.v1.ShareReviewRequest
+	22, // 22: shit.app.v1.AppService.StopSharing:input_type -> shit.app.v1.StopSharingRequest
+	23, // 23: shit.app.v1.AppService.GetShare:input_type -> shit.app.v1.GetShareRequest
+	24, // 24: shit.app.v1.AppService.AnswerGuest:input_type -> shit.app.v1.AnswerGuestRequest
+	25, // 25: shit.app.v1.AppService.RemoveGuest:input_type -> shit.app.v1.RemoveGuestRequest
+	26, // 26: shit.app.v1.AppService.SendGuestComments:input_type -> shit.app.v1.SendGuestCommentsRequest
+	27, // 27: shit.app.v1.GuestService.GetDocImage:input_type -> shit.app.v1.GetDocImageRequest
+	28, // 28: shit.app.v1.AppService.SubscribeReview:output_type -> shit.app.v1.SubscribeReviewResponse
+	29, // 29: shit.app.v1.AppService.UnsubscribeReview:output_type -> shit.app.v1.UnsubscribeReviewResponse
+	30, // 30: shit.app.v1.AppService.SetReviewVisibility:output_type -> shit.app.v1.SetReviewVisibilityResponse
+	31, // 31: shit.app.v1.AppService.ListDocVersions:output_type -> shit.app.v1.ListDocVersionsResponse
+	32, // 32: shit.app.v1.AppService.GetDocVersion:output_type -> shit.app.v1.GetDocVersionResponse
+	33, // 33: shit.app.v1.AppService.ListFileVersions:output_type -> shit.app.v1.ListFileVersionsResponse
+	34, // 34: shit.app.v1.AppService.GetFileVersion:output_type -> shit.app.v1.GetFileVersionResponse
+	35, // 35: shit.app.v1.AppService.OpenLinkedDoc:output_type -> shit.app.v1.OpenLinkedDocResponse
+	36, // 36: shit.app.v1.AppService.OpenFile:output_type -> shit.app.v1.OpenFileResponse
+	37, // 37: shit.app.v1.AppService.RegisterPush:output_type -> shit.app.v1.RegisterPushResponse
+	38, // 38: shit.app.v1.AppService.UnregisterPush:output_type -> shit.app.v1.UnregisterPushResponse
+	39, // 39: shit.app.v1.AppService.GetSettings:output_type -> shit.app.v1.GetSettingsResponse
+	40, // 40: shit.app.v1.AppService.SetSetting:output_type -> shit.app.v1.SetSettingResponse
+	41, // 41: shit.app.v1.AppService.CreateThread:output_type -> shit.app.v1.CreateThreadResponse
+	42, // 42: shit.app.v1.AppService.CreateFileThread:output_type -> shit.app.v1.CreateFileThreadResponse
+	43, // 43: shit.app.v1.AppService.Reply:output_type -> shit.app.v1.ReplyResponse
+	44, // 44: shit.app.v1.AppService.ReportRenderProblem:output_type -> shit.app.v1.ReportRenderProblemResponse
+	45, // 45: shit.app.v1.AppService.ResolveThread:output_type -> shit.app.v1.ResolveThreadResponse
+	46, // 46: shit.app.v1.AppService.ReopenThread:output_type -> shit.app.v1.ReopenThreadResponse
+	47, // 47: shit.app.v1.AppService.EditDoc:output_type -> shit.app.v1.EditDocResponse
+	48, // 48: shit.app.v1.AppService.TellAgent:output_type -> shit.app.v1.TellAgentResponse
+	49, // 49: shit.app.v1.AppService.ShareReview:output_type -> shit.app.v1.ShareReviewResponse
+	50, // 50: shit.app.v1.AppService.StopSharing:output_type -> shit.app.v1.StopSharingResponse
+	51, // 51: shit.app.v1.AppService.GetShare:output_type -> shit.app.v1.GetShareResponse
+	52, // 52: shit.app.v1.AppService.AnswerGuest:output_type -> shit.app.v1.AnswerGuestResponse
+	53, // 53: shit.app.v1.AppService.RemoveGuest:output_type -> shit.app.v1.RemoveGuestResponse
+	54, // 54: shit.app.v1.AppService.SendGuestComments:output_type -> shit.app.v1.SendGuestCommentsResponse
+	55, // 55: shit.app.v1.GuestService.GetDocImage:output_type -> shit.app.v1.GetDocImageResponse
+	28, // [28:56] is the sub-list for method output_type
+	0,  // [0:28] is the sub-list for method input_type
 	0,  // [0:0] is the sub-list for extension type_name
 	0,  // [0:0] is the sub-list for extension extendee
 	0,  // [0:0] is the sub-list for field type_name
@@ -162,6 +198,7 @@ func file_shit_app_v1_api_proto_init() {
 	file_shit_app_v1_push_proto_init()
 	file_shit_app_v1_review_proto_init()
 	file_shit_app_v1_settings_proto_init()
+	file_shit_app_v1_share_proto_init()
 	file_shit_app_v1_thread_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -171,7 +208,7 @@ func file_shit_app_v1_api_proto_init() {
 			NumEnums:      0,
 			NumMessages:   0,
 			NumExtensions: 0,
-			NumServices:   1,
+			NumServices:   2,
 		},
 		GoTypes:           file_shit_app_v1_api_proto_goTypes,
 		DependencyIndexes: file_shit_app_v1_api_proto_depIdxs,

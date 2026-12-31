@@ -162,6 +162,27 @@ describe('Back on open sheets', () => {
     expect(window.history.state).toEqual({ usr: null, key: 'page', idx: 1 });
   });
 
+  it('close one at a time when one opened over another, whichever the page holds first', async () => {
+    page();
+    const [under, over] = [vi.fn(), vi.fn()];
+    const both = (openUnder: boolean, openOver: boolean) => (
+      <>
+        <Sheets open={openOver} close={over} />
+        <Sheets open={openUnder} close={under} />
+      </>
+    );
+    const { rerender } = render(both(true, false));
+    rerender(both(true, true));
+    await back();
+    expect(over).toHaveBeenCalledTimes(1);
+    expect(under).not.toHaveBeenCalled();
+    rerender(both(true, false));
+    expect(window.history.state).toMatchObject({ sheet: true });
+    await back();
+    expect(under).toHaveBeenCalledTimes(1);
+    expect(window.history.state).toEqual({ usr: null, key: 'page', idx: 1 });
+  });
+
   it('take their entry back when the page goes', async () => {
     page();
     const { unmount } = render(<Sheets open close={vi.fn()} />);

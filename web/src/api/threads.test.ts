@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { EditDocRequestSchema, EditDocResponseSchema, TellAgentRequestSchema, TellAgentResponseSchema } from '../protogen/shit/app/v1/edit_pb';
 import { ErrorCode, RequestSchema, ResponseSchema } from '../protogen/shit/app/v1/envelope_pb';
+import { SendGuestCommentsRequestSchema, SendGuestCommentsResponseSchema } from '../protogen/shit/app/v1/share_pb';
 import { DeliveryAckSchema } from '../protogen/shit/channel/v1/channel_pb';
 import {
   Author,
@@ -186,6 +187,7 @@ describe('repliedRevision', () => {
     ['ReopenThread', request('ReopenThread', ReopenThreadRequestSchema, { review: 'r1' }), result(ReopenThreadResponseSchema, { revision: 5n })],
     ['EditDoc', request('EditDoc', EditDocRequestSchema, { review: 'r1' }), result(EditDocResponseSchema, { revision: 5n })],
     ['TellAgent', request('TellAgent', TellAgentRequestSchema, { review: 'r1' }), result(TellAgentResponseSchema, { revision: 5n })],
+    ['SendGuestComments', request('SendGuestComments', SendGuestCommentsRequestSchema, { review: 'r1' }), result(SendGuestCommentsResponseSchema, { revision: 5n })],
   ])('reads the review and revision of a %s reply', (_, req, res) => {
     expect(repliedRevision(req, res)).toEqual({ review: 'r1', revision: 5n });
   });
@@ -243,6 +245,16 @@ describe('threads', () => {
     const m = create(ThreadSchema, { ...threadMessage, kind: ThreadKind.EDIT_CONFLICT, conflict, pickedUp: true, comments: [] });
     expect(thread(m)).toEqual({ ...wantThread, kind: 'edit_conflict', conflict, pickedUp: true, comments: [] });
     expect(thread(create(ThreadSchema, { ...threadMessage, conflict, pickedUp: true }))).not.toHaveProperty('conflict');
+  });
+
+  it('read a guest’s comment with its name on one line and cut, and those of others as no guest’s', () => {
+    const guests = { ...commentMessage(1n, Author.GUEST, 'Hm'), guestName: ` Ana\n${'x'.repeat(80)}`, waiting: true, own: true };
+    const sent = create(ThreadSchema, { ...threadMessage, comments: [guests, { ...commentMessage(2n, Author.AGENT, 'Speed.'), guestName: 'Ana', own: true }] });
+    const [first, second] = thread(sent).comments;
+    expect(first).toMatchObject({ author: 'guest', guestName: `Ana ${'x'.repeat(56)}`, waiting: true, own: true });
+    expect(second).toEqual({ ...second, author: 'agent' });
+    expect(second).not.toHaveProperty('guestName');
+    expect(second).not.toHaveProperty('own');
   });
 
   it('read an author, a kind or a resolver this app doesn’t know, as a newer shit may send, as unknown', () => {

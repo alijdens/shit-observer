@@ -756,7 +756,7 @@ func TestRemoveBrowsersClosesEveryConnectionAndDropsTheDeliveries(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(removed) != 4 {
+	if len(removed.Browsers) != 4 {
 		t.Errorf("removed %+v, want the 4 browsers", removed)
 	}
 	for _, c := range []conn{c1, c2} {
@@ -866,7 +866,7 @@ func TestCloseEndsEveryConnection(t *testing.T) {
 	}
 	// Close returns once every Serve has, so the open connection's Serve has unregistered it. The fixture
 	// reports Serve's result only after Serve returned, so reading it waits.
-	if left := f.reg.find(func(*Conn) bool { return true }); len(left) != 0 {
+	if left := f.reg.find(func(*link) bool { return true }); len(left) != 0 {
 		t.Errorf("Close returned with %d connections still registered", len(left))
 	}
 	for name, c := range map[string]conn{"open": open, "pending": pending} {

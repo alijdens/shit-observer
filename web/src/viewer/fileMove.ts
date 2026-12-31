@@ -10,7 +10,7 @@ import { useLocation } from 'react-router';
 
 import { DOC_PARAM, FILE_PARAM, FROM_PARAM, LINK_PARAM } from '../appPages';
 import { fileParams, movePathsToFragment } from '../reviewAddress';
-import { stopScrollingPage } from './scroll';
+import { scrolledByPage, stopScrollingPage } from './scroll';
 
 export type MoveDirection = 'in' | 'out';
 
@@ -59,6 +59,8 @@ export function move(direction: MoveDirection, update: () => void) {
   stopRestoring?.();
   const run = () => {
     stopScrollingPage();
+    // The other file may be too short to stay scrolled as far.
+    scrolledByPage();
     flushSync(update);
     // The router's key of the entry: the page's first entry has none.
     restoreScroll(scrolls.get(entry()?.key ?? 'default') ?? 0);
@@ -82,7 +84,10 @@ let stopRestoring: (() => void) | undefined;
 const OWNER_SCROLLS = ['wheel', 'touchstart', 'keydown', 'mousedown'];
 function restoreScroll(y: number) {
   const there = () => {
-    if (Math.abs(window.scrollY - y) >= 1) window.scrollTo({ top: y, behavior: 'instant' });
+    if (Math.abs(window.scrollY - y) >= 1) {
+      scrolledByPage();
+      window.scrollTo({ top: y, behavior: 'instant' });
+    }
     return Math.abs(window.scrollY - y) < 1;
   };
   if (there()) return;

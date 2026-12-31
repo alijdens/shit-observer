@@ -3,7 +3,7 @@
 // (reviewTesting.tsx).
 import { create } from '@bufbuild/protobuf';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { useSyncExternalStore } from 'react';
+import { Profiler, useSyncExternalStore } from 'react';
 import { BrowserRouter, MemoryRouter } from 'react-router';
 import { beforeAll, beforeEach, expect } from 'vitest';
 
@@ -91,13 +91,15 @@ function Scripted({ review: s, props }: { review: ScriptedReview; props: Partial
       fileVersions={s.fileVersions}
       openLinked={s.openLinked}
       settings={s.settings}
+      share={s.share}
+      {...(view.review?.sharing?.guest && s.asGuest)}
       {...props}
     />
   );
 }
 
-// What the app passes while the instance can't be reached: nothing to fetch versions or files with.
-export const offline = { versions: undefined, openFile: undefined, openLinked: undefined, connection: 'server-unreachable' } satisfies Partial<ReviewScreenProps>;
+// What the app passes while the instance can't be reached: nothing to fetch versions or files with, or to share with.
+export const offline = { versions: undefined, openFile: undefined, openLinked: undefined, settings: undefined, share: undefined, connection: 'server-unreachable' } satisfies Partial<ReviewScreenProps>;
 
 export interface ScreenOptions {
   path?: string;
@@ -106,14 +108,18 @@ export interface ScreenOptions {
   // With the browser router, render on the window's current entry rather than push path.
   keepEntry?: boolean;
   props?: Partial<ReviewScreenProps>;
+  // Called each time React draws the screen again, even when nothing in it changed.
+  onDrawn?: () => void;
 }
 
 // Renders the screen of r1 from review.
-export function showScreen(review: ScriptedReview, { path = '/r/r1', router = 'memory', keepEntry = false, props = {} }: ScreenOptions = {}) {
+export function showScreen(review: ScriptedReview, { path = '/r/r1', router = 'memory', keepEntry = false, props = {}, onDrawn = () => {} }: ScreenOptions = {}) {
   const page = (p: Partial<ReviewScreenProps>) =>
     located(
       <Shell>
-        <Scripted review={review} props={p} />
+        <Profiler id="screen" onRender={onDrawn}>
+          <Scripted review={review} props={p} />
+        </Profiler>
       </Shell>,
     );
   const routed = (p: Partial<ReviewScreenProps>) =>

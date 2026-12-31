@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 
-import { channelURL, openWebSocket, pairingURL, WebSocketTransport } from './websocket';
+import { channelURL, joinURL, openWebSocket, pairingURL, WebSocketTransport } from './websocket';
 
 // The browser WebSocket's side the transport uses, with the peer driven by the test.
 class FakeSocket extends EventTarget {
@@ -161,5 +161,6 @@ describe('instance URLs', () => {
   it('name the instance’s endpoints on the origin, over ws or wss as the origin is', () => {
     expect(channelURL(id, 'http://127.0.0.1:4100')).toBe(`ws://127.0.0.1:4100/i/${id}/channel`);
     expect(pairingURL(id, 'https://app.shit.example')).toBe(`wss://app.shit.example/i/${id}/pair/channel`);
+    expect(joinURL(id, 'https://app.shit.example')).toBe(`wss://app.shit.example/i/${id}/join/channel`);
   });
 });

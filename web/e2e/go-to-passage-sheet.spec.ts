@@ -7,7 +7,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { shit } from './agent';
 import { bundle } from './bundle';
 import { openThread, wordAt } from './comments';
-import { agentThread, lines, openReview, pulses } from './passages';
+import { agentThread, allCame, lines, openReview, pulses } from './passages';
 
 // Going from a phone's thread sheet to its passage with the sheet left in place, and getting around a long thread
 // in it.
@@ -57,8 +57,8 @@ async function still(page: Page) {
 async function openSheet(page: Page, { word = 'expires', replies = 6 } = {}) {
   const review = await openReview(page, code, work);
   const id = await agentThread(review, word, replies);
+  await allCame(page, true, replies + 1);
   const marker = page.getByRole('button', { name: /^Thread,/ });
-  await expect(marker).toHaveCount(1);
   await openThread(page, () => marker.tap());
   await expect(sheetOf(page)).toContainText(replies ? `Reply ${replies} on ${word}, line 5.` : `About ${word}`);
   // The toast about it, which at full screen is over the sheet's bottom.

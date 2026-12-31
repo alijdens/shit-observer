@@ -40,11 +40,17 @@ func (a *api) get(context.Context, appapi.Call, *appv1.GetSettingsRequest) (*app
 
 func (a *api) set(_ context.Context, _ appapi.Call, req *appv1.SetSettingRequest) (*appv1.SetSettingResponse, error) {
 	var v any
-	if k, ok := req.GetValue().GetKind().(*appv1.SettingValue_BoolValue); ok {
+	switch k := req.GetValue().GetKind().(type) {
+	case *appv1.SettingValue_BoolValue:
 		v = k.BoolValue
+	case *appv1.SettingValue_StringValue:
+		v = k.StringValue
 	}
 	err := a.cfg.SetBrowserSetting(req.GetName(), v)
+	var refused *config.ValueRefused
 	switch {
+	case errors.As(err, &refused):
+		return nil, appapi.Errorf(appv1.ErrorCode_ERROR_CODE_FAILED_PRECONDITION, "%s", refused.Err)
 	case errors.Is(err, config.ErrUnknownSetting):
 		return nil, appapi.Errorf(appv1.ErrorCode_ERROR_CODE_UNKNOWN_SETTING, "%s", err)
 	case errors.Is(err, config.ErrWrongSettingType):
@@ -61,6 +67,8 @@ func value(v any) (*appv1.SettingValue, error) {
 	switch v := v.(type) {
 	case bool:
 		return &appv1.SettingValue{Kind: &appv1.SettingValue_BoolValue{BoolValue: v}}, nil
+	case string:
+		return &appv1.SettingValue{Kind: &appv1.SettingValue_StringValue{StringValue: v}}, nil
 	}
 	return nil, fmt.Errorf("a setting's value of type %T has no SettingValue", v)
 }

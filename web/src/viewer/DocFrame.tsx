@@ -138,6 +138,8 @@ export interface DocFrameProps {
   flash?: Flash;
   // Sent after highlights, so it pulses the strokes they draw.
   pulse?: Pulse;
+  // The id of the highlight outlined in ink.
+  outline?: string;
   onSelection?: (selection: DocSelection | null) => void;
   // A link was clicked; the frame follows none. One to a fragment of this doc scrolls there instead.
   onLink?: (href: string) => void;
@@ -218,6 +220,9 @@ export interface DocFrameProps {
   onAdd?: (offset: number) => void;
   // What is under the mouse and has the focus; again when it changes or moves.
   onHover?: (hover: DocHover) => void;
+  // The mouse came over the doc or left it (over), or points at another highlight or line of one: an id the frame
+  // sent, which may be any, and the line's box, relative to the frame's top left corner.
+  onPointed?: (over: boolean, at?: { id: string; line: Rect }) => void;
   // The edit shortcut was pressed in the doc, with the selection or caret at offset in source.
   onEditKey?: (offset: number) => void;
   // What the images the doc names by a path are opened with; without it, they show their alt text.
@@ -268,6 +273,7 @@ export function DocFrame({
   changes = NO_CHANGES,
   flash,
   pulse,
+  outline,
   reveal,
   select,
   collapse,
@@ -309,6 +315,7 @@ export function DocFrame({
   onEditTakeTheirs,
   onAdd,
   onHover,
+  onPointed,
   onEditKey,
   images,
 }: DocFrameProps) {
@@ -349,9 +356,9 @@ export function DocFrame({
   // The images the doc shown names by a path, as the frame last reported them.
   const [imageSrcs, setImageSrcs] = useState<string[]>([]);
   const { images: shownImages, show: showImage } = useDocImages(images, imageSrcs);
-  const latest = useRef({ source, highlights, changes, edit, onSelection, onLink, onHighlightClick, onDocClick, onPositions, onEscape, onComment, onStep, onGoToPassage, onReply, onBlocks, onSendProblem, onSides, onBounds, onEditDraft, onEditSave, onEditCancel, onEditEscape, onEditKeepMine, onEditTakeTheirs, onEditFlushed, onEditPreview, onAdd, onHover, onEditKey, showImage });
+  const latest = useRef({ source, highlights, changes, edit, onSelection, onLink, onHighlightClick, onDocClick, onPositions, onEscape, onComment, onStep, onGoToPassage, onReply, onBlocks, onSendProblem, onSides, onBounds, onEditDraft, onEditSave, onEditCancel, onEditEscape, onEditKeepMine, onEditTakeTheirs, onEditFlushed, onEditPreview, onAdd, onHover, onPointed, onEditKey, showImage });
   useLayoutEffect(() => {
-    latest.current = { source, highlights, changes, edit, onSelection, onLink, onHighlightClick, onDocClick, onPositions, onEscape, onComment, onStep, onGoToPassage, onReply, onBlocks, onSendProblem, onSides, onBounds, onEditDraft, onEditSave, onEditCancel, onEditEscape, onEditKeepMine, onEditTakeTheirs, onEditFlushed, onEditPreview, onAdd, onHover, onEditKey, showImage };
+    latest.current = { source, highlights, changes, edit, onSelection, onLink, onHighlightClick, onDocClick, onPositions, onEscape, onComment, onStep, onGoToPassage, onReply, onBlocks, onSendProblem, onSides, onBounds, onEditDraft, onEditSave, onEditCancel, onEditEscape, onEditKeepMine, onEditTakeTheirs, onEditFlushed, onEditPreview, onAdd, onHover, onPointed, onEditKey, showImage };
   });
 
   // The view sent to the frame, which keeps the owner's place from it,
@@ -521,10 +528,14 @@ export function DocFrame({
           break;
         case 'hover': {
           const drawn = rendered.current;
-          hovering.current = m.over;
           if (m.seq === seq.current) latest.current.onHover?.({ source: drawn, block: m.block, gap: m.gap, focused: m.focused, moved: m.moved });
           break;
         }
+        case 'pointed':
+          hovering.current = m.over;
+          // Off a highlight, whichever render it's about: the frame says so once.
+          latest.current.onPointed?.(m.over, m.seq === seq.current && m.id !== null && m.line ? { id: m.id, line: m.line } : undefined);
+          break;
         case 'bounds': {
           const asked = boundsAsked.current.get(m.id);
           if (m.seq !== seq.current || !asked) return;
@@ -642,6 +653,8 @@ export function DocFrame({
     const moved = (e: PointerEvent) => {
       if (!hovering.current || e.target === frame.current) return;
       hovering.current = false;
+      // Without waiting for the frame to say so.
+      latest.current.onPointed?.(false);
       post({ kind: 'mouse-left', seq: seq.current });
     };
     document.addEventListener('pointermove', moved, { passive: true });
@@ -745,6 +758,14 @@ export function DocFrame({
     if (ready && pulse) post({ kind: 'pulse', seq: seq.current, id: pulse.id });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pulse]);
+
+  const outlineSent = useRef<string>(undefined);
+  useEffect(() => {
+    if (!ready || outlineSent.current === outline) return;
+    outlineSent.current = outline;
+    post({ kind: 'outline', seq: seq.current, id: outline ?? null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, outline]);
 
   useEffect(() => {
     if (!ready || !sides) return;

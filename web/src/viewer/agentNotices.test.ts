@@ -2,7 +2,8 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Author, Comment, Thread } from '../api/threads';
-import { changesIn, GROUP_MS, TOAST_MS, toastText, useAgentNotices, type AgentToast, type ChangedAt } from './agentNotices';
+import { changesIn, GROUP_MS, TOAST_MS, toastParts, toastText, useAgentNotices, type AgentToast, type ChangedAt } from './agentNotices';
+import type { Reader } from './reader';
 import { GLOW_MS } from './resolvedGlow';
 
 beforeEach(() => {
@@ -120,6 +121,38 @@ describe('the toast', () => {
     expect(text({ opened: ['t1'], answered: ['t2', 't3'] })).toBe('The agent commented on 1 passage and answered 2 threads');
     expect(text({ opened: ['t1'], resolved: ['t2'] })).toBe('The agent commented on 1 passage and resolved 1 thread');
     expect(text({ opened: ['t1', 't2'], answered: ['t3'], resolved: ['t4'] })).toBe('The agent commented on 2 passages, answered 1 thread and resolved 1');
+  });
+
+  it('says who else wrote, marked as what they are, or how many comments when several did', () => {
+    const OWNERS: Reader = { guest: false };
+    const guest = (id: number, t: number, guestName: string, own = false): Comment => ({ ...comment(id, t, 'guest'), guestName, own });
+    const started = (id: number, c: Comment): Thread => ({ ...thread(id), comments: [c] });
+    const said = (before: Thread[], after: Thread[], reader = OWNERS) => {
+      const h = renderHook(({ threads }) => useAgentNotices(threads, true, true, () => false, () => false, reader), { initialProps: { threads: before } });
+      h.rerender({ threads: after });
+      const { toast } = h.result.current;
+      return toast && toastParts(toast, 'Claude', reader).map((p) => (typeof p === 'string' ? p : `[${p.name}|${p.tag ?? ''}]`)).join('');
+    };
+    const ana = guest(101, 1, 'Ana');
+    expect(said([], [started(1, ana)])).toBe('[Ana|Guest] commented on a passage');
+    expect(said([], [started(1, ana), started(2, guest(201, 2, 'Ana'))])).toBe('[Ana|Guest] commented on 2 passages');
+    expect(said([thread(1), thread(2)], [thread(1, [ana]), thread(2, [guest(201, 2, 'Ana')])])).toBe('[Ana|Guest] replied in 2 threads');
+    expect(said([thread(1)], [thread(1, [ana]), started(2, guest(201, 2, 'Ana'))])).toBe('[Ana|Guest] commented on a passage and replied');
+    expect(said([thread(1)], [thread(1, [ana, guest(102, 1, 'Bo')])])).toBe('2 new comments');
+    // A guest who took the agent's name is another writer than the agent.
+    expect(said([thread(1)], [thread(1, [guest(101, 1, 'Claude'), comment(102, 1, 'agent')])])).toBe('2 new comments');
+    expect(said([thread(1), thread(2)], [thread(1, [ana]), resolved(2)])).toBe('[Ana|Guest] replied; Claude resolved a thread');
+    const doc = { above: false, below: true, at: { ranges: [], points: [], source: '' } };
+    expect(toastParts({ opened: [], answered: ['t1'], resolved: [], doc, written: [ana] }, 'Claude', OWNERS).at(-1)).toBe('; Claude changed the doc below');
+
+    const GUESTS: Reader = { guest: true, ownerName: 'Sam' };
+    expect(said([thread(1)], [thread(1, [guest(101, 1, 'Ana', true)])], GUESTS)).toBeUndefined();
+    expect(said([], [thread(1)], GUESTS)).toBe('[Sam|Owner] commented on a passage');
+    expect(said([], [thread(1)], { guest: true })).toBe('[Owner|] commented on a passage');
+    expect(said([thread(1)], [replied(1)], GUESTS)).toBe('Claude answered a thread');
+    const report = started(1, comment(101, 1, 'device'));
+    expect(said([], [report], GUESTS)).toBe('[A device|] reported a problem');
+    expect(said([], [report])).toBeUndefined();
   });
 
   it('stays six seconds after its last change', () => {

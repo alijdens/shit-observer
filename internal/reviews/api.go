@@ -32,6 +32,7 @@ func (s *Service) RegisterAPI(r *appapi.Router) {
 	appapi.Command(r, "ReopenThread", s.reopenThread)
 	commandWritingDoc(s, r, "EditDoc", (*appv1.EditDocRequest).GetReview, s.editDoc)
 	appapi.Command(r, "TellAgent", s.tellAgent)
+	s.registerSharing(r)
 }
 
 // unknownReview turns store.ErrNotFound into the device's error for an unknown review.
@@ -325,19 +326,17 @@ func (s *Service) revised(ctx context.Context, handle string, fn func(ctx contex
 	return uint64(rev), err
 }
 
+func anchorOf(a *appv1.Anchor) store.Anchor {
+	return store.Anchor{Version: int64(a.GetVersion()), Start: int64(a.GetStart()), End: int64(a.GetEnd()), Quote: a.GetQuote()}
+}
+
 func (s *Service) createThread(ctx context.Context, call appapi.Call, req *appv1.CreateThreadRequest) (*appv1.CreateThreadResponse, error) {
 	if err := s.threadCommand(ctx, req.GetReview()); err != nil {
 		return nil, err
 	}
-	a := req.GetAnchor()
 	var th Thread
 	rev, err := s.revised(ctx, req.GetReview(), func(ctx context.Context) (err error) {
-		th, err = s.CreateThread(ctx, req.GetReview(), store.Anchor{
-			Version: int64(a.GetVersion()),
-			Start:   int64(a.GetStart()),
-			End:     int64(a.GetEnd()),
-			Quote:   a.GetQuote(),
-		}, req.GetText())
+		th, err = s.CreateThread(ctx, req.GetReview(), anchorOf(req.GetAnchor()), req.GetText())
 		return err
 	})
 	if err != nil {
@@ -350,15 +349,9 @@ func (s *Service) createFileThread(ctx context.Context, call appapi.Call, req *a
 	if err := s.threadCommand(ctx, req.GetReview()); err != nil {
 		return nil, err
 	}
-	a := req.GetAnchor()
 	var th Thread
 	rev, err := s.revised(ctx, req.GetReview(), func(ctx context.Context) (err error) {
-		th, err = s.CreateFileThread(ctx, req.GetReview(), req.GetPath(), store.Anchor{
-			Version: int64(a.GetVersion()),
-			Start:   int64(a.GetStart()),
-			End:     int64(a.GetEnd()),
-			Quote:   a.GetQuote(),
-		}, req.GetText())
+		th, err = s.CreateFileThread(ctx, req.GetReview(), req.GetPath(), anchorOf(req.GetAnchor()), req.GetText())
 		return err
 	})
 	if err != nil {

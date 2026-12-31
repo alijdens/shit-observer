@@ -51,6 +51,7 @@ describe('the scenario the stores are recorded from', () => {
     expect(databases.map((d) => d.name.replace(/[0-9a-f]{130}$/, '<instance key>'))).toEqual([
       'shit-browser',
       'shit-delivery',
+      'shit-guest',
       'shit-review-cache-<instance key>',
     ]);
     for (const d of databases) {

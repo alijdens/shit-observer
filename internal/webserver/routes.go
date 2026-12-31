@@ -14,6 +14,8 @@ import (
 const (
 	ChannelPattern = "/i/{instance}/channel"
 	PairingPattern = "/i/{instance}/pair/channel"
+	// JoinPattern is the relay's alone: a review is shared only through one.
+	JoinPattern = "/i/{instance}/join/channel"
 )
 
 // ReviewURL is the page of review on the instance named id, at origin, in the app of the line this
@@ -26,6 +28,12 @@ func ReviewURL(origin, id, review string) string {
 // fragment.
 func PairURL(origin, fragment string) string {
 	return origin + LinePath(Line) + "/pair#" + fragment
+}
+
+// JoinURL is the page that asks into a shared review, at origin, in the app of the line this binary speaks,
+// with the share link's key and secret in fragment.
+func JoinURL(origin, fragment string) string {
+	return origin + LinePath(Line) + "/join#" + fragment
 }
 
 // AccessURL is the approval page of the access request with id, at origin, a loopback one,

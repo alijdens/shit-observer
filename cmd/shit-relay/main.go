@@ -110,6 +110,12 @@ func parseFlags(args []string, stderr io.Writer) (flags, error) {
 	fs.Int64Var(&l.WaitingPerInstance, "waiting-per-instance", l.WaitingPerInstance, "channel connections waiting for an instance's answer; 0 for no limit")
 	fs.Int64Var(&l.PairingsPerInstance, "pairings-per-instance", l.PairingsPerInstance, "pairing connections open that an instance accepted; 0 for no limit")
 	fs.Int64Var(&l.PairingBytes, "pairing-bytes", l.PairingBytes, "bytes a pairing connection carries in all, both ways; 0 for no limit")
+	fs.Int64Var(&l.JoinsPerIP, "joins-per-ip", l.JoinsPerIP, "joins an IP opens a minute; 0 for no limit")
+	fs.Int64Var(&l.OpenJoinsPerIP, "open-joins-per-ip", l.OpenJoinsPerIP, "joins an IP holds open; 0 for no limit")
+	fs.Int64Var(&l.JoinBytesPerIP, "join-bytes-per-ip", l.JoinBytesPerIP, "bytes copied a day for an IP's joins, a browser's or an instance's; 0 for no limit")
+	fs.Int64Var(&l.JoinsPerInstance, "joins-per-instance", l.JoinsPerInstance, "joins open that an instance accepted; 0 for no limit")
+	fs.Int64Var(&l.WaitingJoinsPerInstance, "waiting-joins-per-instance", l.WaitingJoinsPerInstance, "joins waiting for an instance's answer; 0 for no limit")
+	fs.Int64Var(&l.JoinBytes, "join-bytes", l.JoinBytes, "bytes a join carries in all, both ways; 0 for no limit")
 	fs.Int64Var(&l.BrowserMessage, "browser-message-bytes", l.BrowserMessage, "largest message from a browser, in bytes")
 	fs.Int64Var(&l.InstanceMessage, "instance-message-bytes", l.InstanceMessage, "largest message from an instance, in bytes")
 	fs.Int64Var(&l.BytesPerInstance, "bytes-per-instance", l.BytesPerInstance, "bytes copied a day to and from an instance's browsers; 0 for no limit")
@@ -369,6 +375,7 @@ func routes(ws *webserver.Server, r *relay.Relay, pushKey []byte) {
 	ws.HandleForPrograms("/relay/accept/{token}", h)
 	ws.Handle(webserver.ChannelPattern, h)
 	ws.Handle(webserver.PairingPattern, h)
+	ws.Handle(webserver.JoinPattern, h)
 	// Any Host, for a health check on loopback, where it isn't the app's. It tells no more than the public
 	// /health.
 	ws.HandleAnyHost(webserver.HealthPattern, http.HandlerFunc(webserver.Health))

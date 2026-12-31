@@ -35,6 +35,7 @@ import (
 	"github.com/alijdens/shit-observer/internal/pairing"
 	appv1 "github.com/alijdens/shit-observer/internal/protogen/shit/app/v1"
 	channelv1 "github.com/alijdens/shit-observer/internal/protogen/shit/channel/v1"
+	relayv1 "github.com/alijdens/shit-observer/internal/protogen/shit/relay/v1"
 	"github.com/alijdens/shit-observer/internal/relay"
 	"github.com/alijdens/shit-observer/internal/relay/relaytest"
 	"github.com/alijdens/shit-observer/internal/socket"
@@ -49,8 +50,8 @@ const waitTimeout = 10 * time.Second
 
 // TestMain lets a test run the CLI's main as a subprocess, so it can send it signals, as another version
 // with SHIT_TEST_VERSION, with a channel and an install script with SHIT_TEST_CHANNEL and
-// SHIT_TEST_INSTALL_URL, and taking its stderr for a terminal with SHIT_TEST_TERMINAL=1. A daemon it runs
-// without a config file, as after a reset, serves on a free port.
+// SHIT_TEST_INSTALL_URL, taking its stderr for a terminal with SHIT_TEST_TERMINAL=1, and sweeping its store
+// every SHIT_TEST_SWEEP. A daemon it runs without a config file, as after a reset, serves on a free port.
 func TestMain(m *testing.M) {
 	if os.Getenv("SHIT_TEST_MAIN") == "1" {
 		config.DefaultPort = 0
@@ -61,6 +62,13 @@ func TestMain(m *testing.M) {
 		version.InstallURL = os.Getenv("SHIT_TEST_INSTALL_URL")
 		if os.Getenv("SHIT_TEST_TERMINAL") == "1" {
 			stderrIsTerminal = func() bool { return true }
+		}
+		if v := os.Getenv("SHIT_TEST_SWEEP"); v != "" {
+			every, err := time.ParseDuration(v)
+			if err != nil {
+				panic(err)
+			}
+			store.SweepInterval = every
 		}
 		main()
 		os.Exit(0)
@@ -872,6 +880,18 @@ func TestDaemonRunThroughARelay(t *testing.T) {
 
 	e.connect(t, r.URL)
 
+	join, _, err := websocket.Dial(ctx, wsURL(r.URL, "/i/"+e.id+"/join/channel"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { join.CloseNow() })
+	if err := join.Write(ctx, websocket.MessageBinary, []byte("a join")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := join.Read(ctx); relayv1.CloseCode(websocket.CloseStatus(err)) != relayv1.CloseCode_CLOSE_CODE_PROTOCOL_ERROR {
+		t.Errorf("a join read %v, want it declined with no answer", err)
+	}
+
 	c, err := socket.NewClient(sock)
 	if err != nil {
 		t.Fatal(err)
@@ -1057,6 +1077,39 @@ func TestDaemonRunStartsWhenTheRelayIsUnreachable(t *testing.T) {
 	log.waitFor(t, "relay connected")
 }
 
+// The relay counts what a guest sent before the daemon reads it, so the daemon has the relay end a guest's
+// connection rather than drop it.
+func TestTheRelayEndsAGuestsConnectionForTheDaemon(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), waitTimeout)
+	defer cancel()
+	r := relaytest.Start(t)
+	file, dataDir := relayConfig(t, r.URL)
+	e := pairIn(t, store.Path(dataDir))
+	st, err := store.Open(ctx, store.Path(dataDir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest := channeltest.Guest(t, st, channeltest.Review(t, st))
+	st.Close()
+	_, _, _, log := startDaemonRunConfigLog(t, socketEnv(t), file)
+	log.waitFor(t, "relay connected")
+
+	ws, _, err := websocket.Dial(ctx, wsURL(r.URL, "/i/"+e.id+"/channel"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ws.CloseNow() })
+	if _, err := channel.Initiate(ctx, connections.WebSocketTransport(ws), guest.ECDH, e.key); err != nil {
+		t.Fatal(err)
+	}
+	if err := ws.Write(ctx, websocket.MessageBinary, []byte("junk")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ws.Read(ctx); relayv1.CloseCode(websocket.CloseStatus(err)) != relayv1.CloseCode_CLOSE_CODE_PROTOCOL_ERROR {
+		t.Errorf("the guest read %v, want the relay's close", err)
+	}
+}
+
 // Another instance with the daemon's key takes its id at the relay: the daemon logs the relay's reason.
 func TestDaemonRunLogsARelayRefusal(t *testing.T) {
 	r := relaytest.Start(t)
@@ -1073,7 +1126,7 @@ func TestDaemonRunLogsARelayRefusal(t *testing.T) {
 	_, _, _, log := startDaemonRunConfigLog(t, socketEnv(t), file)
 	log.waitFor(t, "relay connected")
 
-	other := relay.NewClient(r.URL, func(context.Context, []byte) ([]byte, error) { return nil, nil },
+	other := relay.NewClient(r.URL, func(context.Context, []byte) ([]byte, error) { return nil, nil }, relaytest.DeclineJoins,
 		func(_ relay.Kind, c *websocket.Conn, _ string) { c.CloseNow() })
 	other.Start(context.Background(), key)
 	t.Cleanup(func() { other.Stop(context.Background()) })
@@ -1314,6 +1367,11 @@ func TestDaemonRunIgnoresUnknownConfigKeys(t *testing.T) {
 const defaultFilesSection = "\nfiles        which files a review opens, changed from the terminal only, in %s\n" +
 	"files.open = [\"*\"]\nfiles.ask = [\"AGENTS.md\", \"CLAUDE.md\", \"GEMINI.md\", \".*\"]\nfiles.open_outside = false\nfiles.allow = []\n"
 
+// defaultSharingLines are the lines `shit config` prints about sharing reviews with the built-in defaults.
+const defaultSharingLines = "name         none, used only in the reviews you share (owner.name = \"\")\n" +
+	"joining      you're asked about each person who opens the link of a review you share (sharing.approve_guests = true)\n" +
+	"guests       the agent gets their comments once you send them (sharing.send_guest_comments = false)\n"
+
 // TestTwoDaemons runs the default daemon and one with --config at once: commands reach the second only
 // with SHIT_DAEMON.
 func TestTwoDaemons(t *testing.T) {
@@ -1328,7 +1386,7 @@ func TestTwoDaemons(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := fmt.Sprintf("config       %s\ndata         %s\nsocket       %s\nport         %s\nrelay        none\nupdate       none, this shit was built locally\n"+
-		"edits        the agent merges conflicts (edits.agent_merges_conflicts = true)\nrefresh      nothing to update\n"+defaultFilesSection,
+		"edits        the agent merges conflicts (edits.agent_merges_conflicts = true)\n"+defaultSharingLines+"refresh      nothing to update\n"+defaultFilesSection,
 		configPath(env), filepath.Dir(dbPath(env)), socket.Path(), port(defaultURL), configPath(env))
 	if out.String() != want {
 		t.Errorf("config of the default daemon = %q, want %q", out.String(), want)
@@ -1340,7 +1398,7 @@ func TestTwoDaemons(t *testing.T) {
 		t.Fatal(err)
 	}
 	want = fmt.Sprintf("config       %s\ndata         %s\nsocket       %s\nport         %s\nrelay        none\nupdate       none, this shit was built locally\n"+
-		"edits        the agent merges conflicts (edits.agent_merges_conflicts = true)\nrefresh      nothing to update\n"+defaultFilesSection,
+		"edits        the agent merges conflicts (edits.agent_merges_conflicts = true)\n"+defaultSharingLines+"refresh      nothing to update\n"+defaultFilesSection,
 		file, dataDir, sock, port(devURL), file)
 	if out.String() != want {
 		t.Errorf("config with SHIT_DAEMON = %q, want %q", out.String(), want)

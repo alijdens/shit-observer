@@ -1,18 +1,19 @@
 import path from 'node:path';
 
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 
 import { ProtocolVersion } from '../src/protogen/shit/channel/v1/version_pb';
 import { OFFLINE_AFTER_MS } from '../src/viewer/connectionNotice';
-import { shitWith } from './agent';
+import { backgroundWith, shitWith } from './agent';
 import type {} from './app-pairing';
 import { bundle, loadBundle } from './bundle';
-import { comment, pressOverFrame, select } from './comments';
+import { comment, press, pressOverFrame, select, sheetActions } from './comments';
 import { api, launchDaemon, type Daemon } from './daemon';
 import { devOf, pair } from './dev';
 import { LINE } from './line';
 import { freePort, launchRelay, pairThroughRelay, sharePlan } from './relay';
 import { needsRelease, releasedBefore } from './release';
+import { openMore, openShare, shareButton } from './reviewBar';
 
 // The whole loop through a local shit-relay, browser to relay to daemon, as the owner uses the hosted one.
 // Each test has a relay and a daemon of its own, since it stops both.
@@ -255,6 +256,197 @@ test('a released shit’s review whose agent session ended is read-only', async 
   await expect(page.getByRole('status', { name: 'Session ended' })).toHaveText(/^The agent session ended, so this review is read-only\./);
   await select(page, 'Redis', false);
   await expect(page.getByRole('button', { name: 'Comment', exact: true })).toHaveCount(0);
+});
+
+// The release that brought sharing a review.
+const SHARING = '1.4.0';
+// How often a guest's page that waits asks whether the owner answered (Join.tsx).
+const JOINS_AGAIN_MS = 15_000;
+
+const docHeading = (page: Page) => page.frameLocator('iframe.doc-frame').getByRole('heading', { name: 'Plan' });
+const asks = (page: Page) => page.getByRole('region', { name: 'Asking to join' });
+
+// A browser of somebody else's, with nothing kept in it, at link.
+async function guestAt(browser: Browser, link: string): Promise<Page> {
+  const context = await browser.newContext();
+  cleanup.push(() => context.close());
+  const page = await context.newPage();
+  // Runs in real time, fast-forwarded past the page's wait before it joins again.
+  await page.clock.install();
+  await page.goto(link);
+  return page;
+}
+
+// Asks to join as name, and returns the code the guest's page shows.
+async function askToJoin(guest: Page, name: string): Promise<string> {
+  await expect(guest.getByRole('heading', { name: 'Sam shared a review with you' })).toBeVisible();
+  await guest.getByLabel('Your name').fill(name);
+  await guest.getByRole('button', { name: 'Ask to join' }).click();
+  await expect(guest.getByRole('heading', { name: 'Waiting for Sam' })).toBeVisible();
+  const code = guest.getByLabel('Code');
+  await expect(code).toHaveText(/^[0-9]{4}$/);
+  return (await code.textContent())!;
+}
+
+// The owner answers name, who asks with code: in the bar on a desktop, in the sheet it opens on a phone.
+async function answer(owner: Page, name: string, code: string, given: 'Always let in' | 'Just this once' | 'Deny', isMobile: boolean) {
+  await expect(asks(owner)).toContainText(name);
+  if (isMobile) await press(asks(owner).getByRole('button', { name: `Answer “${name}”` }), isMobile);
+  const where = isMobile ? owner.getByRole('dialog', { name }) : asks(owner);
+  await expect(where).toContainText(code);
+  const button = where.getByRole('button', { name: `${given} “${name}”` });
+  await expect(button).toBeEnabled();
+  await press(button, isMobile);
+  await expect(asks(owner)).toHaveCount(0);
+  await expect(where).toHaveCount(0);
+}
+
+// Shares the review the owner has open, whose name is set, and returns its link.
+async function shareLink(owner: Page, isMobile: boolean): Promise<string> {
+  const dialog = await openShare(owner, isMobile);
+  await dialog.getByRole('button', { name: 'Create link' }).click();
+  const link = await dialog.getByRole('textbox', { name: 'Share link' }).inputValue();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
+  return link;
+}
+
+const ended = (page: Page) => page.getByRole('alert').getByRole('heading', { name: "You can't open this review any more" });
+
+test('the owner shares a review, lets a guest in, answers and sends their comments to the agent, and stops', async ({ page, browser, isMobile }) => {
+  needsRelease(SHARING);
+  test.setTimeout(90_000);
+  const { daemon, review } = await planThroughRelay(page);
+  const origin = new URL(review.link).origin;
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
+
+  let dialog = await openShare(page, isMobile);
+  await dialog.getByRole('textbox', { name: 'Your name' }).fill('Sam');
+  await dialog.getByRole('button', { name: 'Create link' }).click();
+  await dialog.getByRole('button', { name: 'Copy link' }).click();
+  await expect(dialog.getByRole('button', { name: 'Copy link' })).toHaveText('Copied');
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+  expect(link.startsWith(`${origin}${LINE}/join#`)).toBe(true);
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const ana = await guestAt(browser, link);
+  const code = await askToJoin(ana, 'Ana');
+  await answer(page, 'Ana', code, 'Just this once', isMobile);
+  await ana.clock.fastForward(JOINS_AGAIN_MS);
+  await expect(docHeading(ana)).toBeVisible();
+  expect(new URL(ana.url()).pathname).toBe(new URL(review.link).pathname);
+
+  await select(ana, 'Redis', isMobile);
+  await comment(ana, 'Redis', 'Why not Postgres?', isMobile);
+  await select(ana, 'cache', isMobile);
+  await comment(ana, 'cache', 'An hour is too long.', isMobile);
+
+  // The thread on Redis, which a phone opens from the list.
+  const openRedis = async (p: Page) => {
+    if (isMobile) {
+      await press(p.getByRole('button', { name: /^Threads/ }), isMobile);
+      await press(p.getByRole('dialog', { name: 'All threads' }).getByText('Redis', { exact: true }), isMobile);
+    }
+    return p.getByRole('article', { name: 'Thread on “Redis”' });
+  };
+
+  // Nothing of them reaches the agent until the owner sends it.
+  const waits = backgroundWith(daemon.env, 'wait', review.handle);
+  cleanup.push(() => waits.running() && waits.stop());
+  const redis = await openRedis(page);
+  await expect(redis.locator('.comment-author')).toHaveText('Ana Guest');
+  expect(await shitWith(daemon.env, 'threads', review.handle)).not.toContain('Why not Postgres?');
+  expect(waits.running()).toBe(true);
+  await press(redis.getByRole('button', { name: 'Send to the agent' }), isMobile);
+  expect(await waits.printed).toContain('1 new comment from a guest on ');
+  const threads = await shitWith(daemon.env, 'threads', review.handle);
+  expect(threads).toContain('Name they gave: Ana]\n> Why not Postgres?');
+  expect(threads).not.toContain('An hour is too long.');
+
+  if (!isMobile) await redis.getByText('Why not Postgres?').click();
+  await redis.getByRole('textbox', { name: 'Reply' }).fill('It is fast enough here.');
+  await press(sheetActions(page, redis, isMobile).getByRole('button', { name: 'Reply' }), isMobile);
+  const anas = await openRedis(ana);
+  const reply = anas.locator('li.comment', { hasText: 'It is fast enough here.' });
+  await expect(reply.locator('.comment-author')).toHaveText('Sam Owner');
+
+  // The agent reads the owner's reply, so that only what the owner sends next wakes it.
+  expect(await shitWith(daemon.env, 'threads', review.handle)).toContain('It is fast enough here.');
+  const again = backgroundWith(daemon.env, 'wait', review.handle);
+  cleanup.push(() => again.running() && again.stop());
+  // Over the list on a phone, and over the column on a desktop.
+  if (isMobile) {
+    await press(page.getByRole('dialog', { name: 'Thread', exact: true }).getByRole('button', { name: 'Close' }), isMobile);
+    await press(page.getByRole('button', { name: /^Threads/ }), isMobile);
+  }
+  await press(page.getByRole('region', { name: 'Guests’ comments' }).getByRole('button', { name: 'Review and send' }), isMobile);
+  const preview = page.getByRole('dialog', { name: /^Send guest comments/ });
+  await expect(preview).toContainText('An hour is too long.');
+  await expect(preview).not.toContainText('Why not Postgres?');
+  await press(preview.getByRole('button', { name: 'Send 1 comment' }), isMobile);
+  expect(await again.printed).toContain('1 new comment from a guest on ');
+  expect(await shitWith(daemon.env, 'threads', review.handle)).toContain('An hour is too long.');
+
+  dialog = await openShare(page, isMobile);
+  await press(dialog.getByRole('button', { name: 'Stop sharing' }), isMobile);
+  await expect(dialog).toContainText('You stopped sharing.');
+  await expect(ended(ana)).toBeVisible();
+  await expect(docHeading(ana)).toHaveCount(0);
+});
+
+test('someone always let in opens the link of another shared review without asking, and once removed is out of both', async ({ page, browser, isMobile }) => {
+  needsRelease(SHARING);
+  test.setTimeout(90_000);
+  const { daemon, review } = await planThroughRelay(page);
+  const origin = new URL(review.link).origin;
+  await shitWith(daemon.env, 'config', 'set', 'owner.name', 'Sam');
+  const ana = await guestAt(browser, await shareLink(page, isMobile));
+  await answer(page, 'Ana', await askToJoin(ana, 'Ana'), 'Always let in', isMobile);
+  await ana.clock.fastForward(JOINS_AGAIN_MS);
+  await expect(docHeading(ana)).toBeVisible();
+
+  const second = await openPlan(page, daemon, origin, () => ({ 'plan.md': '# Plan\n\nAnother one.\n' }));
+  const other = await ana.context().newPage();
+  await other.goto(await shareLink(page, isMobile));
+  await expect(other.frameLocator('iframe.doc-frame').getByText('Another one.')).toBeVisible();
+  expect(new URL(other.url()).pathname).toBe(new URL(second.link).pathname);
+  await expect(asks(page)).toHaveCount(0);
+
+  const dialog = await openShare(page, isMobile);
+  await expect(dialog).toContainText('Always: any review you share');
+  await press(dialog.getByRole('button', { name: 'Remove Ana' }), isMobile);
+  await expect(ended(other)).toBeVisible();
+  await expect(ended(ana)).toBeVisible();
+});
+
+test('someone the owner denies stays out, and with asking off whoever has the link gets in at once', async ({ page, browser, isMobile }) => {
+  needsRelease(SHARING);
+  test.setTimeout(90_000);
+  const { daemon } = await planThroughRelay(page);
+  await shitWith(daemon.env, 'config', 'set', 'owner.name', 'Sam');
+  const link = await shareLink(page, isMobile);
+  const bo = await guestAt(browser, link);
+  await answer(page, 'Bo', await askToJoin(bo, 'Bo'), 'Deny', isMobile);
+  await bo.clock.fastForward(JOINS_AGAIN_MS);
+  await expect(bo.getByRole('heading', { name: "Sam didn't let you in" })).toBeVisible();
+
+  await shitWith(daemon.env, 'config', 'set', 'sharing.approve_guests', 'false');
+  const cy = await guestAt(browser, link);
+  await cy.getByLabel('Your name').fill('Cy');
+  await cy.getByRole('button', { name: 'Open the review' }).click();
+  await expect(docHeading(cy)).toBeVisible();
+  await expect(asks(page)).toHaveCount(0);
+  await bo.goto(link);
+  await expect(bo.getByRole('heading', { name: "Sam didn't let you in" })).toBeVisible();
+});
+
+test('with a shit that shares no reviews, the page offers no sharing', async ({ page, isMobile }) => {
+  releasedBefore(SHARING);
+  await planThroughRelay(page);
+  await expect(shareButton(page)).toHaveCount(0);
+  await expect((await openMore(page, isMobile)).getByRole('link', { name: 'Home' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Share this review' })).toHaveCount(0);
 });
 
 // The dev build of a shit one line newer than the relay's (SHIT_NEXT_LINE_BIN, else bin/shit-next-line).

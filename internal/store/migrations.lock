@@ -15,6 +15,15 @@
 00012_review_files.sql 853fe01185d0db6c2802109247ecbbeab7b48f89f1193326a5a2210eb039c2f7
 00013_review_file_real_path.sql b48cce6274d8801bfc358230b8b459d4528c1f61ffd7a82327cd270048007fb5
 00014_passages.sql e8b2dcea4ee4167f270e8a398e2a28ad557f93c76ef5f5dc0b3478a115b0cec1
+00015_shares.sql 6ab9dbb280117201b874ffd6aa51197d14d538b760767c467bc6dcccbb515950
+00016_guest_comments.sql cd53fe4cd42527cfe43648a1ff8995f3234a11b30509bce28b296e1e2d0b9630
+
+CREATE TABLE always_let_in (
+    id         TEXT    PRIMARY KEY CHECK (id GLOB 'always-?*'),
+    static_key BLOB    NOT NULL UNIQUE,
+    name       TEXT    NOT NULL,
+    since      INTEGER NOT NULL
+, commented_as TEXT);
 
 CREATE TABLE applied_migrations (
     version      INTEGER PRIMARY KEY,
@@ -22,19 +31,29 @@ CREATE TABLE applied_migrations (
     applied_at   INTEGER NOT NULL
 );
 
-CREATE TABLE comments (
+CREATE TABLE "comments" (
     id                 INTEGER PRIMARY KEY,
     thread_id          INTEGER NOT NULL REFERENCES threads (id) ON DELETE CASCADE,
-    author             TEXT    NOT NULL CHECK (author IN ('owner', 'agent', 'device')),
+    author             TEXT    NOT NULL CHECK (author IN ('owner', 'agent', 'device', 'guest')),
     body               TEXT    NOT NULL,
     created_at         INTEGER NOT NULL,
     picked_up_at       INTEGER,
     device_id          TEXT,
     device_description TEXT,
+    guest_id           TEXT REFERENCES guests (id) ON DELETE SET NULL,
+    guest_name         TEXT,
+    sent_at            INTEGER,
+    sent_by            TEXT CHECK (sent_by IN ('owner', 'arrival')),
     CHECK (author != 'agent' OR picked_up_at IS NULL),
     CHECK ((author = 'device') = (device_id IS NOT NULL)),
-    CHECK ((device_id IS NULL) = (device_description IS NULL))
+    CHECK ((device_id IS NULL) = (device_description IS NULL)),
+    CHECK ((author = 'guest') = (guest_name IS NOT NULL)),
+    CHECK (author = 'guest' OR (guest_id IS NULL AND sent_at IS NULL)),
+    CHECK ((sent_at IS NULL) = (sent_by IS NULL)),
+    CHECK (author != 'guest' OR picked_up_at IS NULL OR sent_at IS NOT NULL)
 );
+
+CREATE INDEX comments_guest_id ON comments (guest_id);
 
 CREATE INDEX comments_thread_id ON comments (thread_id);
 
@@ -85,6 +104,38 @@ CREATE TABLE goose_db_version (
 		is_applied INTEGER NOT NULL,
 		tstamp TIMESTAMP DEFAULT (datetime('now'))
 	);
+
+CREATE TABLE guest_deliveries (
+    seq         INTEGER PRIMARY KEY,
+    sender      BLOB    NOT NULL,
+    delivery_id TEXT    NOT NULL,
+    reply       BLOB,
+    UNIQUE (sender, delivery_id)
+);
+
+CREATE INDEX guest_deliveries_sender ON guest_deliveries (sender, seq);
+
+CREATE TABLE guests (
+    id         TEXT    PRIMARY KEY CHECK (id GLOB 'ask-?*'),
+    review_id  INTEGER NOT NULL REFERENCES shares (review_id) ON DELETE CASCADE,
+    static_key BLOB    NOT NULL,
+    name       TEXT    NOT NULL,
+    standing   TEXT    NOT NULL CHECK (standing IN ('waiting', 'in', 'denied')),
+    code       TEXT    NOT NULL,
+    asked_at   INTEGER NOT NULL,
+    let_in_at  INTEGER,
+    UNIQUE (review_id, static_key),
+    UNIQUE (review_id, code),
+    CHECK ((let_in_at IS NOT NULL) = (standing = 'in'))
+);
+
+CREATE TRIGGER guest_deliveries_go_with_the_guest AFTER DELETE ON guests
+WHEN NOT EXISTS (SELECT 1 FROM guests WHERE static_key = OLD.static_key)
+BEGIN
+    DELETE FROM guest_deliveries WHERE sender = OLD.static_key;
+END;
+
+CREATE INDEX guests_static_key ON guests (static_key);
 
 CREATE TABLE handled_deliveries (
     sender      BLOB    NOT NULL,
@@ -177,6 +228,14 @@ CREATE TABLE reviews (
 CREATE INDEX reviews_last_used_at ON reviews (last_used_at);
 
 CREATE INDEX reviews_session_label ON reviews (session_label) WHERE session_label IS NOT NULL;
+
+CREATE TABLE shares (
+    review_id   INTEGER PRIMARY KEY REFERENCES reviews (id) ON DELETE CASCADE,
+    secret      BLOB    NOT NULL,
+    link_id     BLOB    NOT NULL UNIQUE,
+    created_at  INTEGER NOT NULL,
+    doc_version INTEGER NOT NULL
+);
 
 CREATE TABLE sqlite_sequence(name,seq);
 

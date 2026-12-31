@@ -8,10 +8,13 @@ import { declared, type Client } from './client';
 export const GetSettings = declared(AppService.method.getSettings);
 export const SetSetting = declared(AppService.method.setSetting);
 
-export type SettingValue = boolean;
+export type SettingValue = boolean | string;
 
 // Whether the agent merges an edit conflict, or the owner settles it by hand.
 export const AGENT_MERGES_CONFLICTS = 'edits.agent_merges_conflicts';
+
+// The owner's name, shown to the guests of the reviews they share.
+export const OWNER_NAME = 'owner.name';
 
 export interface Setting {
   name: string;
@@ -26,7 +29,13 @@ export interface BrowserSettings {
 }
 
 export function settingValue(m: SettingValueMessage | undefined): SettingValue | undefined {
-  return m?.kind.case === 'boolValue' ? m.kind.value : undefined;
+  switch (m?.kind.case) {
+    case 'boolValue':
+    case 'stringValue':
+      return m.kind.value;
+    default:
+      return undefined;
+  }
 }
 
 export async function getSettings(client: Client): Promise<Setting[]> {
@@ -35,7 +44,11 @@ export async function getSettings(client: Client): Promise<Setting[]> {
 }
 
 // Rejects with a RequestError, UNKNOWN_SETTING for a name a browser may not change and WRONG_SETTING_TYPE
-// for a value of another type than the setting's, or NotConnectedError, as any query.
+// for a value of another type than the setting's, FAILED_PRECONDITION for one it can't take, whose message says
+// why to the owner, or NotConnectedError, as any query.
 export async function setSetting(client: Client, name: string, value: SettingValue): Promise<void> {
-  await client.request(SetSetting, { name, value: { kind: { case: 'boolValue', value } } });
+  await client.request(SetSetting, {
+    name,
+    value: { kind: typeof value === 'string' ? { case: 'stringValue', value } : { case: 'boolValue', value } },
+  });
 }

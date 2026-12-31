@@ -946,6 +946,33 @@ func TestFailedApprovalLeavesTheOfferOpen(t *testing.T) {
 	told(t, c.session, &channelv1.PairingApproved{})
 }
 
+// What follows from a browser being paired is stored with the pairing, or neither is.
+func TestApprovalPairsInOneTransactionWithWhatFollows(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t)
+	o, l := f.offer(t)
+	c := f.open(t, f.browser(t, l), o, l)
+	undone := errors.New("undone")
+	f.svc.OnPaired(func(context.Context, store.PairedBrowser) error { return undone })
+	if _, err := f.svc.Approve(ctx, ByCode(c.code)); !errors.Is(err, undone) {
+		t.Fatalf("Approve = %v, want the error of what follows", err)
+	}
+	if bs, err := f.st.PairedBrowsers(ctx); err != nil || len(bs) != 0 {
+		t.Errorf("paired browsers = %+v, %v; want none", bs, err)
+	}
+
+	var told store.PairedBrowser
+	f.svc.OnPaired(func(ctx context.Context, b store.PairedBrowser) error {
+		told = b
+		// In the pairing's transaction, so it reads what isn't committed yet.
+		_, err := f.st.PairedBrowser(ctx, b.StaticKey)
+		return err
+	})
+	if b, err := f.svc.Approve(ctx, ByCode(c.code)); err != nil || told.ID != b.ID {
+		t.Errorf("Approve = %+v, %v, telling of %+v; want the browser paired", b, err, told)
+	}
+}
+
 func TestPairingStandsWhenTheConnectionDrops(t *testing.T) {
 	f := newFixture(t)
 	o, l := f.offer(t)

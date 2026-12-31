@@ -45,8 +45,17 @@ func (s *Service) Threads(ctx context.Context, handle string) ([]Thread, error) 
 // quote or text, or a version the doc doesn't have, with a *Refusal, a quote found neither way or a
 // thread past the review's bounds with an *Unmet.
 func (s *Service) CreateThread(ctx context.Context, handle string, a store.Anchor, text string) (Thread, error) {
-	return s.newThread(ctx, handle, func(context.Context, *store.Store) (store.ReviewFile, error) { return sharedDoc, nil }, a, text)
+	return s.newThread(ctx, handle, onSharedDoc, a, nil, text)
 }
+
+// CreateGuestThread is CreateThread with the first comment of guest from, which waits for the owner to send it
+// unless guests' comments go to the agent on arrival. It takes a passage only from the versions the share gives guests: an earlier one is refused as a quote that
+// isn't found is.
+func (s *Service) CreateGuestThread(ctx context.Context, handle string, a store.Anchor, from store.GuestRef, text string) (Thread, error) {
+	return s.newThread(ctx, handle, onSharedDoc, a, &from, text)
+}
+
+func onSharedDoc(context.Context, *store.Store) (store.ReviewFile, error) { return sharedDoc, nil }
 
 // CreateFileThread is CreateThread on the file of the review at path, as OpenFile answered it, other than
 // the shared doc. It refuses a path the review holds no such file at with a *Refusal.
@@ -60,11 +69,12 @@ func (s *Service) CreateFileThread(ctx context.Context, handle, path string, a s
 			return f, &Refusal{fmt.Errorf("the review holds no file %q", path)}
 		}
 		return f, err
-	}, a, text)
+	}, a, nil, text)
 }
 
-// newThread is CreateThread on the file of the review file finds, in the thread's transaction.
-func (s *Service) newThread(ctx context.Context, handle string, file func(context.Context, *store.Store) (store.ReviewFile, error), a store.Anchor, text string) (Thread, error) {
+// newThread is CreateThread on the file of the review file finds, in the thread's transaction, or
+// CreateGuestThread when from isn't nil.
+func (s *Service) newThread(ctx context.Context, handle string, file func(context.Context, *store.Store) (store.ReviewFile, error), a store.Anchor, from *store.GuestRef, text string) (Thread, error) {
 	if a.Quote == "" {
 		return Thread{}, &Refusal{errors.New("a thread needs a quote of its passage")}
 	}
@@ -73,12 +83,26 @@ func (s *Service) newThread(ctx context.Context, handle string, file func(contex
 	}
 	var out Thread
 	err := s.change(ctx, func(ctx context.Context, st *store.Store) error {
-		// anchorIn keeps the quote, so the bounds can be checked before it searches for one.
+		// A guest's is checked with its name, by guestMayAdd.
+		if from == nil {
+			if err := noShareLinkFrom(ctx, st, store.Owner, text); err != nil {
+				return err
+			}
+		}
 		f, err := file(ctx, st)
 		if err != nil {
 			return err
 		}
-		if err := s.bounds.room(ctx, st, handle, addition{newThread: true, text: text, quote: a.Quote, boundQuote: true}); err != nil {
+		// anchorIn keeps the quote, so the bounds can be checked before it searches for one.
+		add := addition{newThread: true, text: text, quote: a.Quote, boundQuote: true}
+		if from != nil {
+			if err := s.guestMayAdd(ctx, st, handle, *from, add); err != nil {
+				return err
+			}
+			if err := sinceShared(ctx, st, handle, a); err != nil {
+				return err
+			}
+		} else if err := s.bounds.room(ctx, st, handle, add); err != nil {
 			return err
 		}
 		v, err := anchorVersion(ctx, st, handle, f.Ordinal, a)
@@ -89,7 +113,14 @@ func (s *Service) newThread(ctx context.Context, handle string, file func(contex
 		if err != nil {
 			return err
 		}
-		th, err := st.CreateThread(ctx, handle, f.Ordinal, a, store.Owner, text)
+		var th store.Thread
+		if from != nil {
+			if th, err = st.CreateGuestThread(ctx, handle, f.Ordinal, a, *from, text); err == nil {
+				err = s.arrived(ctx, st, handle, &th.Comments[0])
+			}
+		} else {
+			th, err = st.CreateThread(ctx, handle, f.Ordinal, a, store.Owner, text)
+		}
 		if err != nil {
 			return err
 		}
@@ -97,6 +128,26 @@ func (s *Service) newThread(ctx context.Context, handle string, file func(contex
 		return err
 	})
 	return out, err
+}
+
+// guestMayAdd refuses with an *Unmet what guest from would add to the review past the guests' bounds, or that
+// holds a share link, in its text or in the name.
+func (s *Service) guestMayAdd(ctx context.Context, st *store.Store, handle string, from store.GuestRef, add addition) error {
+	// Apart, so that neither ends what the other starts.
+	if err := noShareLinkFrom(ctx, st, store.GuestAuthor, from.Name+"\n"+add.text); err != nil {
+		return err
+	}
+	return s.bounds.guestRoom(ctx, st, handle, from.Name, add)
+}
+
+// sinceShared refuses a guest's passage from a version before the one the review was shared at: the owner may
+// have taken out of the doc what isn't for guests before sharing it.
+func sinceShared(ctx context.Context, st *store.Store, handle string, a store.Anchor) error {
+	sh, err := st.Share(ctx, handle)
+	if err == nil && a.Version < sh.DocVersion {
+		return passageNotFound(a.Version)
+	}
+	return err
 }
 
 // anchorVersion is the version of file a was made on, refusing one the file doesn't have, such as another
@@ -182,6 +233,9 @@ func (s *Service) ReportRenderProblem(ctx context.Context, handle string, a stor
 	}
 	var out Report
 	err := s.change(ctx, func(ctx context.Context, st *store.Store) error {
+		if err := noShareLinkFrom(ctx, st, store.Owner, report); err != nil {
+			return err
+		}
 		v, err := anchorVersion(ctx, st, handle, store.SharedDoc, a)
 		if err != nil {
 			return err
@@ -229,6 +283,9 @@ func (s *Service) AddComment(ctx context.Context, handle string, thread int64, a
 	}
 	var c store.Comment
 	err := s.change(ctx, func(ctx context.Context, st *store.Store) error {
+		if err := noShareLinkFrom(ctx, st, author, text); err != nil {
+			return err
+		}
 		if author != store.Agent {
 			if err := s.bounds.room(ctx, st, handle, addition{thread: thread, text: text}); err != nil {
 				return err
@@ -242,6 +299,50 @@ func (s *Service) AddComment(ctx context.Context, handle string, thread int64, a
 			s.active(ctx, st, Activity{Handle: handle, Thread: thread, Text: text})
 		}
 		return s.emit(ctx, st, handle, &appv1.CommentAdded{Comment: commentMessage(c), Passages: passageMessages(passages)}, nil)
+	})
+	return c, err
+}
+
+// arrived sends c, a guest's comment just stored in the transaction ctx carries, to the agent when the owner has
+// them sent on arrival.
+func (s *Service) arrived(ctx context.Context, st *store.Store, handle string, c *store.Comment) error {
+	if !s.sendsOnArrival() {
+		return nil
+	}
+	if _, err := st.SendGuestComment(ctx, handle, c.ID, store.SentOnArrival); err != nil {
+		return err
+	}
+	c.SentAt, c.SentBy = c.CreatedAt, store.SentOnArrival
+	return nil
+}
+
+// AddGuestComment adds the comment of guest from, which waits for the owner to send it unless guests' comments go
+// to the agent on arrival, to a thread of the review, and emits CommentAdded. It returns store.ErrNotFound for a
+// thread guests don't get, and refuses an empty text with a *Refusal and a comment past the guests' bounds with
+// an *Unmet.
+func (s *Service) AddGuestComment(ctx context.Context, handle string, thread int64, from store.GuestRef, text string) (store.Comment, error) {
+	if text == "" {
+		return store.Comment{}, &Refusal{errors.New("a comment needs text")}
+	}
+	var c store.Comment
+	err := s.change(ctx, func(ctx context.Context, st *store.Store) error {
+		th, err := st.Thread(ctx, handle, thread)
+		if err != nil {
+			return err
+		}
+		if !guestsGet(th) {
+			return store.ErrNotFound
+		}
+		if err := s.guestMayAdd(ctx, st, handle, from, addition{thread: thread, text: text}); err != nil {
+			return err
+		}
+		if c, err = st.AddGuestComment(ctx, handle, thread, from, text); err != nil {
+			return err
+		}
+		if err := s.arrived(ctx, st, handle, &c); err != nil {
+			return err
+		}
+		return s.emit(ctx, st, handle, &appv1.CommentAdded{Comment: commentMessage(c)}, nil)
 	})
 	return c, err
 }
@@ -307,10 +408,10 @@ func (s *Service) updateThread(ctx context.Context, handle string, id int64, upd
 	return out, err
 }
 
-// MarkPickedUp records that the review's agent picked up the given owner or device comments and
+// MarkPickedUp records that the review's agent picked up the given owner, device or sent guest comments and
 // edit-conflict threads, and emits CommentPickedUp with those it hadn't before, which it returns.
 // Ids of other reviews' comments and threads, agent comments,
-// threads of other kinds and unknown ids are ignored.
+// waiting ones, threads of other kinds and unknown ids are ignored.
 func (s *Service) MarkPickedUp(ctx context.Context, handle string, comments, conflicts []int64) (markedComments, markedConflicts []int64, err error) {
 	err = s.change(ctx, func(ctx context.Context, st *store.Store) error {
 		var err error
@@ -528,7 +629,11 @@ func anchorIn(content string, a store.Anchor) (store.Anchor, error) {
 		r := placement.RangeOf(content, i, i+len(a.Quote))
 		return store.Anchor{Version: a.Version, Start: int64(r.Start), End: int64(r.End), Quote: a.Quote}, nil
 	}
-	return store.Anchor{}, &Unmet{fmt.Errorf("The passage wasn't found in version %d of the doc", a.Version)}
+	return store.Anchor{}, passageNotFound(a.Version)
+}
+
+func passageNotFound(version int64) error {
+	return &Unmet{fmt.Errorf("The passage wasn't found in version %d of the doc", version)}
 }
 
 // texts reads the versions of a file of a review as text for placing threads, each once.
@@ -555,9 +660,15 @@ func (t *texts) get(ctx context.Context, version int64) (string, error) {
 	return t.m[version], nil
 }
 
-// threads lists the threads on a file of the review, within a transaction ctx carries.
+// threads lists the threads on a file of the review, within a transaction ctx carries, and records that the
+// review was used.
 func threads(ctx context.Context, st *store.Store, handle string, file int64) ([]Thread, error) {
-	ths, err := st.Threads(ctx, handle, file)
+	return threadsBy(ctx, st, handle, file, st.Threads)
+}
+
+// threadsBy is threads, reading them with list, which decides whether that is a use of the review.
+func threadsBy(ctx context.Context, st *store.Store, handle string, file int64, list listThreads) ([]Thread, error) {
+	ths, err := list(ctx, handle, file)
 	if err != nil {
 		return nil, err
 	}
@@ -574,6 +685,9 @@ func threads(ctx context.Context, st *store.Store, handle string, file int64) ([
 	}
 	return out, nil
 }
+
+// listThreads is store.Store's Threads or PeekThreads.
+type listThreads func(ctx context.Context, handle string, file int64) ([]store.Thread, error)
 
 // placed is th with its placement in its file's latest version.
 func placed(ctx context.Context, st *store.Store, handle string, th store.Thread) (Thread, error) {
@@ -656,8 +770,11 @@ func commentMessage(c store.Comment) *appv1.Comment {
 		CreatedAt: timestamppb.New(c.CreatedAt),
 		PickedUp:  !c.PickedUpAt.IsZero(),
 	}
-	if c.Author == store.Device {
+	switch c.Author {
+	case store.Device:
 		m.Device = deviceMessage(c.Device)
+	case store.GuestAuthor:
+		m.GuestName, m.Waiting = c.Guest.Name, c.Waiting()
 	}
 	return m
 }
@@ -667,9 +784,10 @@ func deviceMessage(d store.DeviceRef) *appv1.Device {
 }
 
 var authors = map[store.Author]appv1.Author{
-	store.Owner:  appv1.Author_AUTHOR_OWNER,
-	store.Agent:  appv1.Author_AUTHOR_AGENT,
-	store.Device: appv1.Author_AUTHOR_DEVICE,
+	store.Owner:       appv1.Author_AUTHOR_OWNER,
+	store.Agent:       appv1.Author_AUTHOR_AGENT,
+	store.Device:      appv1.Author_AUTHOR_DEVICE,
+	store.GuestAuthor: appv1.Author_AUTHOR_GUEST,
 }
 
 var threadKinds = map[store.ThreadKind]appv1.ThreadKind{

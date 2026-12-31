@@ -7,9 +7,9 @@ import { build, type Rollup } from 'vite';
 import { buildId } from '../vite.config';
 import { LINE } from './line';
 
-// The scripts for the page that talk to the daemon. The global setup bundles each once for the run
+// The scripts the tests run in the page. The global setup bundles each once for the run
 // (bundlePages): a file's tests are spread over the workers, and each worker would bundle its own.
-const PAGES = ['app-pairing.ts', 'channel-page.ts', 'frame-page.tsx', 'reviews-page.ts'] as const;
+const PAGES = ['app-pairing.ts', 'channel-page.ts', 'frame-page.tsx', 'reviews-page.ts', 'shared-review-page.tsx'] as const;
 
 // Bundles every page script into dir, which SHIT_E2E_PAGES names for the workers.
 export async function bundlePages(dir: string): Promise<void> {

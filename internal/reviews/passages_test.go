@@ -270,7 +270,7 @@ func TestPassagesBelongToTheirReview(t *testing.T) {
 	if _, err := h.svc.AgentThreads(ctx, a.Handle, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.svc.Finish(ctx, a.Handle); err != nil {
+	if err := h.svc.Finish(ctx, a.Handle, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.st.Passage(ctx, a.Handle, inA.ID); !errors.Is(err, store.ErrNotFound) {

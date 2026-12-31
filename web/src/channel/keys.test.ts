@@ -10,9 +10,12 @@ import { concat } from './bytes';
 import {
   browserKey,
   exportPublicKey,
+  forgetGuestOf,
   generateECDHKey,
+  guestOf,
   instanceId,
   isInstanceId,
+  keepGuestOf,
   pinInstance,
   pinnedInstance,
 } from './keys';
@@ -104,6 +107,41 @@ describe('pinned instances', () => {
     });
     expect(await pinnedInstance('pinned')).toBeUndefined();
     expect(await exportPublicKey((await browserKey()).publicKey)).toEqual(await exportPublicKey(pair.publicKey));
+  });
+});
+
+describe('the instances this browser is a guest of', () => {
+  const laptop = { key: new Uint8Array(65).fill(4), name: 'laptop' };
+  const shared = new Uint8Array(65).fill(5);
+
+  it('are kept by id beside the pairings, and one is forgotten without the others', async () => {
+    const [laptopId, sharedId] = [await instanceId(laptop.key), await instanceId(shared)];
+    await pinInstance(laptop);
+    await keepGuestOf(laptop.key);
+    await keepGuestOf(shared);
+    expect(await guestOf(sharedId)).toEqual({ key: shared });
+    await forgetGuestOf(laptopId);
+    expect(await guestOf(laptopId)).toBeUndefined();
+    expect(await guestOf(sharedId)).toEqual({ key: shared });
+    expect(await pinnedInstance(laptopId)).toEqual(laptop);
+    expect(await pinnedInstance(sharedId)).toBeUndefined();
+  });
+
+  it('leave the keys’ store as an older line’s app opens it, which would take a record there for a pairing', async () => {
+    await browserKey();
+    await keepGuestOf(shared);
+    // The version every app since 1.0.0 opens it at.
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open('shit-browser', 2);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    const ids = await new Promise<IDBValidKey[]>((resolve) => {
+      const req = db.transaction('instances').objectStore('instances').getAllKeys();
+      req.onsuccess = () => resolve(req.result);
+    });
+    db.close();
+    expect(ids).toEqual([]);
   });
 });
 

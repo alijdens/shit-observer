@@ -26,6 +26,14 @@ it.each([
   expect(banner).not.toHaveTextContent('shit daemon status');
 });
 
+it('sends a guest to check nothing on a computer that isn’t theirs', () => {
+  render(<ConnectionBanner notice="instance-offline" cached guest />);
+  fireEvent.click(details());
+  const banner = screen.getByRole('status', { name: 'Viewing the offline version' });
+  expect(banner).toHaveTextContent('It may be asleep or offline.');
+  expect(banner).not.toHaveTextContent(/On that computer|shit daemon status/);
+});
+
 it('says, expanded over a cached review, that it updates once shit is back and comments written meanwhile are sent then', () => {
   render(<ConnectionBanner notice="instance-offline" cached />);
   fireEvent.click(details());

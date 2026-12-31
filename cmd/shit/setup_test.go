@@ -71,7 +71,9 @@ func newSetupEnv(t *testing.T, shitBin string, withClaude bool) setupEnv {
 	}
 	e.env = socketEnv(t)
 	e.env = append(e.env, "XDG_STATE_HOME="+filepath.Join(filepath.Dir(envValue(e.env, "XDG_DATA_HOME")), "state"),
-		"PATH="+e.bin+":/usr/bin:/bin", "FAKE_CLAUDE="+e.claude, "SHIT_TEST_MAIN=1", "SHIT_DAEMON=")
+		"PATH="+e.bin+":/usr/bin:/bin", "FAKE_CLAUDE="+e.claude, "SHIT_TEST_MAIN=1", "SHIT_DAEMON=",
+		// Setup takes the owner's name from git, never the developer's.
+		"GIT_CONFIG_GLOBAL="+os.DevNull)
 	stop := e
 	t.Cleanup(func() {
 		if _, stderr, err := stop.run(t, "", "daemon", "stop"); err != nil {
@@ -786,7 +788,7 @@ func TestSetupEnterSavesTheHostedRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if _, err := chooseRelay(context.Background(), &out, c, "claude-code", ""); err != nil {
+	if _, _, err := chooseRelay(context.Background(), &out, c, "claude-code", ""); err != nil {
 		t.Fatalf("chooseRelay: %v\n%s", err, &out)
 	}
 	if got, _ := os.ReadFile(file); string(got) != want {
@@ -822,7 +824,7 @@ func TestSetupAsksOnATerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if _, err := chooseRelay(context.Background(), &out, c, "claude-code", ""); err != nil {
+	if _, _, err := chooseRelay(context.Background(), &out, c, "claude-code", ""); err != nil {
 		t.Fatalf("chooseRelay: %v\n%s", err, &out)
 	}
 	for _, want := range []string{"app.shit.observer", "phone", "remote machine", "ciphertext", "this machine only", "Type hosted or none.", "Saved relay = \"none\""} {

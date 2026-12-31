@@ -6,9 +6,13 @@ import { BrowserRouter, MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { App } from './App';
-import { instanceId, pinInstance } from './channel/keys';
+import { source } from './channel/bytes';
+import { exportPublicKey, generateECDHKey, instanceId, keepGuestOf, pinInstance } from './channel/keys';
+import type { Transport } from './channel/session';
+import { answerNotPaired, pipe } from './channel/testing';
 import { AFTER_PAIRING, catchInstallOffer } from './install';
 import { offerInstall, onDevice } from './installTesting';
+import { SHOW_WHO_ASKS } from './appPages';
 import { OPEN_PAGE } from './push/payload';
 import { takeReview } from './reviewToOpen';
 import { raiseVersion } from './storeTesting';
@@ -25,6 +29,31 @@ function renderAt(path: string, state?: unknown) {
       <App />
     </MemoryRouter>,
   );
+}
+
+// A WebSocket whose other end is answer's.
+function socketTo(answer: (t: Transport) => unknown) {
+  return class extends EventTarget {
+    private readonly end: Transport;
+    constructor() {
+      super();
+      const [browserEnd, instanceEnd] = pipe();
+      this.end = browserEnd;
+      void (async () => {
+        // Once the opener listens.
+        await Promise.resolve();
+        this.dispatchEvent(new Event('open'));
+        for (;;) this.dispatchEvent(new MessageEvent('message', { data: source(await browserEnd.receive()).buffer }));
+      })().catch(() => this.dispatchEvent(new CloseEvent('close', { code: 1000 })));
+      void answer(instanceEnd);
+    }
+    send(frame: Uint8Array) {
+      void this.end.send(frame);
+    }
+    close() {
+      this.end.close();
+    }
+  };
 }
 
 describe('App', () => {
@@ -46,6 +75,29 @@ describe('App', () => {
     renderAt(`/i/${await instanceId(laptop.key)}/r/abc123`);
     expect(await screen.findByText('Opening the review…')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('opens a review for a browser that is only a guest of its instance', async () => {
+    await keepGuestOf(laptop.key);
+    renderAt(`/i/${await instanceId(laptop.key)}/r/abc123`);
+    expect(await screen.findByText('Opening the review…')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('tells a guest whose pairing with the instance ended that its access did, not to pair', async () => {
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const instance = await generateECDHKey();
+    const key = await exportPublicKey(instance.publicKey);
+    await pinInstance({ key, name: 'laptop' });
+    await keepGuestOf(key);
+    vi.stubGlobal('WebSocket', socketTo((t) => answerNotPaired(t, instance)));
+    renderAt(`/i/${await instanceId(key)}/r/abc123`);
+    expect(await screen.findByRole('alert')).toHaveTextContent("You can't open this review any more");
+  });
+
+  it('shows the page a share link opens at /join', async () => {
+    renderAt('/join');
+    expect(await screen.findByRole('heading', { name: "This link doesn't work any more" })).toBeInTheDocument();
   });
 
   it('says to reload, or update shit, in place of a review when a newer app changed the keys', async () => {
@@ -129,6 +181,13 @@ describe('App', () => {
     const post = (page: string) => act(() => void container.dispatchEvent(new MessageEvent('message', { data: { type: OPEN_PAGE, page } })));
     const entry = () => [window.location.pathname + window.location.search + window.location.hash, window.history.length, (window.history.state as { usr?: unknown }).usr];
 
+    // Nothing to open in it, as when someone asks to join: it stays where the owner is.
+    const showWhoAsks = vi.fn();
+    window.addEventListener(SHOW_WHO_ASKS, showWhoAsks);
+    onTestFinished(() => window.removeEventListener(SHOW_WHO_ASKS, showWhoAsks));
+    post('/nope');
+    expect(entry()).toEqual(['/nope?comment=1#file=docs%2Fnotes.md', length, { cameFrom }]);
+    expect(showWhoAsks).toHaveBeenCalledOnce();
     post('/nope?thread=7');
     expect(entry()).toEqual(['/nope?thread=7', length, { from: '?comment=1#file=docs%2Fnotes.md', cameFrom }]);
     post('/nope?thread=7');

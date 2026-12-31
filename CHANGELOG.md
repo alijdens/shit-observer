@@ -2,6 +2,37 @@
 
 What each release of `shit` changed for the people who run it, newest first. Install or update with `curl -fsSL https://shit.observer/install.sh | sh`, or `shit update`.
 
+## 1.4.0
+
+You can share a review with other people:
+
+- **Share**, in the review's bar (on a phone, in ⋯), makes a link to that review. Whoever opens it reads the doc and comments in their browser, with nothing to install and no account.
+- You let each person in. Whoever opens the link types a name and asks to join, and you answer on the review page: Always let in (any review you share, each with its own link), Just this once (this review only) or Deny. Their page and yours show the same code, so you can ask them for it to check who it is, since the name is only what they typed. When the review isn't on your screen, you get a notification that someone asks, if you turned notifications on.
+- Guests read the doc as it changes, its images and all its comments, and comment and reply under their name. They can't edit the doc, resolve threads, or see its history, your other files or your other reviews.
+- What guests write waits for you: the agent gets a comment of theirs only once you send it, one by one or several from a preview, marked as a guest's.
+- Remove puts someone out at once, and Stop sharing ends the link and everyone's access. The comments stay. Unpairing a browser stops sharing every review.
+- Finishing a review with guests' comments you haven't sent is refused, and the agent asks you first. `shit finish --discard-guest-comments` finishes it anyway.
+- It needs a server, the hosted one or your own, which has to be updated to 1.4.0 too.
+
+New settings, which `shit help config` explains:
+
+- `owner.name` is your name as guests see it, used only in the reviews you share. `shit setup` takes the one git has or asks for it, and you can change it in the Share dialog.
+- `sharing.approve_guests = false` lets in whoever has a review's link, without asking you. It's on by default, and only the terminal changes it.
+- `sharing.send_guest_comments = true` sends guests' comments to the agent as they arrive, with nobody checking them first. It's off by default, and only the terminal changes it.
+
+Docs with many threads, on a desktop:
+
+- When the threads don't all fit beside the doc, those near what you are reading and those with unread replies keep their cards, chosen again as you scroll. The others collapse to circles.
+- Resting the mouse on a highlighted passage points out its thread, and resting it on a thread points out its passage. If the thread is collapsed, its card comes out beside the passage.
+
+The browser's tab says the doc's title instead of "S.H.I.T.", so you can tell several open reviews apart.
+
+Fixed:
+
+- On a desktop, an open review no longer goes blank now and then as dozens of threads arrive one right after another.
+- An open review no longer redraws for each of the comments an agent leaves in one go: the first shows at once, and the rest together, at most twice a second.
+- Tapping "A new version is ready" works after a hard reload too. It did nothing when another tab was open.
+
 ## 1.3.2
 
 Reading long threads on a desktop:

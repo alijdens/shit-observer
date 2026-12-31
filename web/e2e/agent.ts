@@ -33,7 +33,12 @@ export interface Background {
 
 // Starts an agent command in the background, as a harness runs `shit wait`.
 export function background(...args: string[]): Background {
-  const p = spawn(bin, args, { env: env(), stdio: ['ignore', 'pipe', 'pipe'] });
+  return backgroundWith(env(), ...args);
+}
+
+// Starts an agent command in the background against the daemon env points at (Daemon.env).
+export function backgroundWith(env: NodeJS.ProcessEnv, ...args: string[]): Background {
+  const p = spawn(bin, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
   let stderr = '';
   p.stdout.on('data', (chunk) => (stdout += chunk));

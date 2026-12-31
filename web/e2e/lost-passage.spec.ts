@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { bundle } from './bundle';
 import { openThread, press, wordAt } from './comments';
 import { diagramReported, watchDiagrams } from './diagrams';
-import { agentThread, forgetPoint, heard, marked, marks, openReview, pulses, scrollCard, spec, still, watchMarks } from './passages';
+import { agentThread, allCame, forgetPoint, heard, marked, marks, openReview, pulses, scrollCard, spec, still, watchMarks } from './passages';
 
 // Going from the open thread to where its passage was, once the agent removed it, on a desktop and a phone.
 
@@ -40,8 +40,8 @@ const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
 async function openLost(page: Page, isMobile: boolean, { source = spec, replies = 6, point = true, gone = GONE } = {}) {
   const review = await openReview(page, code, work, source);
   const id = await agentThread(review, 'expires', replies);
+  await allCame(page, isMobile, replies + 1);
   const marker = page.getByRole('button', { name: /^Thread,/ });
-  if (isMobile) await expect(marker).toHaveCount(1);
   const last = replies ? `Reply ${replies} on expires, line 5.` : 'About expires';
   if (!isMobile) await expect(threadOf(page, isMobile)).toBeVisible();
   await openThread(page, () => (isMobile ? marker.tap() : threadOf(page, isMobile).locator('li.comment').first().click()));

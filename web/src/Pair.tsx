@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, Navigate, useLocation } from 'react-router';
 
 import { offlineCause, type OfflineCause } from './api/connection';
 import { BusyText } from './BusyText';
-import { browserKey, instanceId, pinInstance } from './channel/keys';
+import { Card, CopyCode } from './Card';
+import { browserKey, forgetGuestOf, instanceId, pinInstance } from './channel/keys';
 import { initiatePairing, InvalidPairingLinkError, pairingOutcome, parsePairingFragment, type Pairing } from './channel/pairing';
 import {
   InstanceOfflineError,
@@ -166,6 +167,9 @@ function PairLink({
       }
       switch (outcome.kind) {
         case 'approved': {
+          // A guest that paired is the owner's browser from now on. A browser that doesn't hear of its approval
+          // learns it from the review (viewer/ReviewPage.tsx).
+          await forgetGuestOf(id).catch((err: unknown) => console.error('forgetting that this browser was a guest failed', err));
           const remembered = takeReview(id);
           return update({
             kind: 'approved',
@@ -354,55 +358,22 @@ export function PairCard({
   children: ReactNode;
 }) {
   return (
-    <div className={tone ? `pair-card ${tone}` : 'pair-card'}>
-      <section role={role}>
-        <h1>{title}</h1>
-        {children}
-      </section>
-      <div className="pair-about">
-        <p>S.H.I.T. is for reviewing what your coding agent writes, in your browser.</p>
-        <p>
-          Pairing lets this browser read and comment on the reviews of the <code>shit</code> where your agent runs, and
-          nothing else.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-// The code, which copies itself when tapped, for the owner to type or tell where the agent runs. Where
-// the clipboard refuses (no permission, an insecure origin) it selects the code to copy by hand instead.
-function CopyCode({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false);
-  const text = useRef<HTMLSpanElement>(null);
-  const reset = useRef<number>(undefined);
-  useEffect(() => () => clearTimeout(reset.current), []);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(code);
-    } catch {
-      getSelection()?.selectAllChildren(text.current!);
-      return;
-    }
-    setCopied(true);
-    clearTimeout(reset.current);
-    reset.current = window.setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <>
-      <button type="button" className="code" aria-label={`Copy code ${code}`} onClick={copy}>
-        <span ref={text}>{code}</span>
-        <svg className="copy-icon" viewBox="0 0 16 16" aria-hidden="true">
-          <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
-          <path d="M10.5 3.5v-.5a1.5 1.5 0 0 0-1.5-1.5H3.5A1.5 1.5 0 0 0 2 3v5.5A1.5 1.5 0 0 0 3.5 10H4" />
-        </svg>
-      </button>
-      <p className="copied" role="status">
-        {copied && 'Copied'}
-      </p>
-    </>
+    <Card
+      title={title}
+      role={role}
+      tone={tone}
+      about={
+        <>
+          <p>S.H.I.T. is for reviewing what your coding agent writes, in your browser.</p>
+          <p>
+            Pairing lets this browser read and comment on the reviews of the <code>shit</code> where your agent runs, and
+            nothing else.
+          </p>
+        </>
+      }
+    >
+      {children}
+    </Card>
   );
 }
 

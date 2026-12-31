@@ -53,6 +53,13 @@ export async function agentThread(review: string, word: string, replies: number,
   return id;
 }
 
+// Waits until the page shows all n messages of a thread the agent opened, the only one with that many: those that come
+// right after the first show together, a moment after it.
+export async function allCame(page: Page, isMobile: boolean, n: number) {
+  const said = isMobile ? page.getByRole('button', { name: new RegExp(`^Thread, ${n} messages?\\b`) }) : page.getByRole('img', { name: `${n} new comment${n > 1 ? 's' : ''}`, exact: true });
+  await expect(said).toBeVisible();
+}
+
 export const cardOn = (page: Page, word: string) => page.getByRole('article', { name: `Thread on “${word}”` });
 
 export const barBottom = (page: Page) => page.getByRole('banner').evaluate((e) => e.getBoundingClientRect().bottom);

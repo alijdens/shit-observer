@@ -5,19 +5,22 @@ import path from 'node:path';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { shit } from './agent';
-import { bundle } from './bundle';
+import { bundle, loadBundle } from './bundle';
 import { openThread, press, sheetActions, unreadStepper } from './comments';
-import { agentThread, lines, openReview, openShared, spec, still } from './passages';
+import { agentThread, allCame, lines, openReview, openShared, spec, still } from './passages';
 import { fromChip, versionChip } from './reviewBar';
+import type {} from './shared-review-page';
 
 // A reply that comes in the open thread: shown at once with the thread's end in view, and pointed at from further up,
 // where the lines being read stay.
 
 let code: string;
+let sharedCode: string;
 let work: string;
 
 test.beforeAll(async () => {
   code = await bundle('app-pairing.ts');
+  sharedCode = await bundle('shared-review-page.tsx');
 });
 
 test.beforeEach(() => {
@@ -29,7 +32,7 @@ test.afterEach(() => {
 });
 
 const WORD = 'expires';
-const threadOf = (page: Page, isMobile: boolean) => (isMobile ? page.getByRole('dialog', { name: 'Thread' }) : page.getByRole('article', { name: `Thread on “${WORD}”` }));
+const threadOf = (page: Page, isMobile: boolean, on = WORD) => (isMobile ? page.getByRole('dialog', { name: 'Thread' }) : page.getByRole('article', { name: `Thread on “${on}”` }));
 const toast = (page: Page) => page.locator('.toast');
 const button = (page: Page) => page.getByRole('button', { name: /^(New reply|\d+ new replies)$/ });
 const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
@@ -45,6 +48,7 @@ async function dismissToast(page: Page, isMobile: boolean) {
 async function openLong(page: Page, isMobile: boolean, replies = 6) {
   const review = await openReview(page, code, work);
   const id = await agentThread(review, WORD, replies);
+  await allCame(page, isMobile, replies + 1);
   await dismissToast(page, isMobile);
   await reopen(page, isMobile);
   await expect(threadOf(page, isMobile)).toContainText(replies ? `Reply ${replies} on ${WORD}, line 5.` : `About ${WORD}`);
@@ -69,8 +73,7 @@ async function endBelow(page: Page, by: number) {
 }
 
 // Sends the reply typed in the open thread without scrolling to its box.
-async function sendReply(page: Page, isMobile: boolean) {
-  const thread = threadOf(page, isMobile);
+async function sendReply(page: Page, isMobile: boolean, thread = threadOf(page, isMobile)) {
   if (isMobile) return press(sheetActions(page, thread, true).getByRole('button', { name: 'Reply' }), true);
   await thread.getByRole('textbox', { name: 'Reply' }).evaluate((e: HTMLElement) => e.focus({ preventScroll: true }));
   await page.keyboard.press('Control+Enter');
@@ -263,6 +266,7 @@ test('a tap on a toast about the open thread alone scrolls it to the first reply
 
 for (const how of ['closing', 'resolving', 'opening another from'] as const) {
   test(`a reply that hasn’t shown stays unread after ${how} its thread, and one that has doesn’t`, async ({ page, isMobile }) => {
+    test.skip(how === 'resolving' && !isMobile, 'a desktop’s Resolve is under the thread’s last reply, which shows on the way to it');
     const { review, id } = await openLong(page, isMobile);
     if (how === 'opening another from') {
       await agentThread(review, 'Redis', 0);
@@ -270,7 +274,8 @@ for (const how of ['closing', 'resolving', 'opening another from'] as const) {
     }
     const thread = threadOf(page, isMobile);
     const leave = async () => {
-      if (how === 'closing') return press(thread.getByRole('button', { name: 'Close' }), isMobile);
+      // A desktop's Close is under the last reply too: a click on it scrolls there first, and the reply shows.
+      if (how === 'closing') return isMobile ? press(thread.getByRole('button', { name: 'Close' }), true) : page.keyboard.press('Escape');
       if (how === 'opening another from') {
         const other = isMobile ? thread : page.getByRole('article', { name: 'Thread on “Redis”' });
         // Under the open card on a desktop.
@@ -450,6 +455,40 @@ test('the owner’s own reply shows wherever the thread was, and reads the other
   }
 });
 
+// Opens a thread longer than the window of a shared review, as its owner or as a guest.
+async function openLongShared(page: Page, isMobile: boolean, guest: boolean) {
+  await loadBundle(page, sharedCode);
+  await page.evaluate((guest) => window.sharedReview.show({ guest, ana: 'Ana', owner: 'Sam', replies: 6 }), guest);
+  await expect(page.frameLocator('iframe.doc-frame').getByRole('heading', { name: 'Rate limits' })).toBeVisible();
+  const thread = threadOf(page, isMobile, 'counted in Redis');
+  const at = isMobile ? page.getByRole('button', { name: /^Thread,/ }).first() : thread.locator('li.comment').first();
+  await openThread(page, () => press(at, isMobile));
+  await expect(page.locator('article.active')).toContainText('Reply 6.');
+  await still(page);
+  return thread;
+}
+
+test('a guest’s reply out of view has the button too, and is read once scrolled to', async ({ page, isMobile }) => {
+  const thread = await openLongShared(page, isMobile, false);
+  await readFurtherUp(page);
+  await page.evaluate(() => window.sharedReview.replies('Bo', 'From Bo.'));
+  await expect(button(page)).toHaveText('New reply');
+  await toEnd(page);
+  await expect(button(page)).toBeHidden();
+  await press(thread.getByRole('button', { name: 'Close' }), isMobile);
+  await expect(page.locator('article.active')).toHaveCount(0);
+  // The other thread's, which nobody opened.
+  await expect(unreadStepper(page, isMobile)).toContainText('Unread 1');
+});
+
+test('a guest’s own reply shows wherever the thread was', async ({ page, isMobile }) => {
+  const thread = await openLongShared(page, isMobile, true);
+  await thread.getByRole('textbox', { name: 'Reply' }).fill('From here.');
+  await readFurtherUp(page);
+  await sendReply(page, isMobile, thread);
+  await expect.poll(() => firstLineShows(page, 'From here.')).toBe(true);
+});
+
 test('the agent resolving the open thread without a reply, its end out of view, brings no toast', async ({ page, isMobile }) => {
   const { review, id } = await openLong(page, isMobile);
   await readFurtherUp(page);
@@ -485,6 +524,7 @@ test('on a phone, the button covers neither the round buttons nor a toast, at th
     if (height === 'full') await press(sheet.getByRole('button', { name: 'Full screen' }), true);
     await readFurtherUp(page);
     for (let i = 1; i <= 2; i++) await shit('reply', review, id, lines(`At ${height}, ${i}`));
+    await expect(comment(page, `At ${height}, 2, line 1.`)).toHaveCount(1);
     await expect(button(page)).toBeVisible();
     await expect(toast(page)).toBeVisible();
     // Not while it still rises from below the button.

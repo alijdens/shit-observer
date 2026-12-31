@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { foldProperties, LINE_CLASS } from './properties';
@@ -524,4 +526,16 @@ it('gives no image a src to load but a data: URL, keeping the src the doc wrote 
     [null, 'raw.png', null],
     ['data:image/png;base64,iVBO', null, null],
   ]);
+});
+
+// The cases the instance runs too, which gives a guest the images the doc embeds and no other file, so both find
+// the same ones.
+describe('the images a doc embeds', () => {
+  const { cases } = JSON.parse(readFileSync('../internal/reviews/testdata/embedded-images.json', 'utf8')) as {
+    cases: { name: string; doc: string; images: string[] }[];
+  };
+  it.each(cases)('$name', ({ doc, images }) => {
+    const found = [...renderMarkdown(doc, document).fragment.querySelectorAll(`img[${IMAGE_SRC}]`)].map((i) => i.getAttribute(IMAGE_SRC));
+    expect([...new Set(found)]).toEqual(images);
+  });
 });

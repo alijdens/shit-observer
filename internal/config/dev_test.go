@@ -1,22 +1,24 @@
-package config
+// Outside the package, since integrations imports it.
+package config_test
 
 import (
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/alijdens/shit-observer/internal/config"
 	"github.com/alijdens/shit-observer/internal/integrations"
 )
 
 // The repo's dev/shit.toml keeps its data out of the repo it reviews, in a data dir that names its plugin
 // shit-dev, and has no key this version ignores.
 func TestDevConfig(t *testing.T) {
-	env(t)
+	t.Setenv("HOME", t.TempDir())
 	repo, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := Load(filepath.Join(repo, "dev", "shit.toml"))
+	c, err := config.Load(filepath.Join(repo, "dev", "shit.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}

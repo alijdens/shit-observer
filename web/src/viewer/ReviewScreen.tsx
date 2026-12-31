@@ -3,19 +3,22 @@
 // doc's content (paths, reasons) is shown as text. The review's
 // state and what the owner does to it come from outside: the instance's in the app (ReviewPage.tsx), a
 // script's in the landing page's demo.
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, parsePath, useLocation, useNavigate } from 'react-router';
 
 import type { AccessRequest, FileOutcome } from '../api/files';
 import type { LinkedDocOutcome } from '../api/linkedDocs';
 import { readOnly, type AccessAnswer } from '../api/reviews';
 import type { BrowserSettings } from '../api/settings';
-import { CHANGES_PARAM, DOC_PARAM, FILE_PARAM, FROM_PARAM, LINK_PARAM } from '../appPages';
+import { CHANGES_PARAM, DOC_PARAM, FILE_PARAM, FROM_PARAM, LINK_PARAM, SHOW_WHO_ASKS } from '../appPages';
 import type { AccessView, ReviewView } from '../cache/follow';
 import type { CachedReview } from '../cache/reviewCache';
 import type { DocView } from '../frame/messages';
-import { HeaderActions, HeaderMore, HeaderNotices, HeaderSlots, HeaderThreads, ReviewBar } from '../AppHeader';
+import { HeaderActions, HeaderMore, HeaderNotices, HeaderShare, HeaderSlots, HeaderThreads, ReviewBar } from '../AppHeader';
+import { onBreakpoints, under } from '../breakpoints';
 import { BusyText } from '../BusyText';
+import { views } from '../commentEditor/views';
 import { ConnectionBanner, type ConnectionNotice, type OfflineHint } from '../ConnectionBanner';
 import { NeedsNewerShit } from '../NeedsNewerShit';
 import { NewerApp } from '../NewerApp';
@@ -31,14 +34,20 @@ import { DocFrame, type Anchor, type BoundsAsked, type DocFrameProps, type Selec
 import type { EditAt } from './docEditor';
 import { chipShows, sharedDocNumbers, useDocHistory, type DocVersions } from './docHistory';
 import { historyIndex, keepScrolls, move, useFileMoves, type CameFrom } from './fileMove';
+import { GuestAsks } from './GuestAsks';
 import { HistoryDoc } from './History';
-import { isSharedDoc, linkedDocPath, linkTarget, reopening } from './links';
+import { ShareButton, ShareDialog, ShareItem } from './ShareDialog';
+import type { DocImages } from './docImages';
+import { NameDialog, NameItem } from './GuestName';
+import { isSharedDoc, linkedDocPath, linkTarget, namesSharedDoc, parseFileLink, reopening } from './links';
 import { MergeSetting } from './MergeSetting';
 import { answerPath, useOpenFile, type FileAsked } from './openFile';
+import { PageTitle } from './PageTitle';
 import { PlaceholderDoc } from './PlaceholderDoc';
-import type { DeviceComments, DeviceReports, DraftStore, ReviewCommands } from './reviewInputs';
+import { OWNER, ReaderContext, theOwner, useReader, type Reader } from './reader';
+import { NoNameError, type DeviceComments, type DeviceReports, type DraftStore, type GuestNaming, type ReviewCommands, type ShareCommands } from './reviewInputs';
 import { FileThreads, type FileThreadsProps } from './FileThreads';
-import { useThreadHistory } from './threadHistory';
+import { refNamed, useThreadHistory } from './threadHistory';
 import type { ThreadsViewProps } from './ThreadsView';
 import { missingRef, targetPlace, type PassageRef, type PassageTarget, type Ref, type RefTarget } from './threadRefs';
 import { VersionAge, VersionChip } from './VersionChip';
@@ -49,8 +58,11 @@ export interface ReviewScreenProps {
   // The review as the follower makes it from the review's events (cache/follow.ts), with what came live
   // marked; unset until anything is known.
   view?: ReviewView;
-  // Without them the review is read-only.
+  // Without them the review is read-only. What a guest can't do is left out of them, and of the rest here.
   commands?: ReviewCommands;
+  // Set for a guest: the name they comment under, changed from ⋯. Until the review is known, it says that this is a
+  // guest's page.
+  naming?: GuestNaming;
   device?: DeviceComments;
   reports?: DeviceReports;
   // Without it, drafts last as long as the page.
@@ -61,6 +73,8 @@ export interface ReviewScreenProps {
   // a markdown doc by its path from the shared doc's folder; set while the instance is reachable. noRequest
   // makes no access request for a file that asks.
   openFile?: (from: string, link: string, noRequest?: boolean) => Promise<FileOutcome>;
+  // What a guest's page opens the doc's images with, in place of openFile.
+  openImage?: DocImages['open'];
   // The versions of the review's file at path, other than the shared doc; set while they can be fetched.
   fileVersions?: (path: string) => DocVersions;
   openLinked?: (path: string) => Promise<LinkedDocOutcome>;
@@ -83,18 +97,28 @@ export interface ReviewScreenProps {
   notify?: ReactNode;
   // The settings a browser may change, set while the instance can be reached: the one in ⋯ is shown with them.
   settings?: BrowserSettings;
+  // Shares the review, set while the instance can be reached.
+  share?: ShareCommands;
 }
 
 const NOT_SHOWN = () => {};
 
-// Everything below says who the agent is by its name, when the review has one, and bounds what the owner
-// writes by the review's bounds.
+// The review's sharing, where the page offers it: to the owner, by a shit that shares.
+const ownersSharing = (r: CachedReview) => (r.takesShares && !r.sharing?.guest ? r.sharing : undefined);
+
+// Everything below says who the agent is by its name, when the review has one, tells whether the owner or a
+// guest reads, and bounds what they write by the review's bounds.
 export function ReviewScreen(props: ReviewScreenProps) {
+  const r = props.view?.review;
   return (
     <AgentNameContext value={props.view?.review?.agentName}>
-      <ContentBoundsContext value={props.view?.review?.bounds}>
-        <Review {...props} />
-      </ContentBoundsContext>
+      <ReaderContext value={props.view?.review?.sharing ?? OWNER}>
+        <ContentBoundsContext value={props.view?.review?.bounds}>
+          {/* Over every file of the review, as whoever asks waits whatever the owner reads. */}
+          {r && <GuestAsks key={props.review} sharing={ownersSharing(r)} live={props.view?.status === 'live'} share={props.share} />}
+          <Review {...props} />
+        </ContentBoundsContext>
+      </ReaderContext>
     </AgentNameContext>
   );
 }
@@ -102,12 +126,14 @@ export function ReviewScreen(props: ReviewScreenProps) {
 function Review({
   review,
   view,
-  commands,
+  commands: given,
+  naming,
   device,
   reports,
   drafts,
   versions,
   openFile,
+  openImage,
   fileVersions,
   openLinked,
   connection,
@@ -120,7 +146,33 @@ function Review({
   wide,
   notify,
   settings,
+  share,
 }: ReviewScreenProps) {
+  const r = view?.review;
+  const reader = useReader();
+  const guest = !!naming || reader.guest;
+  const [nameOpen, setNameOpen] = useState(false);
+  const [keptName, setKeptName] = useState<string>();
+  // A new comment sent without a name left no focus to give back: its composer went as it was sent, and came back under
+  // the dialog, which kept the focus from it.
+  const closeName = () => {
+    flushSync(() => setNameOpen(false));
+    const box = document.querySelector('.composer [role="textbox"]');
+    if (box && document.activeElement === document.body) views.get(box)?.focus();
+  };
+  // One sent without a name stays where it was written, and asks for it.
+  const commands = useMemo<ReviewCommands | undefined>(() => {
+    if (!given || !naming) return given;
+    const asksName = (err: unknown) => {
+      if (err instanceof NoNameError) setNameOpen(true);
+      throw err;
+    };
+    return {
+      ...given,
+      createThread: (anchor, text) => given.createThread(anchor, text).catch(asksName),
+      reply: (thread, text) => given.reply(thread, text).catch(asksName),
+    };
+  }, [given, naming]);
   const taken = sharedDocNumbers(view?.review?.files, view?.filesReplaced, view?.docReplaced);
   const history = useDocHistory(review, view?.review?.doc, !!view?.docLive, view?.lastShown, commands?.markShown ?? NOT_SHOWN, versions, taken);
   // The history learns which versions this device's saves made, which aren't news to it.
@@ -151,7 +203,10 @@ function Review({
   const location = useLocation();
   const navigate = useNavigate();
   const go = (place: string, state: unknown, replace = false) => void navigate(parsePath(place), { state, replace });
-  const params = fileParams(location.hash);
+  const fileAsked = fileParams(location.hash);
+  // A guest gets no file but the shared doc, which is what an address naming another shows them, saying so.
+  const unshared = guest && [DOC_PARAM, LINK_PARAM, FILE_PARAM].some((p) => fileAsked.has(p));
+  const params = unshared ? new URLSearchParams() : fileAsked;
   const linked = params.get(DOC_PARAM);
   const askedLink = params.get(LINK_PARAM);
   const askedFile = params.get(FILE_PARAM);
@@ -163,14 +218,13 @@ function Review({
   // passage stays in the URL (threadHistory.ts); the changes don't, so a reload doesn't show them again.
   const live = view?.status === 'live' && !!history;
   // The threads of the file shown: another file's are its own, and a file not opened yet has none.
-  const known = view?.review;
-  const shownThreads = !known
+  const shownThreads = !r
     ? undefined
     : askedLink === null && askedFile !== null
-      ? (known.files?.find((f) => f.path === askedFile)?.threads ?? [])
+      ? (r.files?.find((f) => f.path === askedFile)?.threads ?? [])
       : asked || linked !== null
         ? []
-        : known.threads;
+        : r.threads;
   const { request, done, record, dropChanges } = useThreadHistory(shownThreads, live);
   const changesParam = new URLSearchParams(location.search).has(CHANGES_PARAM);
   const historyMode = history?.mode.kind;
@@ -180,22 +234,32 @@ function Review({
   useEffect(() => {
     if (!setHistoryMode) return;
     if (live && changesParam) {
-      if (unseen) setHistoryMode({ kind: 'changes' });
+      if (unseen && !guest) setHistoryMode({ kind: 'changes' });
       dropChanges();
     }
     // Threads and passages open on the latest version.
     else if (asksPlace && (historyMode === 'version' || historyMode === 'compare')) setHistoryMode({ kind: 'latest' });
-  }, [live, changesParam, asksPlace, unseen, historyMode, setHistoryMode, dropChanges]);
-  // The link last clicked that the page doesn't follow: one going elsewhere, or a reference to something
-  // not in this review.
-  const [notFollowed, setNotFollowed] = useState<{ href: string } | { ref: Ref | PassageRef }>();
+  }, [live, changesParam, guest, asksPlace, unseen, historyMode, setHistoryMode, dropChanges]);
+  // The link last clicked that the page doesn't follow: one going elsewhere, a reference to something not in this
+  // review, or for a guest a link to another file.
+  const [notFollowed, setNotFollowed] = useState<{ href: string } | { ref: Ref | PassageRef } | 'file'>();
+  // Where a guest's link to the shared doc by its name goes in it.
+  const [place, setPlace] = useState<Anchor>();
   // The agent's warning the owner dismissed, gone for as long as the page is open unless another comes.
   const [dismissedWarning, setDismissedWarning] = useState<string>();
   // Kept across versions and linked docs until switched back.
   const [docView, setDocView] = useState<DocView>('rendered');
   const viewSwitch = <ViewSwitch view={docView} onChange={setDocView} />;
+  // The review it was opened for: the page may move to another, such as one a tapped notification is about.
+  const [shareOpen, setShareOpen] = useState<string>();
+  if (shareOpen !== undefined && shareOpen !== review) setShareOpen(undefined);
+  const closeShare = useCallback(() => setShareOpen(undefined), []);
+  // Left open while the owner sent the link from another app, it would cover the bar with the answers.
+  useEffect(() => {
+    window.addEventListener(SHOW_WHO_ASKS, closeShare);
+    return () => window.removeEventListener(SHOW_WHO_ASKS, closeShare);
+  }, [closeShare]);
 
-  const r = view?.review;
   useFileMoves();
   // An answer naming the file shown takes the address's place, keeping the file the owner came from.
   const replaceFile = (file: Record<string, string>) => go(placeOf(file), location.state, true);
@@ -203,7 +267,13 @@ function Review({
   const follow = (href: string, from: string) => {
     if (!r) return;
     const target = linkTarget(href);
-    if (target.kind === 'file') {
+    if (target.kind === 'file' && guest) {
+      const link = parseFileLink(target.link);
+      if (!link || !namesSharedDoc(link.path, from, r.docPath)) return setNotFollowed('file');
+      setNotFollowed(undefined);
+      if (link.fragment) setPlace({ fragment: link.fragment });
+      else if (link.line) setPlace({ line: link.line });
+    } else if (target.kind === 'file') {
       // A released shit's ended review: its shit has no OpenFile, and serves no linked doc. Any other file
       // asks nothing either, and OpenedFile says it needs a newer shit.
       const doc = readOnly(r) ? linkedDocPath(target.link, from, r.docPath) : undefined;
@@ -234,20 +304,30 @@ function Review({
   // With no review to show yet, the placeholder already says the page is waiting.
   const banner = connection && (unreachable || r) && (
     <HeaderNotices urgent>
-      <ConnectionBanner notice={connection} cached={!!r} hint={hint} onRetry={onRetry} />
+      <ConnectionBanner notice={connection} cached={!!r} hint={hint} guest={guest} onRetry={onRetry} />
     </HeaderNotices>
   );
   const linkNotice =
-    notFollowed === undefined ? undefined : 'ref' in notFollowed ? (
-      <Notice label="Not in this review" onDismiss={() => setNotFollowed(undefined)}>
-        {missingRef(notFollowed.ref)}
+    unshared || notFollowed === 'file' ? (
+      <Notice
+        label="Not shared"
+        onDismiss={() => {
+          setNotFollowed(undefined);
+          if (unshared) replaceFile({});
+        }}
+      >
+        That file isn't shared with you, only this doc is.
+      </Notice>
+    ) : notFollowed === undefined ? undefined : 'ref' in notFollowed ? (
+      <Notice label={guest ? 'Not shared' : 'Not in this review'} onDismiss={() => setNotFollowed(undefined)}>
+        {missingRef(notFollowed.ref, reader)}
       </Notice>
     ) : (
       <Notice
         label="Link not opened"
         details={
           <p>
-            Only web links and links to files open here. This one goes to <code>{notFollowed.href}</code>.{' '}
+            Only web links{guest ? '' : ' and links to files'} open here. This one goes to <code>{notFollowed.href}</code>.{' '}
             <button type="button" className="small" onClick={() => setNotFollowed(undefined)}>
               Dismiss
             </button>
@@ -272,10 +352,14 @@ function Review({
     onBounds,
     wide,
     onLink: (href) => follow(href, path),
-    images: { from: path, open: readOnly(r) ? undefined : openFile, access: view?.access },
+    images: { from: path, open: guest ? openImage : readOnly(r) ? undefined : openFile, access: view?.access },
     onRefMissing: (ref) => setNotFollowed({ ref }),
     request,
-    onRequestDone: done,
+    onRequestDone: (opened) => {
+      const ref = guest && !opened ? refNamed(location.search) : undefined;
+      if (ref) setNotFollowed({ ref });
+      done(opened);
+    },
     onThread: record,
     onOtherFile: (file, to) => moveTo(path, file, to),
   });
@@ -346,8 +430,12 @@ function Review({
     );
   }
 
+  const sharing = r && ownersSharing(r);
+  const openShare = () => setShareOpen(review);
+
   return (
     <div className="review">
+      {r?.doc && view?.status !== 'failed' && view?.status !== 'newer' && <PageTitle path={r.docPath} markdown={r.doc.content} />}
       {banner}
       <HeaderNotices>
         {r && !r.ended && r.agentWarning && r.agentWarning !== dismissedWarning && (
@@ -378,14 +466,42 @@ function Review({
           path={r.docPath}
           state={readOnly(r) ? 'ended' : r.ended ? 'disconnected' : r.listening ? 'listening' : 'busy'}
           unreachable={cantReach}
-          chip={history && <VersionChip history={history} threads={r.threads} shows={chipShows(history)} />}
-          age={history && <VersionAge history={history} />}
+          sharedBy={guest ? reader : undefined}
+          chip={!guest && history && <VersionChip history={history} threads={r.threads} shows={chipShows(history)} onShared={sharing?.shared ? openShare : undefined} asking={sharing?.asking?.length} />}
+          age={!guest && history && <VersionAge history={history} />}
           viewSwitch={viewSwitch}
+          share={sharing && { shared: sharing.shared, asking: sharing.asking?.length, onOpen: openShare }}
           notify={notify}
+          name={
+            naming &&
+            ((close) => (
+              <NameItem
+                naming={naming}
+                onOpen={() => {
+                  close();
+                  setKeptName(undefined);
+                  setNameOpen(true);
+                }}
+              />
+            ))
+          }
           merge={r.takesEdits && settings && <MergeSetting settings={settings} />}
         />
       )}
-      {!r && !unreachable && view?.status !== 'failed' && view?.status !== 'newer' && <Opening wide={wide} />}
+      {sharing && shareOpen === review && <ShareDialog share={share} settings={settings} sharing={sharing} news={view?.shareNews} onClose={closeShare} />}
+      {/* The owner's version chip says it, with the versions a guest doesn't get. */}
+      {guest && (
+        <span role="status" className="visually-hidden">
+          {history?.docLive && <span key={history.doc.number.toString()}>The doc changed.</span>}
+        </span>
+      )}
+      {naming && nameOpen && <NameDialog naming={naming} onKept={setKeptName} onClose={closeName} />}
+      {naming && (
+        <span role="status" className="visually-hidden">
+          {keptName !== undefined && `You comment as ${keptName} now.`}
+        </span>
+      )}
+      {!r && !unreachable && view?.status !== 'failed' && view?.status !== 'newer' && <Opening wide={wide} guest={guest} />}
       {view?.status === 'newer' && <NewerApp title="This review needs a newer app" />}
       {view?.status === 'failed' && (
         <section role="alert">
@@ -397,6 +513,8 @@ function Review({
         <HistoryDoc
           history={history}
           view={docView}
+          anchor={place}
+          latestOnly={guest}
           threads={{ ...threadsOn(r, r.docPath), commands: editing ?? commands, editAt, closeThread: live && changesParam }}
         />
       )}
@@ -406,7 +524,7 @@ function Review({
 
 // A faint placeholder of the review page while it opens. Its header has the size of the review's, and its
 // body the same layout, so the header doesn't move when the review takes its place.
-function Opening({ wide: forceWide }: { wide?: boolean }) {
+function Opening({ wide: forceWide, guest }: { wide?: boolean; guest: boolean }) {
   const wide = useWide() || !!forceWide;
   return (
     <>
@@ -419,7 +537,7 @@ function Opening({ wide: forceWide }: { wide?: boolean }) {
             {'\u00a0'}
             <span className="placeholder-bar placeholder-words" />
           </span>
-          <span className="placeholder-bar placeholder-chip" />
+          {!guest && <span className="placeholder-bar placeholder-chip" />}
         </span>
       </HeaderSlots>
       <HeaderActions>
@@ -474,11 +592,16 @@ interface ReviewHeaderProps {
   back?: ReactNode;
   // Whether the doc is shown, read-only, rather than loading or failed.
   readOnly?: boolean;
+  // A guest's: whose review it is, after the agent's state on a desktop, and first in ⋯ where the bar has no room for it.
+  sharedBy?: Reader;
   // The shared doc's version chip, after the agent's state, and its age for ⋯.
   chip?: ReactNode;
   age?: ReactNode;
   viewSwitch?: ReactNode;
-  // In ⋯, after what folds into it.
+  // Opens the Share dialog: before ⋯ on a desktop, first in ⋯ on a phone.
+  share?: { shared: boolean; asking?: number; onOpen: () => void };
+  // In ⋯, after what folds into it. name is given what closes ⋯.
+  name?: (close: () => void) => ReactNode;
   notify?: ReactNode;
   merge?: ReactNode;
 }
@@ -487,7 +610,8 @@ interface ReviewHeaderProps {
 // the page has a heading of its own saying why. What the bar folds as it narrows, the path's folder, the
 // state's words, the chip's age and the view switch, is in ⋯ too, and CSS shows one of the two
 // (styles.css, "Folding").
-function ReviewHeader({ path, state, unreachable, back, readOnly, chip, age, viewSwitch, notify, merge }: ReviewHeaderProps) {
+function ReviewHeader({ path, state, unreachable, back, readOnly, sharedBy, chip, age, viewSwitch, share, name, notify, merge }: ReviewHeaderProps) {
+  const phone = useSyncExternalStore(onBreakpoints, () => under(40));
   const slash = path.lastIndexOf('/');
   const agent = agentLabel(useAgentName());
   const Path = state || readOnly ? 'h1' : 'span';
@@ -506,6 +630,9 @@ function ReviewHeader({ path, state, unreachable, back, readOnly, chip, age, vie
             : state === 'ended'
               ? 'Agent session ended · read-only'
               : undefined;
+  const shared = sharedBy && `Shared by ${theOwner(sharedBy)}`;
+  // A guest's comments wait for the owner, whatever the agent does.
+  const waits = known && !readOnly && !sharedBy;
   const status = (
     <span className={`review-state ${readOnly ? 'read-only' : state}`} title={words}>
       {!readOnly &&
@@ -517,8 +644,8 @@ function ReviewHeader({ path, state, unreachable, back, readOnly, chip, age, vie
         ))}
       <span className="state-words">
         {words}
-        {state === 'busy' && known && !readOnly && <span className="state-detail"> · comments wait until it checks again</span>}
-        {state === 'disconnected' && known && !readOnly && <span className="state-detail"> · comments wait until an agent picks the review up</span>}
+        {state === 'busy' && waits && <span className="state-detail"> · comments wait until it checks again</span>}
+        {state === 'disconnected' && waits && <span className="state-detail"> · comments wait until an agent picks the review up</span>}
       </span>
     </span>
   );
@@ -533,29 +660,54 @@ function ReviewHeader({ path, state, unreachable, back, readOnly, chip, age, vie
             <span className="doc-name">{path.slice(slash + 1)}</span>
           </Path>
           {words && status}
+          {shared && (
+            <span className="shared-by" title={shared}>
+              {shared}
+            </span>
+          )}
           {chip}
           {viewSwitch && (
             <HeaderActions>
               <span className="bar-switch">{viewSwitch}</span>
             </HeaderActions>
           )}
+          {share && !phone && (
+            <HeaderShare>
+              <ShareButton {...share} />
+            </HeaderShare>
+          )}
         </div>
       </HeaderSlots>
       <HeaderMore>
-        <p className="overflow-item overflow-path">{path}</p>
-        {words && <p className="overflow-item overflow-state">{status}</p>}
-        {age}
-        {viewSwitch && (
-          // The field a block is edited in, which the other view shows too, gets the focus back.
-          <div className="overflow-item overflow-view" data-returns-focus="">
-            <span className="overflow-label" aria-hidden="true">
-              Show as
-            </span>
-            {viewSwitch}
-          </div>
+        {(close) => (
+          <>
+            {share && phone && (
+              <ShareItem
+                shared={share.shared}
+                onOpen={() => {
+                  close();
+                  share.onOpen();
+                }}
+              />
+            )}
+            {shared && <p className="overflow-item overflow-shared">{shared}</p>}
+            <p className="overflow-item overflow-path">{path}</p>
+            {words && <p className="overflow-item overflow-state">{status}</p>}
+            {age}
+            {viewSwitch && (
+              // The field a block is edited in, which the other view shows too, gets the focus back.
+              <div className="overflow-item overflow-view" data-returns-focus="">
+                <span className="overflow-label" aria-hidden="true">
+                  Show as
+                </span>
+                {viewSwitch}
+              </div>
+            )}
+            {name?.(close)}
+            {notify && <div className="overflow-item">{notify}</div>}
+            {merge && <div className="overflow-item">{merge}</div>}
+          </>
         )}
-        {notify && <div className="overflow-item">{notify}</div>}
-        {merge && <div className="overflow-item">{merge}</div>}
       </HeaderMore>
     </>
   );
@@ -667,6 +819,7 @@ function OpenedFile({ asked, open, access, listed, sharedDocPath, ended, view, v
     [markdown, text],
   );
   const named = path ?? link;
+  const file = markdown ?? text ?? image;
   const joined = (markdown ?? text)?.joined;
   const shown = joined && threads?.((markdown ?? text)!.path);
   const header = (chip?: ReactNode, age?: ReactNode) => (
@@ -721,6 +874,7 @@ function OpenedFile({ asked, open, access, listed, sharedDocPath, ended, view, v
         {...shown.history}
         path={opened.path}
         content={opened.content}
+        markdown={!!markdown}
         joined={joined}
         // Plain text with line numbers, as a doc's source shows: no colouring, editing or search.
         view={markdown ? view : 'source'}
@@ -750,6 +904,7 @@ function OpenedFile({ asked, open, access, listed, sharedDocPath, ended, view, v
   return (
     <div className="review linked">
       {!(shown && joined) && header()}
+      {!(shown && joined) && file && <PageTitle path={file.path} markdown={markdown?.content} />}
       {notices}
       {shown?.unavailable !== undefined && (
         <HeaderNotices>
@@ -913,6 +1068,7 @@ function LinkedDoc({ path, open, sharedDocPath, ended, view, viewSwitch, notices
   return (
     <div className="review linked">
       <ReviewHeader path={shown?.path ?? path} back={back} readOnly={!!shown} viewSwitch={shown && viewSwitch} />
+      {shown && <PageTitle path={shown.path} markdown={shown.content} />}
       {notices}
       {body}
     </div>

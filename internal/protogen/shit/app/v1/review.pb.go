@@ -206,7 +206,10 @@ type ReviewSnapshot struct {
 	// The review's files other than the shared doc, which joined it as the owner opened them, in the order
 	// they joined. doc, unavailable and threads are the shared doc's
 	// alone.
-	Files         []*ReviewFile `protobuf:"bytes,15,rep,name=files,proto3" json:"files,omitempty"`
+	Files []*ReviewFile `protobuf:"bytes,15,rep,name=files,proto3" json:"files,omitempty"`
+	// Set by a shit that shares reviews; the app offers no sharing without it.
+	TakesShares   bool     `protobuf:"varint,16,opt,name=takes_shares,json=takesShares,proto3" json:"takes_shares,omitempty"`
+	Sharing       *Sharing `protobuf:"bytes,17,opt,name=sharing,proto3" json:"sharing,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -342,6 +345,20 @@ func (x *ReviewSnapshot) GetAccessRequests() []*AccessRequest {
 func (x *ReviewSnapshot) GetFiles() []*ReviewFile {
 	if x != nil {
 		return x.Files
+	}
+	return nil
+}
+
+func (x *ReviewSnapshot) GetTakesShares() bool {
+	if x != nil {
+		return x.TakesShares
+	}
+	return false
+}
+
+func (x *ReviewSnapshot) GetSharing() *Sharing {
+	if x != nil {
+		return x.Sharing
 	}
 	return nil
 }
@@ -496,8 +513,11 @@ type ReviewEvents struct {
 	// The review's access requests waiting now, as a snapshot lists them. The instance keeps them in
 	// memory, so one a device waits on that isn't here expired with a restart, which sent no event.
 	AccessRequests []*AccessRequest `protobuf:"bytes,3,rep,name=access_requests,json=accessRequests,proto3" json:"access_requests,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// As a snapshot has them, now.
+	TakesShares   bool     `protobuf:"varint,4,opt,name=takes_shares,json=takesShares,proto3" json:"takes_shares,omitempty"`
+	Sharing       *Sharing `protobuf:"bytes,5,opt,name=sharing,proto3" json:"sharing,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReviewEvents) Reset() {
@@ -547,6 +567,20 @@ func (x *ReviewEvents) GetEvents() []*Event {
 func (x *ReviewEvents) GetAccessRequests() []*AccessRequest {
 	if x != nil {
 		return x.AccessRequests
+	}
+	return nil
+}
+
+func (x *ReviewEvents) GetTakesShares() bool {
+	if x != nil {
+		return x.TakesShares
+	}
+	return false
+}
+
+func (x *ReviewEvents) GetSharing() *Sharing {
+	if x != nil {
+		return x.Sharing
 	}
 	return nil
 }
@@ -1702,7 +1736,7 @@ var File_shit_app_v1_review_proto protoreflect.FileDescriptor
 
 const file_shit_app_v1_review_proto_rawDesc = "" +
 	"\n" +
-	"\x18shit/app/v1/review.proto\x12\vshit.app.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18shit/app/v1/access.proto\x1a\x16shit/app/v1/edit.proto\x1a\x1ashit/app/v1/envelope.proto\x1a\x18shit/app/v1/thread.proto\"o\n" +
+	"\x18shit/app/v1/review.proto\x12\vshit.app.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x18shit/app/v1/access.proto\x1a\x16shit/app/v1/edit.proto\x1a\x1ashit/app/v1/envelope.proto\x1a\x17shit/app/v1/share.proto\x1a\x18shit/app/v1/thread.proto\"o\n" +
 	"\x16SubscribeReviewRequest\x12\x16\n" +
 	"\x06review\x18\x01 \x01(\tR\x06review\x12*\n" +
 	"\x0esince_revision\x18\x02 \x01(\x04H\x00R\rsinceRevision\x88\x01\x01B\x11\n" +
@@ -1710,7 +1744,7 @@ const file_shit_app_v1_review_proto_rawDesc = "" +
 	"\x17SubscribeReviewResponse\x129\n" +
 	"\bsnapshot\x18\x01 \x01(\v2\x1b.shit.app.v1.ReviewSnapshotH\x00R\bsnapshot\x123\n" +
 	"\x06events\x18\x02 \x01(\v2\x19.shit.app.v1.ReviewEventsH\x00R\x06eventsB\a\n" +
-	"\x05state\"\xfd\x04\n" +
+	"\x05state\"\xd0\x05\n" +
 	"\x0eReviewSnapshot\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12\x19\n" +
 	"\bdoc_path\x18\x02 \x01(\tR\adocPath\x12)\n" +
@@ -1730,7 +1764,9 @@ const file_shit_app_v1_review_proto_rawDesc = "" +
 	"\vtakes_edits\x18\r \x01(\bR\n" +
 	"takesEdits\x12C\n" +
 	"\x0faccess_requests\x18\x0e \x03(\v2\x1a.shit.app.v1.AccessRequestR\x0eaccessRequests\x12-\n" +
-	"\x05files\x18\x0f \x03(\v2\x17.shit.app.v1.ReviewFileR\x05files\"\xf7\x01\n" +
+	"\x05files\x18\x0f \x03(\v2\x17.shit.app.v1.ReviewFileR\x05files\x12!\n" +
+	"\ftakes_shares\x18\x10 \x01(\bR\vtakesShares\x12.\n" +
+	"\asharing\x18\x11 \x01(\v2\x14.shit.app.v1.SharingR\asharing\"\xf7\x01\n" +
 	"\n" +
 	"ReviewFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x125\n" +
@@ -1740,11 +1776,13 @@ const file_shit_app_v1_review_proto_rawDesc = "" +
 	"\bpassages\x18\x05 \x03(\v2\x14.shit.app.v1.PassageR\bpassages\"?\n" +
 	"\rContentBounds\x12\x18\n" +
 	"\acomment\x18\x01 \x01(\rR\acomment\x12\x14\n" +
-	"\x05quote\x18\x02 \x01(\rR\x05quote\"\x9b\x01\n" +
+	"\x05quote\x18\x02 \x01(\rR\x05quote\"\xee\x01\n" +
 	"\fReviewEvents\x12\x1a\n" +
 	"\brevision\x18\x01 \x01(\x04R\brevision\x12*\n" +
 	"\x06events\x18\x02 \x03(\v2\x12.shit.app.v1.EventR\x06events\x12C\n" +
-	"\x0faccess_requests\x18\x03 \x03(\v2\x1a.shit.app.v1.AccessRequestR\x0eaccessRequests\"2\n" +
+	"\x0faccess_requests\x18\x03 \x03(\v2\x1a.shit.app.v1.AccessRequestR\x0eaccessRequests\x12!\n" +
+	"\ftakes_shares\x18\x04 \x01(\bR\vtakesShares\x12.\n" +
+	"\asharing\x18\x05 \x01(\v2\x14.shit.app.v1.SharingR\asharing\"2\n" +
 	"\x18UnsubscribeReviewRequest\x12\x16\n" +
 	"\x06review\x18\x01 \x01(\tR\x06review\"\x1b\n" +
 	"\x19UnsubscribeReviewResponse\"N\n" +
@@ -1853,12 +1891,13 @@ var file_shit_app_v1_review_proto_goTypes = []any{
 	(*Thread)(nil),                      // 28: shit.app.v1.Thread
 	(*UnreadEdits)(nil),                 // 29: shit.app.v1.UnreadEdits
 	(*AccessRequest)(nil),               // 30: shit.app.v1.AccessRequest
-	(*Passage)(nil),                     // 31: shit.app.v1.Passage
-	(*Event)(nil),                       // 32: shit.app.v1.Event
-	(*timestamppb.Timestamp)(nil),       // 33: google.protobuf.Timestamp
-	(Author)(0),                         // 34: shit.app.v1.Author
-	(*Device)(nil),                      // 35: shit.app.v1.Device
-	(*ThreadPlacement)(nil),             // 36: shit.app.v1.ThreadPlacement
+	(*Sharing)(nil),                     // 31: shit.app.v1.Sharing
+	(*Passage)(nil),                     // 32: shit.app.v1.Passage
+	(*Event)(nil),                       // 33: shit.app.v1.Event
+	(*timestamppb.Timestamp)(nil),       // 34: google.protobuf.Timestamp
+	(Author)(0),                         // 35: shit.app.v1.Author
+	(*Device)(nil),                      // 36: shit.app.v1.Device
+	(*ThreadPlacement)(nil),             // 37: shit.app.v1.ThreadPlacement
 }
 var file_shit_app_v1_review_proto_depIdxs = []int32{
 	2,  // 0: shit.app.v1.SubscribeReviewResponse.snapshot:type_name -> shit.app.v1.ReviewSnapshot
@@ -1870,31 +1909,33 @@ var file_shit_app_v1_review_proto_depIdxs = []int32{
 	29, // 6: shit.app.v1.ReviewSnapshot.unread_edits:type_name -> shit.app.v1.UnreadEdits
 	30, // 7: shit.app.v1.ReviewSnapshot.access_requests:type_name -> shit.app.v1.AccessRequest
 	3,  // 8: shit.app.v1.ReviewSnapshot.files:type_name -> shit.app.v1.ReviewFile
-	18, // 9: shit.app.v1.ReviewFile.version:type_name -> shit.app.v1.DocVersionInfo
-	20, // 10: shit.app.v1.ReviewFile.unavailable:type_name -> shit.app.v1.DocUnavailable
-	28, // 11: shit.app.v1.ReviewFile.threads:type_name -> shit.app.v1.Thread
-	31, // 12: shit.app.v1.ReviewFile.passages:type_name -> shit.app.v1.Passage
-	32, // 13: shit.app.v1.ReviewEvents.events:type_name -> shit.app.v1.Event
-	30, // 14: shit.app.v1.ReviewEvents.access_requests:type_name -> shit.app.v1.AccessRequest
-	18, // 15: shit.app.v1.ListDocVersionsResponse.versions:type_name -> shit.app.v1.DocVersionInfo
-	19, // 16: shit.app.v1.GetDocVersionResponse.version:type_name -> shit.app.v1.DocVersion
-	18, // 17: shit.app.v1.ListFileVersionsResponse.versions:type_name -> shit.app.v1.DocVersionInfo
-	19, // 18: shit.app.v1.GetFileVersionResponse.version:type_name -> shit.app.v1.DocVersion
-	33, // 19: shit.app.v1.DocVersionInfo.recorded_at:type_name -> google.protobuf.Timestamp
-	34, // 20: shit.app.v1.DocVersionInfo.author:type_name -> shit.app.v1.Author
-	35, // 21: shit.app.v1.DocVersionInfo.device:type_name -> shit.app.v1.Device
-	18, // 22: shit.app.v1.DocVersion.info:type_name -> shit.app.v1.DocVersionInfo
-	36, // 23: shit.app.v1.DocVersion.placements:type_name -> shit.app.v1.ThreadPlacement
-	31, // 24: shit.app.v1.DocVersion.passages:type_name -> shit.app.v1.Passage
-	19, // 25: shit.app.v1.DocChanged.version:type_name -> shit.app.v1.DocVersion
-	20, // 26: shit.app.v1.DocChanged.unavailable:type_name -> shit.app.v1.DocUnavailable
-	19, // 27: shit.app.v1.FileChanged.version:type_name -> shit.app.v1.DocVersion
-	20, // 28: shit.app.v1.FileChanged.unavailable:type_name -> shit.app.v1.DocUnavailable
-	29, // [29:29] is the sub-list for method output_type
-	29, // [29:29] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	31, // 9: shit.app.v1.ReviewSnapshot.sharing:type_name -> shit.app.v1.Sharing
+	18, // 10: shit.app.v1.ReviewFile.version:type_name -> shit.app.v1.DocVersionInfo
+	20, // 11: shit.app.v1.ReviewFile.unavailable:type_name -> shit.app.v1.DocUnavailable
+	28, // 12: shit.app.v1.ReviewFile.threads:type_name -> shit.app.v1.Thread
+	32, // 13: shit.app.v1.ReviewFile.passages:type_name -> shit.app.v1.Passage
+	33, // 14: shit.app.v1.ReviewEvents.events:type_name -> shit.app.v1.Event
+	30, // 15: shit.app.v1.ReviewEvents.access_requests:type_name -> shit.app.v1.AccessRequest
+	31, // 16: shit.app.v1.ReviewEvents.sharing:type_name -> shit.app.v1.Sharing
+	18, // 17: shit.app.v1.ListDocVersionsResponse.versions:type_name -> shit.app.v1.DocVersionInfo
+	19, // 18: shit.app.v1.GetDocVersionResponse.version:type_name -> shit.app.v1.DocVersion
+	18, // 19: shit.app.v1.ListFileVersionsResponse.versions:type_name -> shit.app.v1.DocVersionInfo
+	19, // 20: shit.app.v1.GetFileVersionResponse.version:type_name -> shit.app.v1.DocVersion
+	34, // 21: shit.app.v1.DocVersionInfo.recorded_at:type_name -> google.protobuf.Timestamp
+	35, // 22: shit.app.v1.DocVersionInfo.author:type_name -> shit.app.v1.Author
+	36, // 23: shit.app.v1.DocVersionInfo.device:type_name -> shit.app.v1.Device
+	18, // 24: shit.app.v1.DocVersion.info:type_name -> shit.app.v1.DocVersionInfo
+	37, // 25: shit.app.v1.DocVersion.placements:type_name -> shit.app.v1.ThreadPlacement
+	32, // 26: shit.app.v1.DocVersion.passages:type_name -> shit.app.v1.Passage
+	19, // 27: shit.app.v1.DocChanged.version:type_name -> shit.app.v1.DocVersion
+	20, // 28: shit.app.v1.DocChanged.unavailable:type_name -> shit.app.v1.DocUnavailable
+	19, // 29: shit.app.v1.FileChanged.version:type_name -> shit.app.v1.DocVersion
+	20, // 30: shit.app.v1.FileChanged.unavailable:type_name -> shit.app.v1.DocUnavailable
+	31, // [31:31] is the sub-list for method output_type
+	31, // [31:31] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_shit_app_v1_review_proto_init() }
@@ -1905,6 +1946,7 @@ func file_shit_app_v1_review_proto_init() {
 	file_shit_app_v1_access_proto_init()
 	file_shit_app_v1_edit_proto_init()
 	file_shit_app_v1_envelope_proto_init()
+	file_shit_app_v1_share_proto_init()
 	file_shit_app_v1_thread_proto_init()
 	file_shit_app_v1_review_proto_msgTypes[0].OneofWrappers = []any{}
 	file_shit_app_v1_review_proto_msgTypes[1].OneofWrappers = []any{

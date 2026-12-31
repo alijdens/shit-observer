@@ -57,6 +57,8 @@ message Registered {
   string id = 1;
   // The relay takes Push: it holds a sender key. An instance sends none otherwise.
   bool push = 2;
+  // The relay carries joins (KIND_JOIN). Without it a share link reaches nobody, so an instance makes none.
+  bool joins = 3;
 }
 
 // The relay refused the registration, and closes the connection with CLOSE_CODE_REFUSED.
@@ -82,6 +84,8 @@ message Incoming {
     KIND_CHANNEL = 1;
     // A pairing handshake, at /i/<id>/pair/channel.
     KIND_PAIRING = 2;
+    // A join through a share link, at /i/<id>/join/channel.
+    KIND_JOIN = 3;
   }
   string token = 1;
   Kind kind = 2;

@@ -2,12 +2,14 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
+import { expect, test, type WebSocketRoute } from '@playwright/test';
 
 import { instanceId } from '../src/channel/keys';
 import { McpSession, shitWith } from './agent';
+import { expectCard } from './card';
 import { api as daemonApi, launchDaemon, type Daemon } from './daemon';
 import { LINE } from './line';
+import { recordSent } from './sent';
 
 // Each test pairs with a daemon of its own, since pairing changes who the instance trusts.
 let daemon: Daemon;
@@ -35,21 +37,6 @@ interface PairingRequest {
 
 const createOffer = () => api<{ id: string; link: string }>('POST', '/pairings');
 const offer = (id: string) => api<{ state: string; requests: PairingRequest[] }>('GET', `/pairings/${id}`);
-
-// Records what the page sends: request URLs and bodies, and WebSocket frames.
-function recordSent(page: Page): Buffer[] {
-  const sent: Buffer[] = [];
-  page.on('request', (r) => {
-    sent.push(Buffer.from(r.url()));
-    const body = r.postDataBuffer();
-    if (body) sent.push(body);
-  });
-  page.on('websocket', (ws) => {
-    sent.push(Buffer.from(ws.url()));
-    ws.on('framesent', (f) => sent.push(Buffer.from(f.payload)));
-  });
-  return sent;
-}
 
 test('a browser pairs through its link, approved through the local API, then opens a review', async ({ page, browser, viewport }) => {
   const sent = recordSent(page);
@@ -180,48 +167,6 @@ test('a denied browser isn’t paired, so its review links say to pair', async (
   await page.goto(unknown.href);
   await expect(page.getByRole('heading', { name: "This link expired or isn't valid" })).toBeVisible();
 });
-
-// Each state is drawn in the look and feel's card: on paper under the
-// header, the title in the display face, the code in the mono one, the steps numbered, within the page's
-// width.
-async function expectCard(page: Page, scheme: 'light' | 'dark', heading: string, { steps = 0, code = false } = {}) {
-  const card = page.locator('.pair-card');
-  await expect(card.getByRole('heading', { level: 1, name: heading })).toBeVisible();
-  if (code) await expect(card.getByLabel('Code')).toHaveText(/^[0-9]{4}$/);
-  const look = await card.evaluate((el) => {
-    const token = (name: string) => {
-      const probe = document.createElement('div');
-      probe.style.background = `var(--${name})`;
-      document.body.append(probe);
-      const colour = getComputedStyle(probe).backgroundColor;
-      probe.remove();
-      return colour;
-    };
-    const font = (selector: string) => {
-      const e = el.querySelector(selector);
-      return e && getComputedStyle(e).fontFamily;
-    };
-    return {
-      paper: token('paper'),
-      surface: token('surface'),
-      body: getComputedStyle(document.body).backgroundColor,
-      card: getComputedStyle(el).backgroundColor,
-      title: font('h1'),
-      code: font('.code'),
-      steps: [...el.querySelectorAll('ol.steps > li')].map((li) => getComputedStyle(li, '::before').content),
-      below: el.getBoundingClientRect().top - document.querySelector('header')!.getBoundingClientRect().bottom,
-      widths: [document.documentElement.scrollWidth, window.innerWidth],
-    };
-  });
-  expect(look.paper).toBe(scheme === 'light' ? 'rgb(251, 250, 247)' : 'rgb(22, 21, 15)');
-  expect(look.body).toBe(look.paper);
-  expect(look.card).toBe(look.surface);
-  expect(look.below).toBeGreaterThanOrEqual(0);
-  expect(look.title).toMatch(/^"?Bricolage Grotesque/);
-  if (code) expect(look.code).toMatch(/^"?JetBrains Mono/);
-  expect(look.steps).toEqual(Array(steps).fill('counter(step)'));
-  expect(look.widths[0]).toBe(look.widths[1]);
-}
 
 test('the marker swipe behind a wait loops, and is a still tint with reduced motion', async ({ page, isMobile }) => {
   test.skip(isMobile, 'the swipe’s animation is a phone’s as a desktop’s');

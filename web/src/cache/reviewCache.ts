@@ -2,8 +2,8 @@
 // the latest state and its revision, and the version last shown of each of
 // its files, with its content, so a review opens at once, reads while its instance is offline, and the viewer can
 // diff against what it last showed without fetching anything; and the owner's comments the instance
-// refused, the latest comment the review had when each owner comment was sent, the agent comments the
-// owner has seen, the render problems this browser reported, and the owner's drafts. Older versions aren't
+// refused, the latest comment the review had when each owner comment was sent, the others' comments
+// the reader has seen, the render problems this browser reported, and the owner's drafts. Older versions aren't
 // kept. It isn't encrypted at rest.
 import type { Any } from '@bufbuild/protobuf/wkt';
 
@@ -28,7 +28,7 @@ const REVIEWS_BY_OPENED = 'opened-at';
 const SHOWN = 'shown';
 // The owner's comments the instance refused, by review, kept with their text until dismissed.
 const UNDELIVERED = 'undelivered';
-// The latest agent comment the owner has seen in each thread, by review.
+// The latest of the others' comments the reader has seen in each thread, by review.
 const SEEN = 'seen';
 // By review, the latest comment the review had when each owner comment not yet answered was sent.
 const SENT = 'sent';
@@ -52,7 +52,7 @@ export interface UndeliveredComment {
   message: string;
 }
 
-// By thread id, the id of the latest agent comment the owner has seen in it.
+// By thread id, the id of the latest of the others' comments the reader has seen in it.
 export type SeenComments = Record<string, bigint>;
 
 // By delivery id, the id of the latest comment the review had when the owner comment was sent, 0 for
@@ -91,10 +91,12 @@ export const NO_DRAFTS: Drafts = { replies: {}, comments: {} };
 
 // Fields an app adds to the review's state are optional here, so an entry an older app cached, or rewrote
 // without them, still reads.
-export interface CachedReview extends Omit<ReviewSnapshot, 'staysOpen' | 'takesEdits' | 'files' | 'passages'> {
+export interface CachedReview extends Omit<ReviewSnapshot, 'staysOpen' | 'takesEdits' | 'takesShares' | 'files' | 'passages'> {
   // Unset in an entry an app cached before it knew the field, which resuming replaces with a snapshot.
   staysOpen?: boolean;
   takesEdits?: boolean;
+  // Unset in such an entry too, until resuming says.
+  takesShares?: boolean;
   files?: ReviewFile[];
   passages?: Passage[];
   review: string;
@@ -272,12 +274,12 @@ export class ReviewCache {
     });
   }
 
-  // The latest agent comment the owner has seen in each of the review's threads.
+  // The latest of the others' comments the reader has seen in each of the review's threads.
   async seen(review: string): Promise<SeenComments> {
     return (await this.run('readonly', (tx) => request(tx.objectStore(SEEN).get(review)))) ?? {};
   }
 
-  // Records that the owner has seen the thread's agent comments up to comment, and returns what is
+  // Records that the reader has seen the others' comments in the thread up to comment, and returns what is
   // seen now. A review that isn't cached records nothing.
   markSeen(review: string, thread: bigint, comment: bigint): Promise<SeenComments> {
     return this.run('readwrite', async (tx) => {

@@ -58,6 +58,15 @@ export function isSharedDoc(path: string, sharedDocPath: string): boolean {
   return segments([dirname(sharedDocPath), path].filter(Boolean).join('/')).join('/') === segments(sharedDocPath).join('/');
 }
 
+// Whether path, as a link in the file at from writes it (parseFileLink), names the shared doc, with from and sharedDocPath
+// as the instance gives them. It is tried where OpenFile tries it: from the file's folder, then from the project's root.
+// It goes by the name, as isSharedDoc does.
+export function namesSharedDoc(path: string, from: string, sharedDocPath: string): boolean {
+  const normal = (p: string) => (p.startsWith('/') ? '/' : '') + segments(p).join('/');
+  const tried = /^~?\//.test(path) ? [path] : [from.slice(0, from.lastIndexOf('/') + 1) + path, path];
+  return tried.some((p) => normal(p) === normal(sharedDocPath));
+}
+
 // The fragment of a link to a place in the doc it's in (#section, a footnote), decoded and without its #,
 // or undefined for a link anywhere else.
 export function fragmentOf(href: string): string | undefined {

@@ -108,7 +108,8 @@ func (x *GetSettingsResponse) GetSettings() []*Setting {
 }
 
 // SetSetting: sets one of those settings. A name that isn't one of them is ERROR_CODE_UNKNOWN_SETTING, and a
-// value of another type than the setting's is ERROR_CODE_WRONG_SETTING_TYPE.
+// value of another type than the setting's is ERROR_CODE_WRONG_SETTING_TYPE. One of its type that it can't
+// take, such as a name that is too long, is ERROR_CODE_FAILED_PRECONDITION, with a message for the owner.
 type SetSettingRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -252,9 +253,12 @@ func (x *Setting) GetValue() *SettingValue {
 
 type SettingValue struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// A kind the app doesn't know is a setting it doesn't show.
+	//
 	// Types that are valid to be assigned to Kind:
 	//
 	//	*SettingValue_BoolValue
+	//	*SettingValue_StringValue
 	Kind          isSettingValue_Kind `protobuf_oneof:"kind"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -306,6 +310,15 @@ func (x *SettingValue) GetBoolValue() bool {
 	return false
 }
 
+func (x *SettingValue) GetStringValue() string {
+	if x != nil {
+		if x, ok := x.Kind.(*SettingValue_StringValue); ok {
+			return x.StringValue
+		}
+	}
+	return ""
+}
+
 type isSettingValue_Kind interface {
 	isSettingValue_Kind()
 }
@@ -314,7 +327,13 @@ type SettingValue_BoolValue struct {
 	BoolValue bool `protobuf:"varint,1,opt,name=bool_value,json=boolValue,proto3,oneof"`
 }
 
+type SettingValue_StringValue struct {
+	StringValue string `protobuf:"bytes,2,opt,name=string_value,json=stringValue,proto3,oneof"`
+}
+
 func (*SettingValue_BoolValue) isSettingValue_Kind() {}
+
+func (*SettingValue_StringValue) isSettingValue_Kind() {}
 
 var File_shit_app_v1_settings_proto protoreflect.FileDescriptor
 
@@ -330,10 +349,11 @@ const file_shit_app_v1_settings_proto_rawDesc = "" +
 	"\x12SetSettingResponse\"N\n" +
 	"\aSetting\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12/\n" +
-	"\x05value\x18\x02 \x01(\v2\x19.shit.app.v1.SettingValueR\x05value\"7\n" +
+	"\x05value\x18\x02 \x01(\v2\x19.shit.app.v1.SettingValueR\x05value\"\\\n" +
 	"\fSettingValue\x12\x1f\n" +
 	"\n" +
-	"bool_value\x18\x01 \x01(\bH\x00R\tboolValueB\x06\n" +
+	"bool_value\x18\x01 \x01(\bH\x00R\tboolValue\x12#\n" +
+	"\fstring_value\x18\x02 \x01(\tH\x00R\vstringValueB\x06\n" +
 	"\x04kindB\xb5\x01\n" +
 	"\x0fcom.shit.app.v1B\rSettingsProtoP\x01ZEgithub.com/alijdens/shit-observer/internal/protogen/shit/app/v1;appv1\xa2\x02\x03SAX\xaa\x02\vShit.App.V1\xca\x02\vShit\\App\\V1\xe2\x02\x17Shit\\App\\V1\\GPBMetadata\xea\x02\rShit::App::V1b\x06proto3"
 
@@ -376,6 +396,7 @@ func file_shit_app_v1_settings_proto_init() {
 	}
 	file_shit_app_v1_settings_proto_msgTypes[5].OneofWrappers = []any{
 		(*SettingValue_BoolValue)(nil),
+		(*SettingValue_StringValue)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

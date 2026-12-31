@@ -7,11 +7,13 @@ import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { command, RequestError, type Client } from '../api/client';
+import { editDoc } from '../api/edits';
 import { answer, answerNewer, event, nextRequest, setup } from '../api/testing';
-import { PlacementState, resolveThread, thread, threadPlacement, type Thread } from '../api/threads';
+import { PlacementState, reply, resolveThread, thread, threadPlacement, type Thread } from '../api/threads';
 import type { Session } from '../channel/session';
 import { DeliveryAckSchema } from '../protogen/shit/channel/v1/channel_pb';
 import { AccessAnswered_Answer, AccessAnsweredSchema, AccessRequest_Reason } from '../protogen/shit/app/v1/access_pb';
+import { EditDocResponseSchema } from '../protogen/shit/app/v1/edit_pb';
 import { ErrorCode, EventSchema, ResponseSchema } from '../protogen/shit/app/v1/envelope_pb';
 import {
   DocChangedSchema,
@@ -26,11 +28,24 @@ import {
   SubscribeReviewResponseSchema,
 } from '../protogen/shit/app/v1/review_pb';
 import {
+  AsksOwnerChangedSchema,
+  GuestAnswer,
+  GuestAnsweredSchema,
+  GuestAskedSchema,
+  GuestCommentsSentSchema,
+  GuestJoinedSchema,
+  GuestRemovedSchema,
+  OwnerNameChangedSchema,
+  SendsOnArrivalChangedSchema,
+  SharingChangedSchema,
+} from '../protogen/shit/app/v1/share_pb';
+import {
   Author,
   CommentAddedSchema,
   CommentPickedUpSchema,
   CommentSchema,
   FileThreadCreatedSchema,
+  ReplyResponseSchema,
   ResolveThreadResponseSchema,
   ThreadCreatedSchema,
   ThreadPlacementSchema,
@@ -38,7 +53,7 @@ import {
   ThreadSchema,
   ThreadUpdatedSchema,
 } from '../protogen/shit/app/v1/thread_pb';
-import { ReviewFollower, update, type LiveReview, type ReviewView } from './follow';
+import { ReviewFollower, update, type FollowOptions, type LiveReview, type ReviewView } from './follow';
 import { ReviewCache, type CachedReview } from './reviewCache';
 
 beforeEach(() => {
@@ -68,6 +83,7 @@ const cached: CachedReview = {
   ended: false,
   staysOpen: true,
   takesEdits: true,
+  takesShares: false,
   threads: [],
   files: [],
   passages: [],
@@ -85,6 +101,9 @@ async function start(entry?: CachedReview) {
   if (entry) await cache.put(entry);
   return { ...s, cache };
 }
+
+// For a test of what each live event does, which waits for each: none is held to show with the next.
+const ONE_BY_ONE = { groupMs: 0 };
 
 // Records a follower's views, and waits for one.
 function viewer() {
@@ -120,7 +139,7 @@ describe('opening a review', () => {
     const { client, connect, cache } = await start(cached);
     const instance = await connect();
     const v = viewer();
-    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange);
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, ONE_BY_ONE);
     expect(v.views[0]).toEqual({ review: { ...cached, openedAt: 1000 }, docLive: false, threadsLive: false, status: 'opening' });
 
     const { id, since } = await subscribed(instance);
@@ -155,7 +174,7 @@ describe('opening a review', () => {
     const { client, connect, cache } = await start(cached);
     const instance = await connect();
     const v = viewer();
-    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange);
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, ONE_BY_ONE);
     const { id } = await subscribed(instance);
     const plan = (n: bigint, content: string) => ev(n, FileChangedSchema, { path: 'docs/plan.md', change: { case: 'version', value: versionMessage(n, content) } });
     await answer(instance, id, SubscribeReviewResponseSchema, { state: { case: 'events', value: { revision: 5n, events: [plan(5n, '# v5')] } } });
@@ -196,6 +215,7 @@ describe('opening a review', () => {
       ended: false,
       staysOpen: false,
       takesEdits: false,
+      takesShares: false,
       threads: [],
       files: [],
       passages: [],
@@ -336,7 +356,7 @@ describe('threads', () => {
     const { client, connect, cache } = await start();
     const instance = await connect();
     const v = viewer();
-    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange);
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, ONE_BY_ONE);
     const { id } = await subscribed(instance);
     const doc = { ...versionMessage(3n, '# v3'), passages: [passage(1n, 3n)] };
     const files = [{ path: PLAN, threads: [t8], passages: [passage(2n, 2n)] }];
@@ -404,7 +424,7 @@ describe('threads', () => {
     const { client, connect, cache } = await start(withThread);
     const instance = await connect();
     const v = viewer();
-    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange);
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, ONE_BY_ONE);
     const { id } = await subscribed(instance);
     await answer(instance, id, SubscribeReviewResponseSchema, { state: { case: 'events', value: { revision: 4n } } });
     await v.until((view) => view.status === 'live');
@@ -439,11 +459,106 @@ describe('threads', () => {
     expect(await cache.get('r1')).toEqual(want);
   });
 
+  it('takes in who reads the review as it is on resuming, the owner’s name as it changes, and the guests’ comments sent to the agent', async () => {
+    const sharing = { guest: true, shared: true, asksOwner: false, sendsOnArrival: false };
+    const guests = (id: bigint) => ({ ...commentMessage(id, 7n, Author.GUEST), guestName: 'Ana', waiting: true });
+    const { client, connect, cache } = await start({ ...withThread, threads: [decoded({ ...t7, comments: [guests(1n), guests(2n), commentMessage(3n, 7n, Author.AGENT)] })], sharing: { ...sharing, ownerName: 'Sam' } });
+    const instance = await connect();
+    const v = viewer();
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, ONE_BY_ONE);
+    const { id } = await subscribed(instance);
+    // Changed while this browser was away, with no event for it.
+    await answer(instance, id, SubscribeReviewResponseSchema, { state: { case: 'events', value: { revision: 4n, sharing: { ...sharing, ownerName: 'Samira' } } } });
+    expect((await v.until((view) => view.status === 'live')).review!.sharing).toEqual({ ...sharing, ownerName: 'Samira' });
+
+    await event(instance, 5n, OwnerNameChangedSchema, { name: 'Sam' });
+    expect((await v.until((view) => view.review?.revision === 5n)).review!.sharing).toEqual({ ...sharing, ownerName: 'Sam' });
+    await event(instance, 6n, OwnerNameChangedSchema, {});
+    expect((await v.until((view) => view.review?.revision === 6n)).review!.sharing).toEqual(sharing);
+
+    await event(instance, 7n, GuestCommentsSentSchema, { comments: [1n] });
+    const sent = await v.until((view) => view.review?.revision === 7n);
+    await follower.close();
+    const [first, second] = sent.review!.threads[0].comments;
+    expect(first).not.toHaveProperty('waiting');
+    expect(first.sentAfter).toBe(3n);
+    expect(second.waiting).toBe(true);
+    expect(await cache.get('r1')).toEqual(sent.review);
+  });
+
+  it('learns on resuming that the shit was updated to one that shares, then follows the sharing, telling whenever the link or who is in may have changed', async () => {
+    const { client, connect, cache } = await start({ ...withThread, takesShares: undefined });
+    const instance = await connect();
+    const v = viewer();
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, ONE_BY_ONE);
+    const { id, since } = await subscribed(instance);
+    expect(since).toBe(withThread.revision);
+    const sharing = { asksOwner: true };
+    await answer(instance, id, SubscribeReviewResponseSchema, { state: { case: 'events', value: { revision: 4n, takesShares: true, sharing } } });
+    const resumed = await v.until((view) => view.status === 'live');
+    expect(resumed.review).toMatchObject({ takesShares: true, sharing: { guest: false, shared: false, asksOwner: true, sendsOnArrival: false } });
+    expect(resumed.shareNews).toBe(1);
+
+    const guest = { id: 'g1', name: 'Ana', since: at };
+    await event(instance, 5n, SharingChangedSchema, { shared: true });
+    await event(instance, 6n, GuestJoinedSchema, { guest });
+    await event(instance, 7n, GuestRemovedSchema, { guest: 'g1' });
+    expect((await v.until((view) => view.review?.revision === 7n)).shareNews).toBe(4);
+    await event(instance, 8n, AsksOwnerChangedSchema, { asksOwner: false });
+    await event(instance, 9n, SendsOnArrivalChangedSchema, { sendsOnArrival: true });
+    const last = await v.until((view) => view.review?.revision === 9n);
+    await follower.close();
+    expect(last.review!.sharing).toEqual({ guest: false, shared: true, asksOwner: false, sendsOnArrival: true });
+    expect(last.shareNews).toBe(4);
+    expect(last.review!.others).toEqual([]);
+    expect(await cache.get('r1')).toEqual(last.review);
+  });
+
+  it('follows who waits to be let in, who asked first first, until answered or sharing stops', async () => {
+    const { client, connect, cache } = await start(withThread);
+    const instance = await connect();
+    const v = viewer();
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, ONE_BY_ONE);
+    const { id } = await subscribed(instance);
+    const asks = (id: string, name: string) => ({ id, name, code: '4821', since: at });
+    const names = async (revision: bigint) => (await v.until((view) => view.review?.revision === revision)).review!.sharing!.asking?.map((a) => a.typed);
+    await answer(instance, id, SubscribeReviewResponseSchema, { state: { case: 'events', value: { revision: 4n, sharing: { shared: true, asksOwner: true, asking: [asks('a', 'Ana')] } } } });
+    expect((await v.until((view) => view.status === 'live')).review!.sharing!.asking).toMatchObject([{ typed: 'Ana' }]);
+    await event(instance, 5n, GuestAskedSchema, { asking: asks('b', 'Bo') });
+    // Another name takes the place of the one before it.
+    await event(instance, 6n, GuestAskedSchema, { asking: asks('a', 'Anna  B') });
+    const both = await v.until((view) => view.review?.revision === 6n);
+    expect(both.review!.sharing!.asking).toMatchObject([{ id: 'a', name: 'Anna B', typed: 'Anna  B', code: '4821' }, { id: 'b' }]);
+    await event(instance, 7n, GuestAnsweredSchema, { asking: 'a', answer: GuestAnswer.ONCE });
+    expect(await names(7n)).toEqual(['Bo']);
+    await event(instance, 8n, GuestAnsweredSchema, { asking: 'b' });
+    expect(await names(8n)).toBeUndefined();
+    await event(instance, 9n, GuestAskedSchema, { asking: asks('c', 'Cy') });
+    await event(instance, 10n, SharingChangedSchema, { shared: false });
+    expect(await names(10n)).toBeUndefined();
+    await follower.close();
+  });
+
+  it('takes in whether guests’ comments go to the agent on arrival, as it changes, whatever else of sharing does', async () => {
+    const { client, connect, cache } = await start(withThread);
+    const instance = await connect();
+    const v = viewer();
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, ONE_BY_ONE);
+    const { id } = await subscribed(instance);
+    await answer(instance, id, SubscribeReviewResponseSchema, { state: { case: 'events', value: { revision: 4n, sharing: { ownerName: 'Sam' } } } });
+    await event(instance, 5n, SendsOnArrivalChangedSchema, { sendsOnArrival: true });
+    await event(instance, 6n, OwnerNameChangedSchema, { name: 'Samira' });
+    expect((await v.until((view) => view.review?.revision === 6n)).review!.sharing).toMatchObject({ ownerName: 'Samira', sendsOnArrival: true });
+    await event(instance, 7n, SendsOnArrivalChangedSchema, {});
+    expect((await v.until((view) => view.review?.revision === 7n)).review!.sharing).toMatchObject({ ownerName: 'Samira', sendsOnArrival: false });
+    await follower.close();
+  });
+
   it('says which thread changes arrived live: not the replayed ones, nor a snapshot on reconnecting', async () => {
     const { client, connect, cache, served } = await start(withThread);
     let instance = await connect();
     const v = viewer();
-    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange);
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, ONE_BY_ONE);
     let sub = await subscribed(instance);
     const resolved = { ...t7, resolvedBy: Author.AGENT, resolvedAt: at };
     const resolve = { thread: 7n, resolvedBy: Author.AGENT, resolvedAt: at };
@@ -527,6 +642,58 @@ describe('threads', () => {
   });
 });
 
+describe('a review kept as a guest’s, or as the owner’s', () => {
+  const asGuest: CachedReview = { ...cached, sharing: { guest: true, shared: true, asksOwner: false, sendsOnArrival: false, ownerName: 'Sam' } };
+  const snapshot = (guest: boolean) =>
+    ({ state: { case: 'snapshot', value: { revision: 4n, docPath: 'docs/spec.md', doc: versionMessage(3n, '# v3'), sharing: { guest } } } }) as const;
+
+  it.each([
+    ['a guest’s, by a browser that is paired now', asGuest, false],
+    ['the owner’s, by a browser that is a guest now', cached, true],
+  ])('is not shown nor resumed from when it is %s, and its drafts stay', async (_, entry, guest) => {
+    const { client, connect, cache } = await start(entry);
+    const drafts = { replies: { '7': [{ kind: 'text' as const, text: 'Half' }] }, comments: {} };
+    await cache.putDrafts('r1', drafts);
+    const instance = await connect();
+    const v = viewer();
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, { guest });
+    expect(v.views[0].review).toBeUndefined();
+    const { id, since } = await subscribed(instance);
+    expect(since).toBeUndefined();
+    await answer(instance, id, SubscribeReviewResponseSchema, snapshot(guest));
+    await v.until((view) => view.status === 'live');
+    await follower.close();
+    expect((await cache.get('r1'))!.sharing?.guest ?? false).toBe(guest);
+    expect(await cache.drafts('r1')).toEqual(drafts);
+  });
+
+  it('is shown at once and resumed from when it is what the browser is', async () => {
+    const { client, connect, cache } = await start(asGuest);
+    const instance = await connect();
+    const v = viewer();
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, { guest: true });
+    expect(v.views[0].review).toMatchObject({ revision: 4n });
+    expect((await subscribed(instance)).since).toBe(4n);
+    await follower.close();
+  });
+
+  it('is read again in full when the instance resumes it as the other', async () => {
+    const { client, connect, cache } = await start(asGuest);
+    const instance = await connect();
+    const v = viewer();
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, { guest: true });
+    const first = await subscribed(instance);
+    await answer(instance, first.id, SubscribeReviewResponseSchema, { state: { case: 'events', value: { revision: 4n, sharing: { guest: false } } } });
+    let next = await nextRequest(instance);
+    while (next.request.method !== 'SubscribeReview') next = await nextRequest(instance);
+    expect(anyUnpack(next.request.params!, SubscribeReviewRequestSchema)!.sinceRevision).toBeUndefined();
+    await answer(instance, next.request.id, SubscribeReviewResponseSchema, snapshot(false));
+    const live = await v.until((view) => view.status === 'live');
+    await follower.close();
+    expect(live.review!.sharing?.guest ?? false).toBe(false);
+  });
+});
+
 describe('with the instance unreachable', () => {
   it('shows the cached review offline, and resumes once connected', async () => {
     const { client, connect, cache } = await start(cached);
@@ -546,7 +713,7 @@ describe('with the instance unreachable', () => {
     const { client, connect, cache, served } = await start(cached);
     let instance = await connect();
     const v = viewer();
-    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange);
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, ONE_BY_ONE);
     let sub = await subscribed(instance);
     await answer(instance, sub.id, SubscribeReviewResponseSchema, { state: { case: 'events', value: { revision: 4n } } });
     await v.until((view) => view.status === 'live');
@@ -567,7 +734,7 @@ describe('with the instance unreachable', () => {
     const { client, connect, cache, served } = await start(cached);
     let instance = await connect();
     const v = viewer();
-    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange);
+    const follower = await ReviewFollower.open(cache, client, 'r1', v.onChange, ONE_BY_ONE);
     let sub = await subscribed(instance);
     await answer(instance, sub.id, SubscribeReviewResponseSchema, {
       state: { case: 'events', value: { revision: 5n, events: [ev(5n, DocChangedSchema, { change: { case: 'version', value: versionMessage(4n, '# v4') } })] } },
@@ -674,45 +841,45 @@ describe('the version last shown', () => {
   });
 });
 
+// A follower of cached, live at its revision 4.
+async function following(opts?: FollowOptions) {
+  const s = await start(cached);
+  const instance = await s.connect();
+  const v = viewer();
+  const follower = await ReviewFollower.open(s.cache, s.client, 'r1', v.onChange, { catchUpMs: 2000, ...opts });
+  const { id } = await subscribed(instance);
+  await answer(instance, id, SubscribeReviewResponseSchema, { state: { case: 'events', value: { revision: 4n } } });
+  await v.until((view) => view.status === 'live');
+  return { ...s, instance, v, follower };
+}
+
+// The instance handles a ResolveThread of review, and its reply names revision.
+async function replied(client: Client, instance: Session, revision: bigint, review = 'r1') {
+  const resolved = resolveThread(client, review, 7n);
+  const { request, delivery } = await nextRequest(instance);
+  expect(request.method).toBe('ResolveThread');
+  const result = anyPack(ResolveThreadResponseSchema, create(ResolveThreadResponseSchema, { revision }));
+  const reply = create(ResponseSchema, { id: request.id, outcome: { case: 'result', value: result } });
+  await instance.send(DeliveryAckSchema, create(DeliveryAckSchema, { id: delivery!, reply: anyPack(ResponseSchema, reply) }));
+  expect(await resolved).toBe(revision);
+}
+
+// The instance's next requests report the review hidden, then shown: nothing went out before them.
+async function nothingAsked(instance: Session, follower: ReviewFollower) {
+  for (const visible of [false, true]) {
+    follower.setVisible(visible);
+    const { request } = await nextRequest(instance);
+    expect(request.method).toBe('SetReviewVisibility');
+    await answer(instance, request.id, SetReviewVisibilityResponseSchema, {});
+  }
+}
+
 describe('a review behind a command’s reply', () => {
   beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
   afterEach(() => void vi.useRealTimers());
 
-  // A follower of cached, live at its revision 4.
-  async function following() {
-    const s = await start(cached);
-    const instance = await s.connect();
-    const v = viewer();
-    const follower = await ReviewFollower.open(s.cache, s.client, 'r1', v.onChange, { catchUpMs: 2000 });
-    const { id } = await subscribed(instance);
-    await answer(instance, id, SubscribeReviewResponseSchema, { state: { case: 'events', value: { revision: 4n } } });
-    await v.until((view) => view.status === 'live');
-    return { ...s, instance, v, follower };
-  }
-
-  // The instance handles a ResolveThread of review, and its reply names revision.
-  async function replied(client: Client, instance: Session, revision: bigint, review = 'r1') {
-    const resolved = resolveThread(client, review, 7n);
-    const { request, delivery } = await nextRequest(instance);
-    expect(request.method).toBe('ResolveThread');
-    const result = anyPack(ResolveThreadResponseSchema, create(ResolveThreadResponseSchema, { revision }));
-    const reply = create(ResponseSchema, { id: request.id, outcome: { case: 'result', value: result } });
-    await instance.send(DeliveryAckSchema, create(DeliveryAckSchema, { id: delivery!, reply: anyPack(ResponseSchema, reply) }));
-    expect(await resolved).toBe(revision);
-  }
-
-  // The instance's next requests report the review hidden, then shown: nothing went out before them.
-  async function nothingAsked(instance: Session, follower: ReviewFollower) {
-    for (const visible of [false, true]) {
-      follower.setVisible(visible);
-      const { request } = await nextRequest(instance);
-      expect(request.method).toBe('SetReviewVisibility');
-      await answer(instance, request.id, SetReviewVisibilityResponseSchema, {});
-    }
-  }
-
   it('asks for the events after its revision once a reply names a later one for catchUpMs, staying live and subscribed', async () => {
-    const { client, cache, instance, v, follower } = await following();
+    const { client, cache, instance, v, follower } = await following(ONE_BY_ONE);
     await replied(client, instance, 6n);
     vi.advanceTimersByTime(1999);
     await nothingAsked(instance, follower);
@@ -812,6 +979,256 @@ describe('a review behind a command’s reply', () => {
   });
 });
 
+describe('live events that come close together', () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  // A follower live at revision 4, with what it showed and cached since.
+  async function grouping() {
+    const f = await following();
+    const puts = vi.spyOn(f.cache, 'put');
+    const first = f.v.views.length;
+    return {
+      ...f,
+      // The instance sends an event, and the follower has it once this resolves.
+      send: async <O extends DescMessage>(revision: bigint, schema: O, value: MessageInitShape<O>, instance = f.instance) => {
+        const came = new Promise<void>((resolve) => {
+          const stop = f.client.subscribe({ kind: { case: 'review', value: 'r1' } }, () => {
+            stop();
+            resolve();
+          });
+        });
+        await event(instance, revision, schema, value);
+        await came;
+      },
+      // The revision of each view since.
+      shown: () => f.v.views.slice(first).map((view) => view.review?.revision),
+      last: () => f.v.views.at(-1)!,
+      // Closes the follower, and returns the revision of each cache write.
+      cachedOnClose: async () => {
+        await f.follower.close();
+        return puts.mock.calls.map(([entry]) => entry.revision);
+      },
+    };
+  }
+
+  const listening = { listening: true };
+  const doc = (number: bigint) => ({ change: { case: 'version' as const, value: versionMessage(number, `# v${number}`) } });
+
+  it('shows the first at once and those within 500 ms of it together, in order, when the 500 ms end', async () => {
+    const { send, shown, last, cachedOnClose } = await grouping();
+    await send(5n, ListeningChangedSchema, listening);
+    expect(shown()).toEqual([5n]);
+    vi.advanceTimersByTime(200);
+    await send(6n, StringValueSchema, { value: 'a' });
+    await send(7n, ListeningChangedSchema, { listening: false });
+    vi.advanceTimersByTime(100);
+    await send(8n, StringValueSchema, { value: 'b' });
+    vi.advanceTimersByTime(199);
+    expect(shown()).toEqual([5n]);
+    vi.advanceTimersByTime(1);
+    expect(shown()).toEqual([5n, 8n]);
+    expect(last().review).toMatchObject({ listening: false });
+    expect(last().review!.others.map((a) => anyUnpack(a, StringValueSchema)!.value)).toEqual(['a', 'b']);
+
+    // Those shown together start the next 500 ms, after which one is shown at once again.
+    await send(9n, ListeningChangedSchema, listening);
+    vi.advanceTimersByTime(499);
+    expect(shown()).toEqual([5n, 8n]);
+    vi.advanceTimersByTime(1);
+    expect(shown()).toEqual([5n, 8n, 9n]);
+    vi.advanceTimersByTime(500);
+    await send(10n, ListeningChangedSchema, listening);
+    expect(shown()).toEqual([5n, 8n, 9n, 10n]);
+    expect(await cachedOnClose()).toEqual([5n, 8n, 9n, 10n]);
+  });
+
+  it('shows and caches a burst of 60 in a few goes, with every one of them', async () => {
+    const { send, shown, last, cachedOnClose } = await grouping();
+    for (let i = 1n; i <= 60n; i++) {
+      await send(4n + i, ThreadCreatedSchema, { thread: { id: i, kind: ThreadKind.COMMENT, anchor: { version: 3n, start: 2n, end: 4n, quote: 'v3' }, comments: [] } });
+      vi.advanceTimersByTime(10);
+    }
+    vi.advanceTimersByTime(500);
+    expect(last().review!.threads.map((t) => t.id)).toEqual(Array.from({ length: 60 }, (_, i) => BigInt(i + 1)));
+    // At 0, 500 and 1000 ms of a burst of 600.
+    expect(shown()).toHaveLength(3);
+    expect(await cachedOnClose()).toHaveLength(3);
+  });
+
+  it('shows one that comes after 500 ms at once, though a slowed timer still holds the ones before it', async () => {
+    const { send, shown, follower } = await grouping();
+    await send(5n, ListeningChangedSchema, listening);
+    await send(6n, ListeningChangedSchema, listening);
+    // The clock goes on, and the timer doesn't fire.
+    const now = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now + 500);
+    await send(7n, ListeningChangedSchema, listening);
+    clock.mockRestore();
+    expect(shown()).toEqual([5n, 7n]);
+    await follower.close();
+  });
+
+  it('hold back nothing else: what the page marks shown, and an access request', async () => {
+    const { send, last, follower } = await grouping();
+    await send(5n, ListeningChangedSchema, listening);
+    await send(6n, ListeningChangedSchema, listening);
+    follower.markShown(version(3n, '# v3'));
+    expect(last()).toMatchObject({ lastShown: { number: 3n }, review: { revision: 5n } });
+    const request = { id: 'a', number: 1, path: 'a.md', reason: AccessRequest_Reason.MATCHES_ASK, pattern: '', extension: '', approvalUrl: '', expiresAt: recordedAt };
+    follower.opened({ kind: 'waiting', request });
+    expect(last()).toMatchObject({ access: { waiting: [request] }, review: { revision: 5n } });
+    await follower.close();
+  });
+
+  it('are shown with a file the owner opened that joined the review', async () => {
+    const { send, last, follower } = await grouping();
+    await send(5n, ListeningChangedSchema, listening);
+    await send(6n, FileChangedSchema, { path: 'docs/plan.md', ...doc(4n) });
+    follower.opened({ kind: 'image', path: 'a.png', mediaType: 'image/png', content: new Uint8Array() });
+    expect(last().fileDocs).toBeUndefined();
+    const { number, hash } = version(4n, '# v4');
+    follower.opened({ kind: 'text', path: 'docs/plan.md', content: '# v4', line: 0, joined: { version: { number, hash, recordedAt }, placements: [], passages: [] } });
+    expect(last().fileDocs).toEqual({ 'docs/plan.md': version(4n, '# v4') });
+    await follower.close();
+  });
+
+  it('are shown as a comment is sent from here, and once it is answered, whichever of its event and its reply comes first', async () => {
+    const { client, instance, send, shown, last, follower } = await grouping();
+    await send(5n, ThreadCreatedSchema, { thread: { id: 7n, kind: ThreadKind.COMMENT, anchor: { version: 3n, start: 2n, end: 4n, quote: 'v3' }, comments: [] } });
+    await send(6n, ListeningChangedSchema, listening);
+    const sent = reply(client, 'r1', 7n, 'yes');
+    const { request, delivery } = await nextRequest(instance);
+    expect(shown()).toEqual([5n, 6n]);
+    await send(7n, CommentAddedSchema, { comment: { id: 1n, thread: 7n, author: Author.OWNER, text: 'yes', createdAt: timestampFromDate(recordedAt) } });
+    // Sending still, as the page shows it.
+    expect(shown()).toEqual([5n, 6n]);
+    const result = anyPack(ReplyResponseSchema, create(ReplyResponseSchema, { comment: 1n, revision: 7n }));
+    const answered = create(ResponseSchema, { id: request.id, outcome: { case: 'result', value: result } });
+    await instance.send(DeliveryAckSchema, create(DeliveryAckSchema, { id: delivery!, reply: anyPack(ResponseSchema, answered) }));
+    await sent;
+    expect(shown()).toEqual([5n, 6n, 7n]);
+    expect(last().review!.threads[0].comments).toMatchObject([{ id: 1n, text: 'yes' }]);
+
+    await replied(client, instance, 9n);
+    await send(8n, ListeningChangedSchema, listening);
+    expect(shown()).toEqual([5n, 6n, 7n]);
+    await send(9n, ThreadUpdatedSchema, { thread: 7n });
+    expect(shown()).toEqual([5n, 6n, 7n, 9n]);
+    await send(10n, ListeningChangedSchema, listening);
+    expect(shown()).toEqual([5n, 6n, 7n, 9n]);
+    await follower.close();
+  });
+
+  it('are shown one by one while a save is under way, which tells its own version from the agent’s', async () => {
+    const { client, instance, send, shown, follower } = await grouping();
+    void editDoc(client, 'r1', { baseVersion: 3n, range: { start: 0, end: 0 }, oldText: '', newText: 'a' });
+    expect((await nextRequest(instance)).request.method).toBe('EditDoc');
+    await send(5n, DocChangedSchema, doc(4n));
+    await send(6n, DocChangedSchema, doc(5n));
+    expect(shown()).toEqual([5n, 6n]);
+    await follower.close();
+  });
+
+  it('are shown one by one after a save’s reply too, until the review reaches the revision it names', async () => {
+    const { client, instance, send, shown, follower } = await grouping();
+    void editDoc(client, 'r1', { baseVersion: 3n, range: { start: 0, end: 0 }, oldText: '', newText: 'a' });
+    const { request, delivery } = await nextRequest(instance);
+    await send(5n, ListeningChangedSchema, listening);
+    const acknowledged = new Promise<void>((resolve) => {
+      const stop = client.onCommand((c) => {
+        if (!c.response) return;
+        stop();
+        resolve();
+      });
+    });
+    const result = anyPack(EditDocResponseSchema, create(EditDocResponseSchema, { revision: 8n, outcome: { case: 'saved', value: { version: 5n } } }));
+    const saved = create(ResponseSchema, { id: request.id, outcome: { case: 'result', value: result } });
+    await instance.send(DeliveryAckSchema, create(DeliveryAckSchema, { id: delivery!, reply: anyPack(ResponseSchema, saved) }));
+    await acknowledged;
+    // The agent's version, recorded as the save began, then the save's.
+    await send(6n, DocChangedSchema, doc(4n));
+    await send(7n, DocChangedSchema, doc(5n));
+    await send(8n, ListeningChangedSchema, listening);
+    expect(shown()).toEqual([5n, 6n, 7n, 8n]);
+    await send(9n, ListeningChangedSchema, listening);
+    expect(shown()).toEqual([5n, 6n, 7n, 8n]);
+    await follower.close();
+  });
+
+  it('are taken in before a resume, which asks for the events after them', async () => {
+    const { connect, served, instance, send, v, last, follower } = await grouping();
+    await send(5n, ListeningChangedSchema, listening);
+    await send(6n, ListeningChangedSchema, { listening: false });
+    instance.close();
+    await served();
+    expect(last()).toMatchObject({ status: 'offline', review: { revision: 6n, listening: false } });
+    const next = await connect();
+    const { id, since } = await subscribed(next);
+    expect(since).toBe(6n);
+    vi.advanceTimersByTime(500);
+    await answer(next, id, SubscribeReviewResponseSchema, { state: { case: 'events', value: { revision: 7n, events: [ev(7n, ListeningChangedSchema, listening)] } } });
+    await v.until((view) => view.status === 'live' && view.review?.revision === 7n);
+    // Those the resume brought start the 500 ms too.
+    await send(8n, ListeningChangedSchema, listening, next);
+    expect(last().review!.revision).toBe(7n);
+    vi.advanceTimersByTime(500);
+    expect(last().review!.revision).toBe(8n);
+    await follower.close();
+  });
+
+  it('are taken in before a catch-up, which asks for the events after them', async () => {
+    const { client, instance, send, shown, last, v, follower } = await grouping();
+    await replied(client, instance, 7n);
+    vi.advanceTimersByTime(1800);
+    await send(5n, ListeningChangedSchema, listening);
+    vi.advanceTimersByTime(100);
+    await send(6n, ListeningChangedSchema, { listening: false });
+    expect(shown()).toEqual([5n]);
+    vi.advanceTimersByTime(100);
+    expect(last().review).toMatchObject({ revision: 6n, listening: false });
+    const { id, since } = await subscribed(instance);
+    expect(since).toBe(6n);
+    await answer(instance, id, SubscribeReviewResponseSchema, {
+      state: { case: 'events', value: { revision: 7n, events: [ev(7n, ListeningChangedSchema, listening)] } },
+    });
+    await v.until((view) => view.review?.revision === 7n);
+    vi.advanceTimersByTime(500);
+    expect(last().review).toMatchObject({ revision: 7n, listening: true });
+    await follower.close();
+  });
+
+  it('are shown and cached as the page is hidden', async () => {
+    const { send, shown, follower, cache } = await grouping();
+    await send(5n, ListeningChangedSchema, listening);
+    await send(6n, ListeningChangedSchema, listening);
+    follower.setVisible(false);
+    expect(shown()).toEqual([5n, 6n]);
+    await expect.poll(async () => (await cache.get('r1'))?.revision).toBe(6n);
+    await follower.close();
+  });
+
+  it('are cached as the review is closed', async () => {
+    const { send, cache, cachedOnClose } = await grouping();
+    await send(5n, ListeningChangedSchema, listening);
+    await send(6n, ReviewEndedSchema, {});
+    expect(await cachedOnClose()).toEqual([5n, 6n]);
+    expect(await cache.get('r1')).toMatchObject({ revision: 6n, ended: true });
+  });
+
+  it('give way to the review being deleted, which shows at once', async () => {
+    const { send, last, shown, cache, follower } = await grouping();
+    await send(5n, ListeningChangedSchema, listening);
+    await send(6n, ListeningChangedSchema, listening);
+    await send(0n, ReviewDeletedSchema, {});
+    expect(last()).toMatchObject({ status: 'deleted', review: undefined });
+    vi.advanceTimersByTime(500);
+    expect(shown()).toEqual([5n, undefined]);
+    await follower.close();
+    expect(await cache.get('r1')).toBeUndefined();
+  });
+});
+
 describe('visibility', () => {
   // The instance's next request, which must be a query reporting r1 visible or hidden.
   async function reported(instance: Session) {
@@ -869,7 +1286,7 @@ describe('a review the instance no longer has', () => {
     await answer(instance, id, SubscribeReviewResponseSchema, { state: { case: 'events', value: { revision: 4n } } });
     await v.until((view) => view.status === 'live');
     await event(instance, 0n, ReviewDeletedSchema, {});
-    expect(await v.until((view) => view.status === 'deleted')).toEqual({ review: undefined, docLive: false, threadsLive: false, status: 'deleted' });
+    expect(await v.until((view) => view.status === 'deleted')).toEqual({ review: undefined, docLive: false, threadsLive: false, shareNews: 1, status: 'deleted' });
     await follower.close();
     expect(await cache.get('r1')).toBeUndefined();
     expect(await cache.lastShown('r1')).toBeUndefined();

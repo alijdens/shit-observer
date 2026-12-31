@@ -23,7 +23,7 @@ export function MergeSetting({ settings }: { settings: BrowserSettings }) {
       (all) => {
         if (cancelled) return;
         const found = all.find((s) => s.name === AGENT_MERGES_CONFLICTS)?.value;
-        if (found === undefined) setFailure('shit has no such setting');
+        if (typeof found !== 'boolean') setFailure('shit has no such setting');
         else setValue(found);
       },
       (err: unknown) => {

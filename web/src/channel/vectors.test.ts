@@ -11,9 +11,12 @@ import {
   PairingHelloSchema,
   PairingWelcomeSchema,
 } from '../protogen/shit/channel/v1/channel_pb';
+import { JoinAnswerSchema, JoinHelloSchema, JoinQuestionSchema } from '../protogen/shit/channel/v1/join_pb';
+import { join, shareId } from './join';
 import { instanceId } from './keys';
 import {
   Initiator,
+  JOIN_PROLOGUE,
   PAIRING_PROLOGUE,
   PROLOGUE,
   PROTOCOL_NAME,
@@ -62,6 +65,21 @@ interface Vectors {
     connection_id: string;
     first_frame: string;
     code: string;
+  };
+  join: {
+    protocol_name: string;
+    prologue: string;
+    secret: string;
+    fragment: string;
+    share_id: string;
+    join_hello: string;
+    initiation_frame: string;
+    response_frame: string;
+    busy_frame: string;
+    join_question: string;
+    question_frame: string;
+    join_answer: string;
+    answer_frame: string;
   };
 }
 
@@ -134,6 +152,43 @@ describe('test vectors', () => {
     expect(code).toBe(p.code);
     expect(toHex(session.connectionId)).toBe(p.connection_id);
     expect(toHex(await instanceEnd.receive())).toBe(p.first_frame);
+  });
+
+  it('reproduce a join', async () => {
+    const j = v.join;
+    expect(j.protocol_name).toBe(PSK_PROTOCOL_NAME);
+    expect(toHex(JOIN_PROLOGUE)).toBe(j.prologue);
+    const link = parsePairingFragment(j.fragment);
+    expect(toHex(link.instanceKey)).toBe(v.keys.instance_static.public);
+    expect(toHex(link.secret)).toBe(j.secret);
+    expect(toHex(await shareId(link.secret))).toBe(j.share_id);
+    const hello = fromBinary(JoinHelloSchema, fromHex(j.join_hello));
+    expect(toHex(toBinary(JoinHelloSchema, hello))).toBe(j.join_hello);
+    const question = fromBinary(JoinQuestionSchema, fromHex(j.join_question));
+    const answer = fromBinary(JoinAnswerSchema, fromHex(j.join_answer));
+
+    const [browserEnd, instanceEnd] = pipe();
+    const joined = join(browserEnd, await ecdhKey('device_static'), link, question.name, await ecdhKey('device_ephemeral'));
+    expect(toHex(await instanceEnd.receive())).toBe(j.initiation_frame);
+    await instanceEnd.send(fromHex(j.response_frame));
+    // Sealed with the connection id as associated data, so the frame shows the id too.
+    expect(toHex(await instanceEnd.receive())).toBe(j.question_frame);
+    await instanceEnd.send(fromHex(j.answer_frame));
+    expect(await joined).toEqual({ kind: 'waiting', code: answer.code, ownerName: answer.ownerName, asksOwner: answer.asksOwner });
+  });
+
+  it('reproduce a join over the limit', async () => {
+    const [browserEnd, instanceEnd] = pipe();
+    const joined = join(
+      browserEnd,
+      await ecdhKey('device_static'),
+      parsePairingFragment(v.join.fragment),
+      undefined,
+      await ecdhKey('device_ephemeral'),
+    );
+    await instanceEnd.receive();
+    await instanceEnd.send(fromHex(v.join.busy_frame));
+    expect(await joined).toEqual({ kind: 'busy' });
   });
 
   it('reproduce the frames of a connection', async () => {

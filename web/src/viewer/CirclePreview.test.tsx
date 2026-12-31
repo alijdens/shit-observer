@@ -39,7 +39,7 @@ function show(agentName?: string, list = threads) {
   render(
     <AgentNameContext.Provider value={agentName}>
       <button type="button">Before</button>
-      <CirclePreview top={100} threads={list} panels={panels} onOpen={onOpen} onExplode={onExplode} />
+      <CirclePreview top={100} threads={list} panels={panels} stepped={false} onOpen={onOpen} onExplode={onExplode} />
       <button type="button">After</button>
     </AgentNameContext.Provider>,
   );
@@ -82,6 +82,14 @@ describe('a collapsed circle in the column', () => {
     hover(circle());
     wait(HOVER_DELAY);
     expect(entries().map((e) => e.querySelector('.status-line')!.textContent)).toEqual(['Picked up by Claude', 'Claude is working on this', 'Resolved by Claude']);
+  });
+
+  it('says that a guest’s comment waits for the owner, after what the agent has', () => {
+    const waits: ShownComment = { key: 'c90', author: 'guest', guestName: 'Ana', text: 'And why now?', delivery: 'held', isNew: false };
+    show('Claude', [thread(4, [owner('Why?', 'waiting'), waits]), threads[1], threads[2]]);
+    hover(circle());
+    wait(HOVER_DELAY);
+    expect([...entries()[0].querySelectorAll('.status-line')].map((l) => l.textContent)).toEqual(['Not picked up yet', 'Claude hasn’t got this']);
   });
 
   it('says the agent is merging an edit conflict it hasn’t replied in', () => {

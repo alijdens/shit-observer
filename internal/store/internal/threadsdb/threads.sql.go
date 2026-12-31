@@ -10,6 +10,19 @@ import (
 	"database/sql"
 )
 
+const countGuestThreads = `-- name: CountGuestThreads :one
+SELECT COUNT(*) FROM threads t
+WHERE t.review_id = ?
+  AND (SELECT c.author FROM comments c WHERE c.thread_id = t.id ORDER BY c.id LIMIT 1) = 'guest'
+`
+
+func (q *Queries) CountGuestThreads(ctx context.Context, reviewID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countGuestThreads, reviewID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countReviewThreads = `-- name: CountReviewThreads :one
 SELECT COUNT(*) FROM threads WHERE review_id = ?
 `
@@ -22,11 +35,29 @@ func (q *Queries) CountReviewThreads(ctx context.Context, reviewID int64) (int64
 }
 
 const countThreadComments = `-- name: CountThreadComments :one
-SELECT COUNT(*) FROM comments WHERE thread_id = ?
+SELECT COUNT(CASE WHEN author = 'guest' THEN 1 END) AS from_guests, COUNT(CASE WHEN author <> 'guest' THEN 1 END) AS from_rest
+FROM comments WHERE thread_id = ?
 `
 
-func (q *Queries) CountThreadComments(ctx context.Context, threadID int64) (int64, error) {
+type CountThreadCommentsRow struct {
+	FromGuests int64
+	FromRest   int64
+}
+
+func (q *Queries) CountThreadComments(ctx context.Context, threadID int64) (CountThreadCommentsRow, error) {
 	row := q.db.QueryRowContext(ctx, countThreadComments, threadID)
+	var i CountThreadCommentsRow
+	err := row.Scan(&i.FromGuests, &i.FromRest)
+	return i, err
+}
+
+const countWaitingComments = `-- name: CountWaitingComments :one
+SELECT COUNT(*) FROM comments c JOIN threads t ON t.id = c.thread_id
+WHERE t.review_id = ? AND c.author = 'guest' AND c.sent_at IS NULL
+`
+
+func (q *Queries) CountWaitingComments(ctx context.Context, reviewID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countWaitingComments, reviewID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -89,7 +120,7 @@ const deviceQuoteBytes = `-- name: DeviceQuoteBytes :one
 SELECT CAST(COALESCE(SUM(LENGTH(CAST(t.anchor_quote AS BLOB))), 0) AS INTEGER)
 FROM threads t
 WHERE t.review_id = ? AND t.kind <> 'edit_conflict'
-  AND (SELECT c.author FROM comments c WHERE c.thread_id = t.id ORDER BY c.id LIMIT 1) <> 'agent'
+  AND (SELECT c.author FROM comments c WHERE c.thread_id = t.id ORDER BY c.id LIMIT 1) IN ('owner', 'device')
 `
 
 // An edit conflict's quote is its theirs text, which DeviceConflictBytes counts.
@@ -210,8 +241,52 @@ func (q *Queries) GetThread(ctx context.Context, arg GetThreadParams) (GetThread
 	return i, err
 }
 
+const guestCommentBytes = `-- name: GuestCommentBytes :one
+SELECT CAST(COALESCE(SUM(LENGTH(CAST(c.body AS BLOB)) + LENGTH(CAST(c.guest_name AS BLOB))), 0) AS INTEGER)
+FROM comments c JOIN threads t ON t.id = c.thread_id
+WHERE t.review_id = ? AND c.author = 'guest'
+`
+
+func (q *Queries) GuestCommentBytes(ctx context.Context, reviewID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, guestCommentBytes, reviewID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const guestCommentInReview = `-- name: GuestCommentInReview :one
+SELECT EXISTS (SELECT 1 FROM comments c JOIN threads t ON t.id = c.thread_id
+WHERE c.id = ? AND c.author = 'guest' AND t.review_id = ?)
+`
+
+type GuestCommentInReviewParams struct {
+	ID       int64
+	ReviewID int64
+}
+
+func (q *Queries) GuestCommentInReview(ctx context.Context, arg GuestCommentInReviewParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, guestCommentInReview, arg.ID, arg.ReviewID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const guestQuoteBytes = `-- name: GuestQuoteBytes :one
+SELECT CAST(COALESCE(SUM(LENGTH(CAST(t.anchor_quote AS BLOB))), 0) AS INTEGER)
+FROM threads t
+WHERE t.review_id = ?
+  AND (SELECT c.author FROM comments c WHERE c.thread_id = t.id ORDER BY c.id LIMIT 1) = 'guest'
+`
+
+func (q *Queries) GuestQuoteBytes(ctx context.Context, reviewID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, guestQuoteBytes, reviewID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const insertComment = `-- name: InsertComment :one
-INSERT INTO comments (thread_id, author, body, created_at, device_id, device_description) VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO comments (thread_id, author, body, created_at, device_id, device_description, guest_id, guest_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id
 `
 
@@ -222,6 +297,8 @@ type InsertCommentParams struct {
 	CreatedAt         int64
 	DeviceID          sql.NullString
 	DeviceDescription sql.NullString
+	GuestID           sql.NullString
+	GuestName         sql.NullString
 }
 
 func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) (int64, error) {
@@ -232,6 +309,8 @@ func (q *Queries) InsertComment(ctx context.Context, arg InsertCommentParams) (i
 		arg.CreatedAt,
 		arg.DeviceID,
 		arg.DeviceDescription,
+		arg.GuestID,
+		arg.GuestName,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -312,12 +391,14 @@ func (q *Queries) InsertThread(ctx context.Context, arg InsertThreadParams) (int
 }
 
 const listCommentsNotPickedUp = `-- name: ListCommentsNotPickedUp :many
-SELECT c.id, c.thread_id, c.author, c.body, c.created_at, c.picked_up_at, c.device_id, c.device_description
+SELECT c.id, c.thread_id, c.author, c.body, c.created_at, c.picked_up_at, c.device_id, c.device_description,
+       c.guest_id, c.guest_name, c.sent_at, c.sent_by
 FROM comments c JOIN threads t ON t.id = c.thread_id
-WHERE t.review_id = ? AND c.author IN ('owner', 'device') AND c.picked_up_at IS NULL
+WHERE t.review_id = ? AND (c.author IN ('owner', 'device') OR c.sent_at IS NOT NULL) AND c.picked_up_at IS NULL
 ORDER BY c.id
 `
 
+// A guest's comment is the agent's to pick up once it is sent.
 func (q *Queries) ListCommentsNotPickedUp(ctx context.Context, reviewID int64) ([]Comment, error) {
 	rows, err := q.db.QueryContext(ctx, listCommentsNotPickedUp, reviewID)
 	if err != nil {
@@ -336,6 +417,10 @@ func (q *Queries) ListCommentsNotPickedUp(ctx context.Context, reviewID int64) (
 			&i.PickedUpAt,
 			&i.DeviceID,
 			&i.DeviceDescription,
+			&i.GuestID,
+			&i.GuestName,
+			&i.SentAt,
+			&i.SentBy,
 		); err != nil {
 			return nil, err
 		}
@@ -380,7 +465,8 @@ func (q *Queries) ListConflictsNotPickedUp(ctx context.Context, reviewID int64) 
 }
 
 const listFileComments = `-- name: ListFileComments :many
-SELECT c.id, c.thread_id, c.author, c.body, c.created_at, c.picked_up_at, c.device_id, c.device_description
+SELECT c.id, c.thread_id, c.author, c.body, c.created_at, c.picked_up_at, c.device_id, c.device_description,
+       c.guest_id, c.guest_name, c.sent_at, c.sent_by
 FROM comments c JOIN threads t ON t.id = c.thread_id
 WHERE t.review_id = ? AND t.file = ?
 ORDER BY c.id
@@ -409,6 +495,10 @@ func (q *Queries) ListFileComments(ctx context.Context, arg ListFileCommentsPara
 			&i.PickedUpAt,
 			&i.DeviceID,
 			&i.DeviceDescription,
+			&i.GuestID,
+			&i.GuestName,
+			&i.SentAt,
+			&i.SentBy,
 		); err != nil {
 			return nil, err
 		}
@@ -466,6 +556,43 @@ func (q *Queries) ListLastPlacements(ctx context.Context, arg ListLastPlacements
 			&i.RangeEnd,
 			&i.State,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLatestGuestNames = `-- name: ListLatestGuestNames :many
+SELECT c.guest_id, c.guest_name FROM comments c
+WHERE c.id IN (
+    SELECT MAX(l.id) FROM comments l JOIN threads t ON t.id = l.thread_id
+    WHERE t.review_id = ? AND l.guest_id IS NOT NULL
+    GROUP BY l.guest_id
+)
+`
+
+type ListLatestGuestNamesRow struct {
+	GuestID   sql.NullString
+	GuestName sql.NullString
+}
+
+func (q *Queries) ListLatestGuestNames(ctx context.Context, reviewID int64) ([]ListLatestGuestNamesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listLatestGuestNames, reviewID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLatestGuestNamesRow
+	for rows.Next() {
+		var i ListLatestGuestNamesRow
+		if err := rows.Scan(&i.GuestID, &i.GuestName); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -567,7 +694,8 @@ func (q *Queries) ListPlacements(ctx context.Context, arg ListPlacementsParams) 
 }
 
 const listThreadComments = `-- name: ListThreadComments :many
-SELECT id, thread_id, author, body, created_at, picked_up_at, device_id, device_description
+SELECT id, thread_id, author, body, created_at, picked_up_at, device_id, device_description,
+       guest_id, guest_name, sent_at, sent_by
 FROM comments WHERE thread_id = ?
 ORDER BY id
 `
@@ -590,6 +718,10 @@ func (q *Queries) ListThreadComments(ctx context.Context, threadID int64) ([]Com
 			&i.PickedUpAt,
 			&i.DeviceID,
 			&i.DeviceDescription,
+			&i.GuestID,
+			&i.GuestName,
+			&i.SentAt,
+			&i.SentBy,
 		); err != nil {
 			return nil, err
 		}
@@ -678,7 +810,7 @@ func (q *Queries) ListThreads(ctx context.Context, arg ListThreadsParams) ([]Lis
 
 const markCommentPickedUp = `-- name: MarkCommentPickedUp :execrows
 UPDATE comments SET picked_up_at = ?
-WHERE comments.id = ?2 AND author IN ('owner', 'device') AND picked_up_at IS NULL
+WHERE comments.id = ?2 AND (author IN ('owner', 'device') OR sent_at IS NOT NULL) AND picked_up_at IS NULL
   AND thread_id IN (SELECT t.id FROM threads t WHERE t.review_id = ?3)
 `
 
@@ -737,6 +869,32 @@ func (q *Queries) PlacePassage(ctx context.Context, arg PlacePassageParams) (int
 		arg.State,
 		arg.RangeStart,
 		arg.RangeEnd,
+		arg.ID,
+		arg.ReviewID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const sendGuestComment = `-- name: SendGuestComment :execrows
+UPDATE comments SET sent_at = ?1, sent_by = ?2
+WHERE comments.id = ?3 AND author = 'guest' AND sent_at IS NULL
+  AND thread_id IN (SELECT t.id FROM threads t WHERE t.review_id = ?4)
+`
+
+type SendGuestCommentParams struct {
+	SentAt   sql.NullInt64
+	SentBy   sql.NullString
+	ID       int64
+	ReviewID int64
+}
+
+func (q *Queries) SendGuestComment(ctx context.Context, arg SendGuestCommentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, sendGuestComment,
+		arg.SentAt,
+		arg.SentBy,
 		arg.ID,
 		arg.ReviewID,
 	)

@@ -102,6 +102,7 @@ test('a review renders its doc with its path, version and state, and follows its
   const header = page.locator('.review-header');
   const chip = versionChip(page);
   await expect(header.locator('.doc-name')).toHaveText('spec.md');
+  await expect(page).toHaveTitle('The spec · S.H.I.T.');
   await expect(chip.locator('.chip-version')).toHaveText('v1');
   // On a phone the chip's sheet says how long ago.
   await expect(chip.locator('.chip-age')).toHaveText(' · just now');
@@ -115,6 +116,7 @@ test('a review renders its doc with its path, version and state, and follows its
   await page.evaluate(() => ((window as { marker?: boolean }).marker = true));
   writeFileSync(path.join(work, 'spec.md'), spec.replace('# The spec', '# The revised spec'));
   await expect(doc.getByRole('heading', { name: 'The revised spec' })).toBeVisible();
+  await expect(page).toHaveTitle('The revised spec · S.H.I.T.');
   await expect(chip.locator('.chip-version')).toHaveText('v2');
   // Not reloaded.
   expect(await page.evaluate(() => (window as { marker?: boolean }).marker)).toBe(true);

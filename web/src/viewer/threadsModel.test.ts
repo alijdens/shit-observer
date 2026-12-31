@@ -194,6 +194,52 @@ describe('the threads shown', () => {
     expect(working([comment(1n, 'owner', 'Why?', true)], {}, [newReply('d1', 'More')])).toBe(false);
   });
 
+  it('give a guest’s comment, once the owner sent it, the states the owner’s have, and leave one that waits out of them', () => {
+    const guests = (id: bigint, over: Partial<Comment> = {}): Comment => ({ ...comment(id, 'owner', 'Hm'), author: 'guest', guestName: 'Ana', ...over });
+    const owners = comment(1n, 'owner', 'Why?', true);
+    const reply = comment(3n, 'agent', 'Speed.');
+    const seen = { '7': 9n };
+    const state = (comments: Comment[]) => {
+      const [t] = shownThreads(input(review([thread(7n, comments)]), { seen }));
+      return [t.comments.find((c) => c.author === 'guest')?.delivery, threadState(t), t.agentWorking];
+    };
+    expect(state([guests(2n, { waiting: true })])).toEqual(['held', 'quiet', false]);
+    expect(state([guests(2n)])).toEqual(['waiting', 'waiting', false]);
+    expect(state([guests(2n, { pickedUp: true })])).toEqual(['pickedUp', 'agentOnIt', true]);
+    // The agent stays at work on what it has while another waits for the owner.
+    expect(state([owners, guests(2n, { waiting: true })])).toEqual(['held', 'agentOnIt', true]);
+    expect(state([owners, guests(2n, { pickedUp: true }), reply])).toEqual(['pickedUp', 'quiet', false]);
+    // Sent only after the agent's reply, which came after it in the thread and doesn't answer it.
+    expect(state([owners, guests(2n), reply])).toEqual(['waiting', 'waiting', false]);
+    expect(state([owners, guests(2n, { pickedUp: true, sentAfter: 3n }), reply])).toEqual(['pickedUp', 'agentOnIt', true]);
+    expect(state([owners, guests(2n, { pickedUp: true, sentAfter: 3n }), reply, comment(4n, 'agent', 'And cost.')])).toEqual(['pickedUp', 'quiet', false]);
+  });
+
+  it('show a guest’s comment this device sent to the agent as sending while the review has it waiting, ahead of an older answer', () => {
+    const waits = (id: bigint): Comment => ({ ...comment(id, 'owner', 'Hm'), author: 'guest', guestName: 'Ana', waiting: true });
+    const r = review([thread(7n, [waits(1n), waits(2n), comment(3n, 'agent', 'Speed.')])]);
+    const [t] = shownThreads({ ...input(r, { seen: { '7': 9n } }), guestsSent: new Set([2n]) });
+    expect(t.comments.map((c) => c.delivery)).toEqual(['held', 'sending', undefined]);
+    expect(threadState(t)).toBe('sending');
+  });
+
+  it('show a new comment at the end of a thread ahead of what the agent has in it', () => {
+    const waits: Comment = { ...comment(2n, 'owner', 'Hm'), author: 'guest', guestName: 'Ana', waiting: true };
+    const state = (seen: Record<string, bigint>) => threadState(shownThreads(input(review([thread(7n, [comment(1n, 'owner', 'Why?', true), waits])]), { seen }))[0]);
+    expect(state({})).toBe('newReply');
+    expect(state({ '7': 2n })).toBe('agentOnIt');
+  });
+
+  it('give a guest the delivery of its own comments alone', () => {
+    const guests = (id: bigint, own: boolean): Comment => ({ ...comment(id, 'owner', 'Hm'), author: 'guest', guestName: 'Ana', ...(own && { own, waiting: true }) });
+    const r = review([thread(7n, [comment(1n, 'owner', 'Why?'), guests(2n, false), guests(3n, true)])], { sharing: { guest: true, shared: true, asksOwner: false, sendsOnArrival: false } });
+    expect(shownThreads(input(r))[0].comments.map((c) => [c.delivery, c.isNew])).toEqual([
+      [undefined, true],
+      [undefined, true],
+      ['held', false],
+    ]);
+  });
+
   it('give an open edit conflict with no comment the agent on it, as its card says it is merging it', () => {
     const conflict = { base: 'Redis', mine: 'Redis 7', theirs: 'Valkey' };
     const state = (comments: Comment[], over: Partial<Thread> = {}) =>
@@ -208,7 +254,7 @@ describe('the threads shown', () => {
     const isNew = (seen: Record<string, bigint>) => shownThreads(input(r, { seen }))[0].comments.map((c) => c.isNew);
     expect(isNew({})).toEqual([false, true, true]);
     expect(isNew({ '7': 2n })).toEqual([false, false, true]);
-    expect(shownThreads(input(r))[0].latestAgent).toBe(3n);
+    expect(shownThreads(input(r))[0].latestNews).toBe(3n);
   });
 
   it('count a thread the agent opened as unseen from its first comment, a new comment and not a reply, until the owner has seen it', () => {
@@ -478,13 +524,25 @@ describe('the column', () => {
     );
     expect(Object.fromEntries(tops)).toEqual({ a: 0, b: 58 });
   });
+
+  it('starts its boxes where told, the active one too, none counted as off its passage for it', () => {
+    const boxes = [
+      { key: 'a', top: 0, height: 50 },
+      { key: 'b', top: 10, height: 50 },
+      { key: 'c', top: 400, height: 50 },
+    ];
+    expect(Object.fromEntries(stack(boxes, undefined, 8, 300))).toEqual({ a: 300, b: 358, c: 416 });
+    expect(Object.fromEntries(stack(boxes, 'b', 8, 300))).toEqual({ a: 300, b: 358, c: 416 });
+    expect(collapsing(boxes, { point: 0, start: 300 })).toEqual(new Set());
+  });
 });
 
 describe('a crowded column', () => {
   // Previews 120 tall, the active card 300, passages a line apart from 100 down.
   const cards = (keys: string[], over: Partial<Record<string, Partial<Card>>> = {}): Card[] =>
     keys.map((key, i) => ({ key, top: 100 + 16 * i, height: 120, ...over[key] }));
-  const collapsed = (cs: Card[], active?: string) => [...collapsing(cs, active)].sort();
+  // From a point by the passages, all as near to it, but where a test says otherwise.
+  const collapsed = (cs: Card[], active?: string, point = 100) => [...collapsing(cs, { point, active })].sort();
 
   it('keeps two threads in one sentence as cards when nothing is around them', () => {
     expect(collapsed(cards(['a', 'b']).map((c) => ({ ...c, top: 100 })))).toEqual([]);
@@ -503,7 +561,7 @@ describe('a crowded column', () => {
 
   it('puts a collapsed line’s circle in the column where its card would have been, taking a marker’s room', () => {
     const run = [...cards(['a', 'b', 'c', 'd']), { key: 'lone', top: 500, height: 120 }];
-    const boxes = withCircles(run, collapsing(run));
+    const boxes = withCircles(run, collapsing(run, { point: 100 }));
     expect(Object.fromEntries(stack(boxes))).toEqual({ a: 100, b: 228, 'circle@132': 356, 'circle@148': 408, lone: 500 });
     // Threads on one line share its circle.
     const line = cards(['a', 'b']).map((c) => ({ ...c, top: 100 }));
@@ -540,12 +598,69 @@ describe('a crowded column', () => {
     expect(stack(cs, 'c').get('c')).toBe(256);
     expect(collapsed(cs, 'c')).toEqual(['a']);
   });
+
+  describe('around a point', () => {
+    // A thread every 60 px, from a at 100 to l at 760.
+    const dense = cards([...'abcdefghijkl']).map((c, i) => ({ ...c, top: 100 + 60 * i }));
+    const kept = (cs: Card[], point: number) => cs.map((c) => c.key).filter((k) => !collapsed(cs, undefined, point).includes(k));
+
+    it('keeps the cards near it, wherever it is', () => {
+      expect(kept(dense, 100)).toEqual(['a', 'b', 'c', 'e']);
+      expect(kept(dense, 430)).toEqual(['e', 'f', 'g', 'i']);
+      expect(kept(dense, 760)).toEqual(['h', 'i', 'k', 'l']);
+    });
+
+    it('counts an unread one as half as far', () => {
+      const unread = (key: string) => dense.map((c) => (c.key === key ? { ...c, unread: true } : c));
+      expect(kept(unread('g'), 760)).toContain('g');
+      expect(kept(unread('a'), 760)).not.toContain('a');
+    });
+
+    it('collapses nothing where the column isn’t crowded, however far it is', () => {
+      const sparse = dense.map((c, i) => ({ ...c, top: 100 + 128 * i }));
+      expect(collapsed(sparse, undefined, 5000)).toEqual([]);
+    });
+
+    it.each([
+      ['a line each', [0, 16, 32, 48, 64], 2],
+      ['two lines, two and three', [0, 0, 56, 56, 56], 3],
+      ['three lines', [0, 0, 56, 84, 84], 3],
+      ['one line', [0, 0, 0, 0, 0], 2],
+    ])('keeps as many of five threads within four lines, on %s, whatever side it is on', (_, lines, count) => {
+      const five = cards([...'abcde']).map((c, i) => ({ ...c, top: 1000 + lines[i] }));
+      // Every distance, as where it falls between the lines may matter.
+      for (let point = 0; point <= 2000; point += 10) expect([point, kept(five, point).length]).toEqual([point, count]);
+    });
+
+    it('brings back those that turn out to fit, though a card that never collapses stays crowded', () => {
+      const writing = [
+        { key: 'tall', top: 100, height: 400, keep: true },
+        { key: 'pushed', top: 110, height: 120, keep: true },
+      ];
+      const fits = { key: 'fits', top: 500, height: 120 };
+      // Stacked against the crowded one, short of crowded itself.
+      expect(Object.fromEntries(stack([...writing, fits]))).toEqual({ tall: 100, pushed: 508, fits: 636 });
+      expect(collapsed([...writing, fits])).toEqual([]);
+      expect(collapsed([...writing, fits, { key: 'not', top: 120, height: 120 }])).toEqual(['not']);
+    });
+
+    it('brings back the nearest first', () => {
+      // Either a or b fits by c, not both.
+      const cs = [
+        { key: 'a', top: 220, height: 200 },
+        { key: 'b', top: 320, height: 200 },
+        { key: 'c', top: 420, height: 200 },
+        { key: 'd', top: 420, height: 120 },
+      ];
+      expect(kept(cs, 700)).toEqual(['b', 'c']);
+    });
+  });
 });
 
 describe('an exploded circle', () => {
   // Five threads on one line, with room above: a and b stay cards, and c, d and e share a circle.
   const line: Card[] = ['a', 'b', 'c', 'd', 'e'].map((key) => ({ key, top: 1000, height: 120 }));
-  const collapsed = (cs: Card[], active?: string) => [...collapsing(cs, active)].sort();
+  const collapsed = (cs: Card[], active?: string) => [...collapsing(cs, { point: 1000, active })].sort();
 
   it('orders its threads from the most pressing, in the doc’s order among equals', () => {
     const states: ThreadState[] = ['quiet', 'draft', 'agentOnIt', 'waiting', 'quiet', 'sending', 'newReply', 'waiting'];
@@ -573,7 +688,7 @@ describe('an exploded circle', () => {
 
   it('never collapses its cards while they are out, and collapses the cards stacked against them to make room', () => {
     const cards = exploding(line, ['e', 'c', 'd']);
-    const out = collapsing(cards);
+    const out = collapsing(cards, { point: 1000 });
     expect([...out].sort()).toEqual(['a', 'b']);
     expect(Object.fromEntries(stack(withCircles(cards, out)))).toEqual({ 'circle@1000': 1000, e: 1052, c: 1180, d: 1308 });
   });
@@ -582,7 +697,7 @@ describe('an exploded circle', () => {
     const open = line.map((c) => (c.key === 'c' ? { ...c, height: 300 } : c));
     expect(collapsed(open, 'c')).toEqual(['a', 'd', 'e']);
     const cards = exploding(open, ['e', 'c', 'd']);
-    const out = collapsing(cards, 'c');
+    const out = collapsing(cards, { point: 1000, active: 'c' });
     expect([...out].sort()).toEqual(['a', 'b']);
     expect(Object.fromEntries(stack(withCircles(cards, out), 'c'))).toEqual({ 'circle@1000': 820, e: 872, c: 1000, d: 1308 });
   });

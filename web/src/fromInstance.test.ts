@@ -12,8 +12,10 @@ import { fileOutcome } from './api/files';
 import { linkedDocOutcome } from './api/linkedDocs';
 import { reviewEvent, SubscribeReview, subscribeAnswer } from './api/reviews';
 import { settingValue } from './api/settings';
+import { cannotShare, shareState } from './api/share';
 import { newerMessage } from './api/testing';
 import { comment, knownPlacement, passagePlacement, thread, threadPlacement } from './api/threads';
+import { joinStanding } from './channel/join';
 import { fileRefusal, linkedDocRefusal, pairingRefusal } from './refusals';
 import { AccessAnsweredSchema } from './protogen/shit/app/v1/access_pb';
 import {
@@ -29,6 +31,7 @@ import type { EditDocResponse } from './protogen/shit/app/v1/edit_pb';
 import type { OpenLinkedDocResponse } from './protogen/shit/app/v1/linked_doc_pb';
 import { OpenFileResponseSchema, type OpenFileResponse } from './protogen/shit/app/v1/open_file_pb';
 import type { SettingValue } from './protogen/shit/app/v1/settings_pb';
+import { GuestAnsweredSchema, type GetShareResponse } from './protogen/shit/app/v1/share_pb';
 import { CommentSchema, PassageSchema, ThreadPlacementSchema, ThreadSchema, ThreadUpdatedSchema } from './protogen/shit/app/v1/thread_pb';
 
 const FILES = Object.values(import.meta.glob<Record<string, unknown>>('./protogen/shit/{app,channel}/v1/*_pb.ts', { eager: true })).flatMap(
@@ -36,7 +39,13 @@ const FILES = Object.values(import.meta.glob<Record<string, unknown>>('./protoge
 );
 
 // Only the page sends these.
-const PAGE_SENDS = new Set(['shit.app.v1.Request', 'shit.channel.v1.DeviceHello', 'shit.channel.v1.PairingHello']);
+const PAGE_SENDS = new Set([
+  'shit.app.v1.Request',
+  'shit.channel.v1.DeviceHello',
+  'shit.channel.v1.PairingHello',
+  'shit.channel.v1.JoinHello',
+  'shit.channel.v1.JoinQuestion',
+]);
 // The frame carries the handshake and the sealed bytes, which no change within a line touches (the table's
 // last row), so no shit of the line sends a case the page doesn't know.
 const LINE_BOUND = new Set(['shit.channel.v1.Frame.kind']);
@@ -91,6 +100,12 @@ const ENUMS: Record<string, (value: number) => unknown> = {
     const e = reviewEvent(create(EventSchema, { payload: anyPack(AccessAnsweredSchema, create(AccessAnsweredSchema, { answer: v })) }));
     return e.kind === 'accessAnswered' && e.answer;
   },
+  'shit.app.v1.CannotShare.reason': (v) => cannotShare(v),
+  'shit.app.v1.GuestAnswered.answer': (v) => {
+    const e = reviewEvent(create(EventSchema, { payload: anyPack(GuestAnsweredSchema, create(GuestAnsweredSchema, { answer: v })) }));
+    return e.kind === 'guestAnswered' && e.answer;
+  },
+  'shit.channel.v1.JoinAnswer.standing': (v) => joinStanding(v),
 };
 
 // What a request answered with r resolves or rejects with.
@@ -113,6 +128,7 @@ const ONEOFS: Record<string, (m: never) => unknown> = {
   'shit.app.v1.OpenFileResponse.outcome': (m: OpenFileResponse) => fileOutcome(m).kind,
   'shit.app.v1.EditDocResponse.outcome': (m: EditDocResponse) => editOutcome(m).kind,
   'shit.app.v1.SettingValue.kind': (m: SettingValue) => settingValue(m),
+  'shit.app.v1.GetShareResponse.state': (m: GetShareResponse) => shareState(m).kind,
 };
 
 // A value for a oneof's case: what a field of its type carries, something rather than its zero value.

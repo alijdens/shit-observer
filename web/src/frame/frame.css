@@ -1230,8 +1230,14 @@ li.doc-editor[data-new]:not(:has(> .doc-editor-rich > .doc-editor-rich-text > :i
   outline: 2px dashed var(--warning);
 }
 
-/* The open thread is outlined in ink too, so it stands out from the other threads'. */
-.marker.open path:first-child {
+/* The mouse on a block's passage, or on its thread's card. */
+[data-highlight][data-outlined] {
+  outline-color: var(--ink);
+}
+
+/* The open thread is outlined in ink too, so it stands out from the other threads', and so is the one the mouse
+   is on, or on whose card it is (main.ts, markOutlined). */
+.marker:is(.open, [data-outlined]) path:first-child {
   stroke: var(--ink);
   stroke-width: 1.5px;
   vector-effect: non-scaling-stroke;

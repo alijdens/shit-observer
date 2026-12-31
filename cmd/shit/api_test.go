@@ -2,18 +2,23 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/reflect/protoregistry"
+	"google.golang.org/protobuf/types/dynamicpb"
 	"google.golang.org/protobuf/types/known/anypb"
 
 	"github.com/alijdens/shit-observer/internal/appapi"
+	"github.com/alijdens/shit-observer/internal/channel"
+	"github.com/alijdens/shit-observer/internal/channel/channeltest"
 	"github.com/alijdens/shit-observer/internal/config"
 	"github.com/alijdens/shit-observer/internal/connections"
 	appv1 "github.com/alijdens/shit-observer/internal/protogen/shit/app/v1"
@@ -23,19 +28,129 @@ import (
 )
 
 // The comparison with the last release reads the methods the protos declare,
-// so the daemon serves exactly those.
+// so the daemon serves exactly those. The owner's router holds
+// none of the methods only guests have.
 func TestTheDaemonServesTheDeclaredMethods(t *testing.T) {
 	r := appapi.NewRouter()
 	registerAPI(r, reviews.New(nil, nil), nil, config.NewLive(config.Config{}))
+	guests := appv1.File_shit_app_v1_api_proto.Services().ByName("GuestService")
 	var services []protoreflect.ServiceDescriptor
 	protoregistry.GlobalFiles.RangeFilesByPackage(appv1.File_shit_app_v1_api_proto.Package(), func(f protoreflect.FileDescriptor) bool {
 		for i := range f.Services().Len() {
-			services = append(services, f.Services().Get(i))
+			if s := f.Services().Get(i); s != guests {
+				services = append(services, s)
+			}
 		}
 		return true
 	})
 	for _, m := range r.Mismatches(services...) {
 		t.Error(m)
+	}
+	for i := range guests.Methods().Len() {
+		m := guests.Methods().Get(i)
+		params := dynamicpb.NewMessage(m.Input())
+		if res := askAPI(t, r, string(m.Name()), params, ""); res.GetError().GetCode() != appv1.ErrorCode_ERROR_CODE_UNKNOWN_METHOD {
+			t.Errorf("%s, a guests' method, answers the owner %v, want ERROR_CODE_UNKNOWN_METHOD", m.Name(), res)
+		}
+	}
+}
+
+// guestMethods are what a guest may ask of the daemon. A method goes on the list with why a stranger holding a
+// share link may have it.
+var guestMethods = []string{
+	// The owner let the guest in to read this review, which is all these answer about, as a guest gets it.
+	"SubscribeReview", "UnsubscribeReview",
+	// And to comment on it, on what it reads there: under a guest's name whatever it says, within the guests' own
+	// limits, and unheard by the agent until the owner sends it.
+	"CreateThread", "Reply",
+	// The images the owner put in the doc they shared are part of it. It answers for no other file.
+	"GetDocImage",
+}
+
+func TestAGuestOfTheDaemonReachesOnlyTheGuestsMethods(t *testing.T) {
+	ctx := t.Context()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "shit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	key, err := st.InstanceKey(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, guests, svc := appapi.NewRouter(), appapi.NewGuestRouter(), reviews.New(nil, nil)
+	registerAPI(owner, svc, nil, config.NewLive(config.Config{}))
+	registerGuestAPI(guests, svc)
+	conns := newConnections(owner, guests)
+	if err := conns.Open(ctx, st); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conns.Close(context.Background()) })
+
+	services := appv1.File_shit_app_v1_api_proto.Services()
+	var all []protoreflect.ServiceDescriptor
+	declared := map[string]bool{}
+	review := channeltest.Review(t, st)
+	for i := range services.Len() {
+		all = append(all, services.Get(i))
+		for j := range services.Get(i).Methods().Len() {
+			m := services.Get(i).Methods().Get(j)
+			name := string(m.Name())
+			declared[name] = true
+			devT, instT := channeltest.Pipe()
+			go conns.Serve(instT)
+			s, err := channel.Initiate(ctx, devT, channeltest.Guest(t, st, review).ECDH, key.PublicKey())
+			if err != nil {
+				t.Fatal(err)
+			}
+			params, err := anypb.New(dynamicpb.NewMessage(m.Input()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Send(ctx, &appv1.Request{Id: "1", Method: name, Params: params}); err != nil {
+				t.Fatal(err)
+			}
+			a, err := s.Receive(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s.Close()
+			var res appv1.Response
+			if err := a.UnmarshalTo(&res); err != nil {
+				t.Fatal(err)
+			}
+			if unknown := res.GetError().GetCode() == appv1.ErrorCode_ERROR_CODE_UNKNOWN_METHOD; unknown == slices.Contains(guestMethods, name) {
+				t.Errorf("%s answers a guest %v; the guests' methods are %q", name, &res, guestMethods)
+			}
+		}
+	}
+	for _, name := range guestMethods {
+		if !declared[name] {
+			t.Errorf("%s is on the guests' list but not declared", name)
+		}
+	}
+	for _, m := range guests.Mismatches(all...) {
+		t.Error(m)
+	}
+}
+
+func TestTheDaemonAnswersSharingAsMethodsItLacks(t *testing.T) {
+	r := appapi.NewRouter()
+	registerAPI(r, reviews.New(nil, nil), nil, config.NewLive(config.Config{}))
+	for _, c := range []struct {
+		method, delivery string
+		params           proto.Message
+	}{
+		{"ShareReview", "", &appv1.ShareReviewRequest{Review: "r1"}},
+		{"StopSharing", "", &appv1.StopSharingRequest{Review: "r1"}},
+		{"GetShare", "", &appv1.GetShareRequest{Review: "r1"}},
+		{"AnswerGuest", "", &appv1.AnswerGuestRequest{Review: "r1", Asking: "a1", Name: "Ana", Answer: appv1.GuestAnswer_GUEST_ANSWER_ONCE}},
+		{"RemoveGuest", "", &appv1.RemoveGuestRequest{Review: "r1", Guest: "a1"}},
+		{"SendGuestComments", "d1", &appv1.SendGuestCommentsRequest{Review: "r1", Comments: []uint64{1}}},
+	} {
+		if res := askAPI(t, r, c.method, c.params, c.delivery); res.GetError().GetCode() != appv1.ErrorCode_ERROR_CODE_UNKNOWN_METHOD {
+			t.Errorf("%s = %v, want ERROR_CODE_UNKNOWN_METHOD", c.method, res)
+		}
 	}
 }
 
@@ -98,8 +213,8 @@ func TestBrowserSettingsAndShitConfigKeepEachOthersChanges(t *testing.T) {
 		t.Helper()
 		var res appv1.GetSettingsResponse
 		serveAPI(t, r, "GetSettings", &appv1.GetSettingsRequest{}, &res)
-		if len(res.GetSettings()) != 1 || res.GetSettings()[0].GetName() != "edits.agent_merges_conflicts" {
-			t.Fatalf("GetSettings = %v, want edits.agent_merges_conflicts alone", &res)
+		if len(res.GetSettings()) == 0 || res.GetSettings()[0].GetName() != "edits.agent_merges_conflicts" {
+			t.Fatalf("GetSettings = %v, want edits.agent_merges_conflicts first", &res)
 		}
 		return res.GetSettings()[0].GetValue().GetBoolValue()
 	}
@@ -276,9 +391,9 @@ func TestFilesSettingsAreTheTerminals(t *testing.T) {
 	}
 }
 
-// serveAPI sends r the request for method with params as a paired browser does, and reads its result into
-// res, failing the test on an error.
-func serveAPI(t *testing.T, r *appapi.Router, method string, params, res proto.Message) {
+// askAPI sends r the request for method with params as a paired browser does, in the delivery named unless
+// that is empty, and returns the answer.
+func askAPI(t *testing.T, r *appapi.Router, method string, params proto.Message, delivery string) *appv1.Response {
 	t.Helper()
 	p, err := anypb.New(params)
 	if err != nil {
@@ -288,11 +403,17 @@ func serveAPI(t *testing.T, r *appapi.Router, method string, params, res proto.M
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.Serve(t.Context(), nil, req, "")
+	out, err := r.Serve(t.Context(), nil, req, delivery)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := out.(*appv1.Response)
+	return out.(*appv1.Response)
+}
+
+// serveAPI is askAPI for a query, reading its result into res and failing the test on an error.
+func serveAPI(t *testing.T, r *appapi.Router, method string, params, res proto.Message) {
+	t.Helper()
+	got := askAPI(t, r, method, params, "")
 	if got.GetError() != nil {
 		t.Fatalf("%s: %v", method, got.GetError())
 	}

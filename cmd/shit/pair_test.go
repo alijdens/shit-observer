@@ -426,7 +426,14 @@ func TestDevices(t *testing.T) {
 	if _, err := runOutput(t, ctx, "devices", "revoke", firefox.ID); err == nil || !strings.Contains(err.Error(), "no paired browser") {
 		t.Fatalf("devices revoke of a revoked browser = %v, want that none has the id", err)
 	}
-	if out, err := runOutput(t, ctx, "devices", "revoke", "--all"); err != nil || out != "Revoked: Safari on iPhone ("+phone.ID+")\n" {
+	// What was shared, even by a browser gone since.
+	for range 2 {
+		channeltest.Guest(t, d.st, channeltest.Review(t, d.st))
+	}
+	if _, err := d.st.LetInAlways(ctx, channeltest.NewBrowser(t).Key(), "Ana"); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runOutput(t, ctx, "devices", "revoke", "--all"); err != nil || out != "Revoked: Safari on iPhone ("+phone.ID+")\nStopped sharing: 2 reviews\nNo longer always let in: 1 guest\n" {
 		t.Fatalf("devices revoke --all = %q, %v", out, err)
 	}
 	if bs, err := d.st.PairedBrowsers(ctx); err != nil || len(bs) != 0 {

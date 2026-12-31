@@ -1,5 +1,5 @@
-// The editor behind each comment box on the page, by its element, for what writes into a box without a
-// keyboard: the landing page's demo, and tests.
+// The editor behind each comment box on the page, by its element, for what gives a box the focus from outside its
+// thread, and what writes into one without a keyboard: the landing page's demo, and tests.
 import { Selection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 

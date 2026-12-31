@@ -23,7 +23,7 @@ function expectLogoAlone() {
   expect(within(header).getByRole('link', { name: 'S.H.I.T.' })).toHaveAttribute('href', '/');
   expect(within(header).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Text size']);
   const slots = [...header.querySelectorAll('.header-slots')];
-  expect(slots.map((s) => s.childElementCount)).toEqual([0, 0, 0]);
+  expect(slots.map((s) => s.childElementCount)).toEqual([0, 0, 0, 0]);
 }
 
 // Answers the page's next opening of a file, and returns the file the link is in and the link.

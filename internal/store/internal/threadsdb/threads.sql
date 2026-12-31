@@ -15,7 +15,8 @@ SELECT id, file, kind, anchor_version, anchor_start, anchor_end, anchor_quote, r
 FROM threads WHERE id = ? AND review_id = ?;
 
 -- name: ListThreadComments :many
-SELECT id, thread_id, author, body, created_at, picked_up_at, device_id, device_description
+SELECT id, thread_id, author, body, created_at, picked_up_at, device_id, device_description,
+       guest_id, guest_name, sent_at, sent_by
 FROM comments WHERE thread_id = ?
 ORDER BY id;
 
@@ -52,25 +53,41 @@ WHERE t.review_id = sqlc.arg(review_id) AND t.file = sqlc.arg(file)
 ORDER BY t.id;
 
 -- name: InsertComment :one
-INSERT INTO comments (thread_id, author, body, created_at, device_id, device_description) VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO comments (thread_id, author, body, created_at, device_id, device_description, guest_id, guest_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING id;
 
 -- name: ListFileComments :many
-SELECT c.id, c.thread_id, c.author, c.body, c.created_at, c.picked_up_at, c.device_id, c.device_description
+SELECT c.id, c.thread_id, c.author, c.body, c.created_at, c.picked_up_at, c.device_id, c.device_description,
+       c.guest_id, c.guest_name, c.sent_at, c.sent_by
 FROM comments c JOIN threads t ON t.id = c.thread_id
 WHERE t.review_id = ? AND t.file = ?
 ORDER BY c.id;
 
+-- A guest's comment is the agent's to pick up once it is sent.
 -- name: ListCommentsNotPickedUp :many
-SELECT c.id, c.thread_id, c.author, c.body, c.created_at, c.picked_up_at, c.device_id, c.device_description
+SELECT c.id, c.thread_id, c.author, c.body, c.created_at, c.picked_up_at, c.device_id, c.device_description,
+       c.guest_id, c.guest_name, c.sent_at, c.sent_by
 FROM comments c JOIN threads t ON t.id = c.thread_id
-WHERE t.review_id = ? AND c.author IN ('owner', 'device') AND c.picked_up_at IS NULL
+WHERE t.review_id = ? AND (c.author IN ('owner', 'device') OR c.sent_at IS NOT NULL) AND c.picked_up_at IS NULL
 ORDER BY c.id;
 
 -- name: MarkCommentPickedUp :execrows
 UPDATE comments SET picked_up_at = ?
-WHERE comments.id = sqlc.arg(id) AND author IN ('owner', 'device') AND picked_up_at IS NULL
+WHERE comments.id = sqlc.arg(id) AND (author IN ('owner', 'device') OR sent_at IS NOT NULL) AND picked_up_at IS NULL
   AND thread_id IN (SELECT t.id FROM threads t WHERE t.review_id = sqlc.arg(review_id));
+
+-- name: SendGuestComment :execrows
+UPDATE comments SET sent_at = sqlc.arg(sent_at), sent_by = sqlc.arg(sent_by)
+WHERE comments.id = sqlc.arg(id) AND author = 'guest' AND sent_at IS NULL
+  AND thread_id IN (SELECT t.id FROM threads t WHERE t.review_id = sqlc.arg(review_id));
+
+-- name: GuestCommentInReview :one
+SELECT EXISTS (SELECT 1 FROM comments c JOIN threads t ON t.id = c.thread_id
+WHERE c.id = ? AND c.author = 'guest' AND t.review_id = ?);
+
+-- name: CountWaitingComments :one
+SELECT COUNT(*) FROM comments c JOIN threads t ON t.id = c.thread_id
+WHERE t.review_id = ? AND c.author = 'guest' AND c.sent_at IS NULL;
 
 -- name: ListConflictsNotPickedUp :many
 SELECT id FROM threads
@@ -82,10 +99,16 @@ UPDATE threads SET picked_up_at = ?
 WHERE id = sqlc.arg(id) AND review_id = sqlc.arg(review_id) AND kind = 'edit_conflict' AND picked_up_at IS NULL;
 
 -- name: CountThreadComments :one
-SELECT COUNT(*) FROM comments WHERE thread_id = ?;
+SELECT COUNT(CASE WHEN author = 'guest' THEN 1 END) AS from_guests, COUNT(CASE WHEN author <> 'guest' THEN 1 END) AS from_rest
+FROM comments WHERE thread_id = ?;
 
 -- name: CountReviewThreads :one
 SELECT COUNT(*) FROM threads WHERE review_id = ?;
+
+-- name: CountGuestThreads :one
+SELECT COUNT(*) FROM threads t
+WHERE t.review_id = ?
+  AND (SELECT c.author FROM comments c WHERE c.thread_id = t.id ORDER BY c.id LIMIT 1) = 'guest';
 
 -- A text's length cast as a blob is its UTF-8 bytes; as text it would be its characters.
 -- name: DeviceCommentBytes :one
@@ -98,7 +121,26 @@ WHERE t.review_id = ? AND c.author IN ('owner', 'device');
 SELECT CAST(COALESCE(SUM(LENGTH(CAST(t.anchor_quote AS BLOB))), 0) AS INTEGER)
 FROM threads t
 WHERE t.review_id = ? AND t.kind <> 'edit_conflict'
-  AND (SELECT c.author FROM comments c WHERE c.thread_id = t.id ORDER BY c.id LIMIT 1) <> 'agent';
+  AND (SELECT c.author FROM comments c WHERE c.thread_id = t.id ORDER BY c.id LIMIT 1) IN ('owner', 'device');
+
+-- name: GuestCommentBytes :one
+SELECT CAST(COALESCE(SUM(LENGTH(CAST(c.body AS BLOB)) + LENGTH(CAST(c.guest_name AS BLOB))), 0) AS INTEGER)
+FROM comments c JOIN threads t ON t.id = c.thread_id
+WHERE t.review_id = ? AND c.author = 'guest';
+
+-- name: GuestQuoteBytes :one
+SELECT CAST(COALESCE(SUM(LENGTH(CAST(t.anchor_quote AS BLOB))), 0) AS INTEGER)
+FROM threads t
+WHERE t.review_id = ?
+  AND (SELECT c.author FROM comments c WHERE c.thread_id = t.id ORDER BY c.id LIMIT 1) = 'guest';
+
+-- name: ListLatestGuestNames :many
+SELECT c.guest_id, c.guest_name FROM comments c
+WHERE c.id IN (
+    SELECT MAX(l.id) FROM comments l JOIN threads t ON t.id = l.thread_id
+    WHERE t.review_id = ? AND l.guest_id IS NOT NULL
+    GROUP BY l.guest_id
+);
 
 -- name: DeviceConflictBytes :one
 SELECT CAST(COALESCE(SUM(LENGTH(CAST(conflict_base AS BLOB)) + LENGTH(CAST(conflict_mine AS BLOB))

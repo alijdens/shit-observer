@@ -35,3 +35,18 @@ DELETE FROM handled_deliveries WHERE handled_deliveries.sender = sqlc.arg(sender
     SELECT latest.rowid FROM handled_deliveries AS latest WHERE latest.sender = sqlc.arg(sender)
     ORDER BY latest.rowid DESC LIMIT sqlc.arg(kept)
 );
+
+-- name: GuestDelivery :one
+SELECT reply FROM guest_deliveries WHERE sender = ? AND delivery_id = ?;
+
+-- InsertGuestDelivery records nothing of a key that is no share's guest any more, whose record is gone for good.
+-- name: InsertGuestDelivery :exec
+INSERT INTO guest_deliveries (sender, delivery_id, reply)
+SELECT sqlc.arg(sender), sqlc.arg(delivery_id), sqlc.arg(reply)
+WHERE EXISTS (SELECT 1 FROM guests WHERE static_key = sqlc.arg(sender));
+
+-- name: DeleteGuestDeliveriesPastLatest :exec
+DELETE FROM guest_deliveries WHERE guest_deliveries.sender = sqlc.arg(sender) AND seq <= (
+    SELECT latest.seq FROM guest_deliveries AS latest WHERE latest.sender = sqlc.arg(sender)
+    ORDER BY latest.seq DESC LIMIT 1 OFFSET sqlc.arg(kept)
+);

@@ -9,8 +9,11 @@ import type { Thread } from '../api/threads';
 import { BusyText } from '../BusyText';
 import { onBreakpoints, under } from '../breakpoints';
 import { useAgentName } from './agentNameContext';
+import { askToJoin } from './asks';
+import { useDismiss } from './dismiss';
 import { failure, type ChipShows, type DocHistory } from './docHistory';
 import { ago, lastOwnerComment, recorded, useNow, versionAt } from './docStatus';
+import { PeopleIcon } from './StatusIcon';
 import { Sheet } from './Threads';
 import { VersionBy } from './VersionBy';
 
@@ -36,16 +39,18 @@ function sinceComment(h: DocHistory, last: Date | undefined): { from?: bigint } 
 function changedBy({ author }: DocVersionInfo, versions: number | undefined, agent?: string): string {
   if (versions === undefined || versions > 1) return 'The doc changed';
   if (author?.by === 'owner') return author.device?.description ? `You edited the doc (${author.device.description})` : 'You edited the doc';
-  return author?.by === 'unknown' ? 'The doc changed' : `${TheAgent(agent)} changed the doc`;
+  return author && author.by !== 'agent' ? 'The doc changed' : `${TheAgent(agent)} changed the doc`;
 }
 
 function updatedBy({ author }: DocVersionInfo, agent?: string): string {
   if (author?.by === 'owner') return 'You edited the doc';
-  return author?.by === 'unknown' ? 'The doc was updated' : `${TheAgent(agent)} updated the doc`;
+  return author && author.by !== 'agent' ? 'The doc was updated' : `${TheAgent(agent)} updated the doc`;
 }
 
 
-export function VersionChip({ history: h, threads, shows }: { history: DocHistory; threads: Thread[]; shows?: ChipShows }) {
+// onShared: opens the Share dialog, set while the review is shared; a phone's chip then says that it is, and its
+// sheet opens it. asking: how many wait for the owner to let them in.
+export function VersionChip({ history: h, threads, shows, onShared, asking = 0 }: { history: DocHistory; threads: Thread[]; shows?: ChipShows; onShared?: () => void; asking?: number }) {
   const now = useNow(30_000);
   const agent = useAgentName();
   const phone = useSyncExternalStore(onBreakpoints, () => under(40));
@@ -73,35 +78,7 @@ export function VersionChip({ history: h, threads, shows }: { history: DocHistor
     setOpen(false);
     if (focus) button.current?.focus();
   };
-  useEffect(() => {
-    const el = box.current;
-    if (!open || !el) return;
-    const shut = () => setOpen(false);
-    const pressed = (e: PointerEvent) => {
-      if (!el.contains(e.target as Node)) shut();
-    };
-    // Taken on the window first, as ⋯'s: the page's other Escape handlers leave a handled one alone.
-    const key = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      shut();
-      button.current?.focus();
-    };
-    const left = (e: FocusEvent) => {
-      if (e.relatedTarget && !el.contains(e.relatedTarget as Node)) shut();
-    };
-    document.addEventListener('pointerdown', pressed);
-    // A press in the doc's frame, which the page doesn't see, takes the window's focus.
-    window.addEventListener('blur', shut);
-    window.addEventListener('keydown', key, true);
-    el.addEventListener('focusout', left);
-    return () => {
-      document.removeEventListener('pointerdown', pressed);
-      window.removeEventListener('blur', shut);
-      window.removeEventListener('keydown', key, true);
-      el.removeEventListener('focusout', left);
-    };
-  }, [open]);
+  useDismiss(box, open, close);
 
   let label = (
     <>
@@ -120,7 +97,7 @@ export function VersionChip({ history: h, threads, shows }: { history: DocHistor
       </>
     );
 
-  const menu = <ChipMenu history={h} threads={threads} now={now} onDone={() => close(true)} />;
+  const menu = <ChipMenu history={h} threads={threads} now={now} onDone={() => close(true)} onShared={phone ? onShared : undefined} />;
   return (
     <span ref={box} className="version-chip-box">
       <button
@@ -133,8 +110,15 @@ export function VersionChip({ history: h, threads, shows }: { history: DocHistor
         aria-controls={open ? id : undefined}
         onClick={() => setOpen(!open)}
       >
+        {phone && onShared && <PeopleIcon shared />}
+        {phone && onShared && asking > 0 && (
+          <span className="asks-count" aria-hidden="true">
+            {asking}
+          </span>
+        )}
         {label}
         <span aria-hidden="true"> ▾</span>
+        {phone && onShared && <span className="visually-hidden">, shared{asking > 0 && `, ${askToJoin(asking)}`}</span>}
       </button>
       <span role="status" className="visually-hidden">
         {said}
@@ -182,7 +166,7 @@ function arrows(e: KeyboardEvent<HTMLElement>) {
 }
 
 // Who updated the doc and when, then the ways into its changes and versions. Mounted while open.
-function ChipMenu({ history: h, threads, now, onDone }: { history: DocHistory; threads: Thread[]; now: number; onDone: () => void }) {
+function ChipMenu({ history: h, threads, now, onDone, onShared }: { history: DocHistory; threads: Thread[]; now: number; onDone: () => void; onShared?: () => void }) {
   const agent = useAgentName();
   const { versions: source, doc, lastShown, mode } = h;
   const changes = h.unseen?.length ?? 0;
@@ -260,6 +244,21 @@ function ChipMenu({ history: h, threads, now, onDone }: { history: DocHistory; t
         </time>
       </p>
       <div ref={list} role="menu" aria-label="Version" onKeyDown={arrows}>
+        {onShared && (
+          <button
+            type="button"
+            role="menuitem"
+            className="chip-item"
+            // The chip takes the focus first, for the dialog to give it back there.
+            onClick={() => {
+              onDone();
+              onShared();
+            }}
+          >
+            <PeopleIcon shared />
+            Shared: its link, and who is in
+          </button>
+        )}
         {changes > 0 && (
           <button type="button" role="menuitem" className="chip-item unseen" onClick={pick(() => h.setMode({ kind: 'changes' }))}>
             Show the {changes === 1 ? '1 change' : `${changes} changes`} since you last looked

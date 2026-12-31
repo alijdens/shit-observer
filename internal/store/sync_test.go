@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -243,12 +244,22 @@ func TestDeleteUnusedReviewsReportsThem(t *testing.T) {
 	appendEvent(t, s, old.Handle, "a")
 	appendEvent(t, s, old.Handle, "b")
 	recordVersion(t, s, old.Handle, "# A")
+	shareWith := func(handle, guest string) {
+		t.Helper()
+		if _, err := s.AddShare(ctx, handle, []byte("secret"), []byte("of "+guest)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.AddGuest(ctx, handle, []byte(guest), "Ana", "1234"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shareWith(old.Handle, "guest")
 	clock.Advance(UnusedReviewLifetime + time.Millisecond)
-	createReview(t, s)
+	shareWith(createReview(t, s).Handle, "of the one kept")
 	if _, err := s.DeleteUnusedReviews(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if want := []DeletedReview{{Handle: old.Handle, Revision: 2}}; !slices.Equal(deleted, want) {
+	if want := []DeletedReview{{Handle: old.Handle, Revision: 2, Guests: [][]byte{[]byte("guest")}}}; !reflect.DeepEqual(deleted, want) {
 		t.Errorf("reported %+v, want %+v", deleted, want)
 	}
 	for _, table := range []string{"review_events", "doc_versions", "doc_contents"} {

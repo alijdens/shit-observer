@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
 // How far, in pixels, a finger goes before the toast follows it.
 const DRAG_SLOP = 8;
@@ -20,6 +20,7 @@ function reducedMotion(): boolean {
 
 interface Drawn {
   text: string;
+  shown?: ReactNode;
   // A new one for each toast that comes once the last one has gone, which plays the entrance again.
   n: number;
   going: boolean;
@@ -28,13 +29,14 @@ interface Drawn {
 /** A toast in the Comment button's style, shown while there is text, whose text is the button acting on it,
  * with a dismiss × inside it at its right end. It rises in from below the window's bottom, and once its text
  * is gone it stays drawn, out of reach, sliding down until it is out of sight. A sideways swipe, either way,
- * slides it off and dismisses it without acting; one let go short of a third of its width springs back. */
-export function SwipeToast({ text, onAct, onDismiss }: { text?: string; onAct: () => void; onDismiss: () => void }) {
+ * slides it off and dismisses it without acting; one let go short of a third of its width springs back.
+ * shown: the text as elements, which draw the same for the same text. */
+export function SwipeToast({ text, shown, onAct, onDismiss }: { text?: string; shown?: ReactNode; onAct: () => void; onDismiss: () => void }) {
   // The last toast shown, kept here rather than by whoever shows it, so a toast going is not showing for the
   // rest of the page.
-  const [drawn, setDrawn] = useState<Drawn | undefined>(() => (text === undefined ? undefined : { text, n: 0, going: false }));
+  const [drawn, setDrawn] = useState<Drawn | undefined>(() => (text === undefined ? undefined : { text, shown, n: 0, going: false }));
   if (text !== undefined && (text !== drawn?.text || drawn.going)) {
-    setDrawn({ text, n: drawn && !drawn.going ? drawn.n : (drawn?.n ?? 0) + 1, going: false });
+    setDrawn({ text, shown, n: drawn && !drawn.going ? drawn.n : (drawn?.n ?? 0) + 1, going: false });
   } else if (text === undefined && drawn && !drawn.going) {
     setDrawn(reducedMotion() ? undefined : { ...drawn, going: true });
   }
@@ -42,7 +44,7 @@ export function SwipeToast({ text, onAct, onDismiss }: { text?: string; onAct: (
   return (
     <Card
       key={drawn.n}
-      text={drawn.text}
+      text={drawn.shown ?? drawn.text}
       going={drawn.going}
       onAct={onAct}
       onDismiss={onDismiss}
@@ -64,7 +66,7 @@ function Card({
   onSwipedOff,
   onGone,
 }: {
-  text: string;
+  text: ReactNode;
   going: boolean;
   onAct: () => void;
   onDismiss: () => void;

@@ -14,7 +14,8 @@ message GetSettingsResponse {
 }
 
 // SetSetting: sets one of those settings. A name that isn't one of them is ERROR_CODE_UNKNOWN_SETTING, and a
-// value of another type than the setting's is ERROR_CODE_WRONG_SETTING_TYPE.
+// value of another type than the setting's is ERROR_CODE_WRONG_SETTING_TYPE. One of its type that it can't
+// take, such as a name that is too long, is ERROR_CODE_FAILED_PRECONDITION, with a message for the owner.
 message SetSettingRequest {
   string name = 1;
   SettingValue value = 2;
@@ -29,7 +30,9 @@ message Setting {
 }
 
 message SettingValue {
+  // A kind the app doesn't know is a setting it doesn't show.
   oneof kind {
     bool bool_value = 1;
+    string string_value = 2;
   }
 }

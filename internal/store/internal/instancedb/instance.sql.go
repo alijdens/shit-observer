@@ -94,6 +94,35 @@ func (q *Queries) GetInstanceKeyRef(ctx context.Context) (sql.NullString, error)
 	return key_ref, err
 }
 
+const getKeyHolder = `-- name: GetKeyHolder :one
+SELECT paired_browsers.id, paired_browsers.description, paired_browsers.paired_at, paired_browsers.last_seen_at,
+    CAST(EXISTS (SELECT 1 FROM guests WHERE guests.static_key = ?1 AND standing = 'in') AS BOOLEAN) AS guest
+FROM (SELECT 1) AS one LEFT JOIN paired_browsers ON paired_browsers.static_key = ?1
+`
+
+type GetKeyHolderRow struct {
+	ID          sql.NullString
+	Description sql.NullString
+	PairedAt    sql.NullInt64
+	LastSeenAt  sql.NullInt64
+	Guest       bool
+}
+
+// GetKeyHolder reads both of a key at once, so that one paired meanwhile is never seen as only a guest's. The
+// browser's columns are NULL unless it is paired.
+func (q *Queries) GetKeyHolder(ctx context.Context, staticKey []byte) (GetKeyHolderRow, error) {
+	row := q.db.QueryRowContext(ctx, getKeyHolder, staticKey)
+	var i GetKeyHolderRow
+	err := row.Scan(
+		&i.ID,
+		&i.Description,
+		&i.PairedAt,
+		&i.LastSeenAt,
+		&i.Guest,
+	)
+	return i, err
+}
+
 const getPairedBrowserByKey = `-- name: GetPairedBrowserByKey :one
 SELECT id, static_key, description, paired_at, last_seen_at FROM paired_browsers WHERE static_key = ?
 `

@@ -192,6 +192,7 @@ function render(
       moved: positionsMoved,
       fullscreen(on) {
         fullscreen = on;
+        stopPointing();
         // Before the viewer pins the frame.
         if (on) docWidth = document.documentElement.clientWidth;
         post({ kind: 'fullscreen', on });
@@ -1112,11 +1113,14 @@ function drawStrokes(): void {
   if (screen) screen.append(svgElement('svg', { class: STROKES_CLASS, 'aria-hidden': 'true' }));
   const draw = strokeDrawer((layer) => layer);
   const pulsed = pulse && performance.now() - pulse.at < PULSE_MS ? pulse : undefined;
+  drawnOf.clear();
   for (const p of painted) {
     if (UNDRAWN.has(p.kind)) continue;
     const kind = p.id === pulsed?.id ? `${p.kind} ${PULSE_CLASS}` : p.kind;
-    draw(p.at.ranges, p.at.blocks, kind, (i) => strokes(p.seed, i, p.kind !== 'thread'), p.conflict);
+    const lines = draw(p.at.ranges, p.at.blocks, kind, (i) => strokes(p.seed, i, p.kind !== 'thread'), p.conflict);
+    drawnOf.set(p.id, [...lines.map((l) => l.stroke), ...p.at.blocks]);
   }
+  markOutlined();
   for (const o of overlaps) draw(o.at.ranges, o.at.blocks, `overlap depth-${o.depth}`, (i, _, width) => overlapStrokes(o.depth, i, width));
   // Strokes drawn again mid-pulse go on with it rather than start it over.
   for (const s of document.querySelectorAll<SVGElement>(`.${STROKES_CLASS} .${PULSE_CLASS}`)) {
@@ -1125,6 +1129,16 @@ function drawStrokes(): void {
   drawGlows(draw);
   drawFollowed(draw);
   drawSelection();
+}
+
+// The highlight the viewer has outlined in ink (messages.ts, 'outline'), and what is drawn of each: its strokes and
+// its blocks. Marked on those rather than drawn with them, so a hover paints and reports nothing anew.
+const OUTLINED_ATTR = 'data-outlined';
+let outlined: string | null = null;
+const drawnOf = new Map<string, Element[]>();
+function markOutlined(): void {
+  for (const e of document.querySelectorAll(`[${OUTLINED_ATTR}]`)) e.removeAttribute(OUTLINED_ATTR);
+  for (const e of (outlined !== null && drawnOf.get(outlined)) || []) e.setAttribute(OUTLINED_ATTR, '');
 }
 
 // The words glowing, and since when. GLOW_MS is frame.css's shit-glow. Their strokes' class isn't
@@ -1572,6 +1586,7 @@ function reportPositions(revealed?: string): void {
   marks.replaceChildren(...drawn);
   layoutAdds();
   reportHover();
+  reportPointed();
   post({ kind: 'positions', seq, positions, ...(revealed !== undefined && { revealed }) });
 }
 
@@ -1634,6 +1649,8 @@ function setView(top: number, bottom: number, moved: number): void {
   const held = atField || fieldHolds();
   const height = bottom - top;
   const shorter = !!viewSent && height < viewSent.bottom - viewSent.top;
+  // The doc moved under a mouse that didn't.
+  if (viewSent && viewSent.top !== top) stopPointing();
   viewSent = { top, bottom };
   moves = moves.filter((m) => m.id > moved);
   // The text after a change stays the place until the owner scrolls or another version arrives, as does what
@@ -2190,11 +2207,11 @@ function drawnBlocks(): TopBlock[] {
 // stays the one hovered over what is in no block and no gap, as between a list's items.
 let mouse: { x: number; y: number } | undefined;
 let hovered: { seq: number; offset: number } | undefined;
-let lastHover = hoverKey(false, null, null, null);
+let lastHover = hoverKey(null, null, null);
 let lastMoved: Pointer | undefined;
 
-function hoverKey(over: boolean, block: FrameBlock | null, gap: FrameGap | null, focused: FrameGap | null): string {
-  return JSON.stringify([block || gap || focused ? seq : undefined, over, block, gap, focused]);
+function hoverKey(block: FrameBlock | null, gap: FrameGap | null, focused: FrameGap | null): string {
+  return JSON.stringify([block || gap || focused ? seq : undefined, block, gap, focused]);
 }
 
 // The offset past a source line's indentation, which may come before the block the line is in.
@@ -2267,13 +2284,12 @@ function reportHover(moved?: Pointer): void {
   const rect = hovered && blockRect(hovered.offset);
   const block = hovered && rect ? { offset: hovered.offset, rect } : null;
   const focused = adds.focused() ?? null;
-  const over = !!mouse && editsOn;
-  const key = hoverKey(over, block, gap, focused);
+  const key = hoverKey(block, gap, focused);
   // The mouse may move again over what it was over when the focus moved.
   if (key === lastHover && (!moved || moved === lastMoved)) return;
   lastHover = key;
   lastMoved = moved ?? lastMoved;
-  post({ kind: 'hover', seq, over, block, gap, focused, ...(moved && { moved }) });
+  post({ kind: 'hover', seq, block, gap, focused, ...(moved && { moved }) });
 }
 
 // A mouse, not touch: a phone edits and adds from the tap's options, which the viewer draws.
@@ -2281,8 +2297,53 @@ function mouseAt(at: { x: number; y: number } | undefined): void {
   mouse = at;
   reportHover(at && 'mouse');
 }
-document.addEventListener('pointermove', (e) => mouseAt(e.pointerType === 'mouse' && e.buttons === 0 ? { x: e.clientX, y: e.clientY } : undefined), { passive: true });
-document.documentElement.addEventListener('pointerleave', () => mouseAt(undefined));
+
+// Whether the mouse is over the frame, and where it points at a highlight: nowhere from a press or a scroll until it
+// moves again, as a point kept through a scroll isn't where the mouse is, and what comes under a still mouse isn't
+// what the owner points at.
+let mouseInside = false;
+let pointing: { x: number; y: number } | undefined;
+let lastPointed = pointedKey(null, null);
+
+function pointedKey(id: string | null, line: Rect | null): string {
+  return JSON.stringify([id === null ? undefined : seq, mouseInside, id, line]);
+}
+
+function reportPointed(): void {
+  if (seq < 0) return;
+  const hit = pointing && !fullscreen ? openedAt(pointing.x, pointing.y, document.elementFromPoint(pointing.x, pointing.y)) : undefined;
+  const id = hit?.id ?? null;
+  const line = hit ? toRect(hit.line) : null;
+  const key = pointedKey(id, line);
+  if (key === lastPointed) return;
+  lastPointed = key;
+  post({ kind: 'pointed', seq, over: mouseInside, id, line });
+}
+
+function stopPointing(): void {
+  pointing = undefined;
+  reportPointed();
+}
+
+function mouseGone(): void {
+  mouseInside = false;
+  mouseAt(undefined);
+  stopPointing();
+}
+
+document.addEventListener(
+  'pointermove',
+  (e) => {
+    mouseInside = e.pointerType === 'mouse';
+    pointing = mouseInside && e.buttons === 0 ? { x: e.clientX, y: e.clientY } : undefined;
+    mouseAt(pointing);
+    reportPointed();
+  },
+  { passive: true },
+);
+document.addEventListener('pointerdown', stopPointing, true);
+document.addEventListener('scroll', stopPointing, { capture: true, passive: true });
+document.documentElement.addEventListener('pointerleave', mouseGone);
 
 // The source offset of the selection, or of the caret a click leaves, for the edit shortcut.
 function caretOffset(): number | undefined {
@@ -2559,7 +2620,7 @@ window.addEventListener('message', (e) => {
   if (m.kind === 'render') render(m.seq, m.source, m.view, m.highlights, m.changes, m.edits, m.flash, m.edit);
   else if (m.kind === 'text-size') setTextSize(m.size);
   else if (m.kind === 'view') setView(m.top, m.bottom, m.moved);
-  else if (m.kind === 'mouse-left') mouseAt(undefined);
+  else if (m.kind === 'mouse-left') mouseGone();
   else if (m.kind === 'images') setImages(m.reset, m.images, showImage);
   else if (m.seq !== seq) return;
   else if (m.kind === 'sides') sides(m.id, m.ranges, m.points);
@@ -2573,6 +2634,10 @@ window.addEventListener('message', (e) => {
   else if (m.kind === 'pulse') {
     if (highlights.some((h) => h.id === m.id && h.kind === 'passage')) follow(m.id);
     else pulseStrokes(m.id);
+  }
+  else if (m.kind === 'outline') {
+    outlined = m.id;
+    markOutlined();
   }
   else if (m.kind === 'select') select(m.start, m.end);
   else if (m.kind === 'collapse') collapse();
@@ -2691,15 +2756,34 @@ document.addEventListener(
   true,
 );
 
-// A single click or tap on painted highlights opens the shortest one's thread, of those as short a new
-// comment's draft or else the earliest; one on none is a click on the doc, which lets go of the open thread, and on a touch screen
+// Where a click is a control's or the edit field's, which opens no thread.
+function overControls(target: Element | null): boolean {
+  return !!target?.closest('button, .block-toolbar') || inField(target) || inPreview(target);
+}
+
+// The painted highlight whose thread a click at x, y on target opens, which the mouse there points at too: the
+// shortest, of those as short a new comment's draft or else the earliest; and the box of its line there.
+function openedAt(x: number, y: number, target: Element | null): { id: string; line: DOMRect } | undefined {
+  if (!target || overControls(target)) return undefined;
+  const under = (r: DOMRect) => r.left <= x && x <= r.right && r.top <= y && y <= r.bottom;
+  let hit: { p: (typeof painted)[number]; line: DOMRect } | undefined;
+  for (const p of painted) {
+    if (!p.opens || (hit && (p.length > hit.p.length || (p.length === hit.p.length && p.kind !== 'draft')))) continue;
+    // A block shown full screen covers the rest of the doc, whose rects stay under it.
+    const line = p.at.ranges.filter((r) => r.intersectsNode(target)).flatMap(clientRects).find(under);
+    if (line) hit = { p, line };
+  }
+  return hit && { id: hit.p.id, line: hit.line };
+}
+
+// A single click or tap on painted highlights opens a thread (openedAt); one on none is a click on the doc, which lets go of the open thread, and on a touch screen
 // selects what the viewer asks for (tapSelects). Not one that ends a
 // selection, nor double and triple clicks, which select words and lines; keyboard clicks (detail 0) have
 // no point. On a touch screen, the platform tells a tap from a pan, and a
 // tap ends no selection: one made by the time the click comes is the browser's (Chrome on Android's Touch
 // to Search selects the word tapped). Only a long press selects there, while the finger is down.
 function highlightClicked(e: MouseEvent, target: Element | null): void {
-  if (e.detail !== 1 || target?.closest('button, .block-toolbar') || inField(target) || inPreview(target)) return;
+  if (e.detail !== 1 || overControls(target)) return;
   if (pressed?.touch) {
     if (!same(pressed.released, pressed.selected)) return;
   } else {
@@ -2707,13 +2791,7 @@ function highlightClicked(e: MouseEvent, target: Element | null): void {
     if (now.length > 0 && !same(now, pressed?.selected ?? [])) return;
     if (pressed && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) > DRAG) return;
   }
-  const under = (r: DOMRect) => r.left <= e.clientX && e.clientX <= r.right && r.top <= e.clientY && e.clientY <= r.bottom;
-  let hit: (typeof painted)[number] | undefined;
-  for (const p of painted) {
-    if (!p.opens || (hit && (p.length > hit.length || (p.length === hit.length && p.kind !== 'draft')))) continue;
-    // A block shown full screen covers the rest of the doc, whose rects stay under it.
-    if (target && p.at.ranges.some((r) => r.intersectsNode(target) && clientRects(r).some(under))) hit = p;
-  }
+  const hit = openedAt(e.clientX, e.clientY, target);
   if (!hit) {
     // A block shown full screen covers the doc: a click there isn't on it. One that lets go of a selection
     // lets go of only that, and a long press isn't a tap.

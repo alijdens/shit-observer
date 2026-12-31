@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/alijdens/shit-observer/internal/cmdline"
+	"github.com/alijdens/shit-observer/internal/feedback"
 )
 
 // anotherDaemon is the command line that reaches a daemon other than the default one, with a space to quote.
@@ -22,7 +23,7 @@ func TestReviewLoopSkillOfAWokenAgent(t *testing.T) {
 func TestReviewLoopSkillUnderItsOwnName(t *testing.T) {
 	for _, command := range []string{cmdline.Default, anotherDaemon} {
 		got := string(ReviewLoopSkill(ReviewLoopName, command))
-		if want := strings.ReplaceAll(string(reviewLoopSkill), skillCommand, command); got != want {
+		if want := strings.ReplaceAll(strings.Replace(string(reviewLoopSkill), skillGuests, feedback.GuestComments, 1), skillCommand, command); got != want {
 			t.Errorf("ReviewLoopSkill(%q, %q) = %s\nwant the skill's file with the command %s", ReviewLoopName, command, got, want)
 		}
 		if !strings.HasPrefix(got, "---\nname: review-loop\n") {

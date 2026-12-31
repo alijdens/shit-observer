@@ -8,7 +8,7 @@ import type { CachedReview } from './cache/reviewCache';
 import { ReviewCache } from './cache/reviewCache';
 import { toHex } from './channel/bytes';
 import { Deliveries } from './channel/delivery';
-import { browserKey, exportPublicKey, generateECDHKey, pinInstance, pinnedInstance } from './channel/keys';
+import { browserKey, exportPublicKey, generateECDHKey, guestOf, keepGuestOf, pinInstance, pinnedInstance } from './channel/keys';
 import { initiate, type Session } from './channel/session';
 import { pipe, respond } from './channel/testing';
 import { DeliveryAckSchema, DeliverySchema } from './protogen/shit/channel/v1/channel_pb';
@@ -253,9 +253,14 @@ export async function readBack(now: number, fresh: Uint8Array[]): Promise<Json> 
       privateKey: encode(staticKey.privateKey),
     },
     instances: {} as Record<string, Json>,
+    guestOf: {} as Record<string, Json>,
     deliveries: {} as Record<string, Json>,
     reviewCaches: {} as Record<string, Json>,
   };
+  // A release before share links has no such database, and to open one would create it empty.
+  if ((await indexedDB.databases()).some((d) => d.name === 'shit-guest')) {
+    for (const id of await keysOf('shit-guest', 'instances')) out.guestOf[id as string] = encode(await guestOf(id as string));
+  }
   for (const id of await keysOf('shit-browser', 'instances')) {
     const instance = (await pinnedInstance(id as string))!;
     out.instances[id as string] = encode(instance);
@@ -388,7 +393,7 @@ function cachedReview(review: string, now: number): CachedReview {
 }
 
 // The scenario a release's stores are recorded from, run by the app's own store code at SCENARIO_NOW: one
-// paired instance with its name, a comment waiting in the outbox, a handled delivery and an
+// paired instance with its name, another it is a guest of, a comment waiting in the outbox, a handled delivery and an
 // acknowledgement no tab read, and a cached review with every store of its cache filled, among them a
 // draft and a refused comment.
 export async function runScenario(): Promise<void> {
@@ -397,6 +402,7 @@ export async function runScenario(): Promise<void> {
   const instance = await generateECDHKey();
   const instanceKey = await exportPublicKey(instance.publicKey);
   await pinInstance({ key: instanceKey, name: 'laptop' });
+  await keepGuestOf(await exportPublicKey((await generateECDHKey()).publicKey));
 
   // Two tabs: the first sends two comments and closes, and the instance acknowledges the first on the
   // second's connection, which keeps the acknowledgement for the tab that sent it.

@@ -98,6 +98,8 @@ type harness struct {
 	// pauseRead holds a channel the next read of the doc, once done, sends on, then waits on again
 	// before returning.
 	pauseRead chan chan struct{}
+	// sharing is what the service start makes shares reviews with; nil for one that shares none.
+	sharing *Sharing
 }
 
 // newHarness starts a service on a new store, with a registry that browsers paired in the store connect
@@ -149,9 +151,11 @@ func (h *harness) start(t *testing.T, path string, opts ...store.Option) {
 	h.st, h.instance, h.dbPath = st, key.PublicKey(), path
 	router := appapi.NewRouter()
 	h.router = router
-	h.reg = connections.New(router.Serve, connections.WithGuard(router.Guard))
+	guests := appapi.NewGuestRouter()
+	h.reg = connections.New(router.Serve, connections.WithGuard(router.Guard), connections.WithGuests(guests))
 	h.svc = New(func(handle string) string { return "http://127.0.0.1:7331/r/" + handle }, appapi.NewBus(h.reg), func(s *Service) {
 		s.clock = h.clock
+		s.sharing = h.sharing
 		s.accessURL = func(id string) string { return "http://127.0.0.1:7331/access/" + id }
 		s.ticker = func() (<-chan time.Time, func()) { return h.ticks, func() { h.stopped <- struct{}{} } }
 		s.polled = func() { h.polled <- struct{}{} }
@@ -173,6 +177,8 @@ func (h *harness) start(t *testing.T, path string, opts ...store.Option) {
 		}
 	})
 	h.svc.RegisterAPI(router)
+	h.svc.RegisterGuestAPI(guests)
+	h.reg.OnSharingEnded(h.svc.SharingEnded)
 	if err := h.svc.Start(ctx, st); err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +367,7 @@ func TestLongHandle(t *testing.T) {
 		t.Fatalf("threads = %+v, %v; want the owner's", read, err)
 	}
 	d.event(t, &appv1.CommentPickedUp{})
-	if err := h.svc.Finish(ctx, long); err != nil {
+	if err := h.svc.Finish(ctx, long, false); err != nil {
 		t.Fatal(err)
 	}
 	d.event(t, &appv1.ReviewDeleted{})

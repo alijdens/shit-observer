@@ -24,27 +24,33 @@ import type { CardBarActions } from './CardBar';
 import { pastBound, useContentBounds } from './contentBounds';
 import { DocFrame, type Anchor, type BoundsAsked, type Collapse, type DocFrameProps, type DocSelection, type DrawnBlocks, type Flash, type Pulse, type Reveal, type Select, type Sides, type SidesAsked } from './DocFrame';
 import type { DocImages } from './docImages';
+import { GuestPreview, GuestStrip, OverList } from './GuestComments';
+import { areWaiting, guestComments, useGuestSends, waitingThreads } from './guestSends';
 import { useDocEditor, type ConflictOpen, type EditAt } from './docEditor';
 import { useEditPreview } from './editPreview';
 import { MarginButtons } from './MarginButtons';
 import { cardBarRoom, heldBox, heldToStart, jump, newOpening, passageRevealed, showHidden, useCardsUnderHeld, useHeldBox, type Opening } from './heldCard';
 import type { Side } from './heldPlace';
 import { useHeldSet } from './heldSet';
+import { STEP_DELAY, useCardUnderMouse, useRested } from './hovered';
 import { useKeptLength } from './keptLength';
+import { usePointOfInterest, type PointOfInterest } from './pointOfInterest';
 import type { ShownFrame } from './History';
-import { CirclePreview } from './CirclePreview';
+import { CirclePreview, HOVER_DELAY } from './CirclePreview';
 import { useClickOutside } from './clickOutside';
 import { goToLabel, lostPassage, useLost, type Lost } from './lost';
 import { LostMark } from './LostMark';
 import { Markers } from './Markers';
+import { PassageLabel } from './PassageLabel';
 import { useResolvedGlow } from './resolvedGlow';
 import { anchorKey, blockProblems, drawnProblems, resolvedReports, type ProblemsInput } from './renderProblems';
-import type { DeviceComments, DeviceReports, DraftStore, ReviewCommands } from './reviewInputs';
+import { notSent, type DeviceComments, type DeviceReports, type DraftStore, type ReviewCommands } from './reviewInputs';
 import type { ThreadRequest } from './threadHistory';
 import { bringIntoView, KEYBOARD_MIN, scrollPageTo, scrollToPassage, shown, uncovered } from './scroll';
 import { typing, useKeyboardOpen } from './keyboard';
 import { commentItem } from './commentItem';
 import type { InView } from './inView';
+import { isNews, OWNER } from './reader';
 import { Composer, Count, Sheet, ThreadCard, ThreadList, Toast, Undelivered, type ConflictActions, type ListTab, type SheetStart, type ThreadActions } from './Threads';
 import { useDrafts } from './drafts';
 import { SheetJumps } from './SheetJumps';
@@ -67,6 +73,7 @@ import {
   sendingKey,
   shownThreads,
   stack,
+  STACK_GAP,
   stepOrder,
   strokeSeed,
   unreadSteps,
@@ -90,6 +97,7 @@ const NO_DEVICE: Omit<DeviceComments, 'markSeen' | 'dismissUndelivered'> = {
   pending: [],
   answered: [],
   undelivered: [],
+  guestsSent: new Set(),
   seen: {},
 };
 
@@ -114,15 +122,15 @@ interface Draft {
   rect?: Rect;
   // The text it starts with.
   text?: string;
-  // The text is a comment's this browser couldn't keep.
-  notKept?: boolean;
+  // The text is a comment's that wasn't sent, and why.
+  notKept?: string;
   // Previous or Next opened it: its box leaves the focus where it was, for the keys to go on stepping and
   // a phone's keyboard to stay closed.
   stepped?: boolean;
 }
 
-// Whether a comment failed before it was kept to be sent, such as when the browser's storage is full,
-// rather than being refused by the instance, which the device keeps (DeviceComments).
+// Whether a comment failed before it was kept to be sent, such as when the browser's storage is full or a guest has no
+// name yet, rather than being refused by the instance, which the device keeps (DeviceComments).
 function notKept(err: unknown): boolean {
   if (err instanceof RequestError) return false;
   console.error('keeping a comment failed', err);
@@ -191,7 +199,7 @@ export function ThreadsView({
   threadsLive,
   threadsLatest,
   commands: reviewCommands,
-  device: reviewDevice,
+  device: givenDevice,
   reports,
   drafts: draftStore,
   onLink,
@@ -216,16 +224,18 @@ export function ThreadsView({
   const path = file?.path;
   const state = useMemo(() => reviewOn(review, file), [review, file]);
   const commands = useMemo(() => commandsOn(reviewCommands, path), [reviewCommands, path]);
+  const { device: reviewDevice, send: sendGuests } = useGuestSends(givenDevice, commands);
   const device = useMemo(() => deviceOn(reviewDevice, path), [reviewDevice, path]);
   const wide = useWide() || !!forceWide;
-  const { pending, answered, undelivered, seen } = device ?? NO_DEVICE;
-  // What the owner has read of the open thread, by the ids of the agent's comments: up to shown they have shown,
+  const { pending, answered, undelivered, guestsSent, seen } = device ?? NO_DEVICE;
+  const reader = state.sharing ?? OWNER;
+  // What the reader has read of the open thread, by the ids of the others' comments: up to shown they have shown,
   // those that came by quiet have no button any more (NewReplies.tsx), and those by coming have none while the
   // page scrolls to them. Kept here, not in the column, which the list replaces while the thread stays open.
   const [read, setRead] = useState<{ key?: string; shown: bigint; quiet: bigint; coming: bigint }>({ shown: 0n, quiet: 0n, coming: 0n });
   // The replies in the open thread that haven't shown stay unread.
   const markSeen = (t: ShownThread | undefined, all = false) => {
-    const upTo = t?.key === read.key && !all ? read.shown : t?.latestAgent;
+    const upTo = t?.key === read.key && !all ? read.shown : t?.latestNews;
     if (device && t?.id !== undefined && upTo) device.markSeen(t.id, upTo);
   };
   const ended = reviewReadOnly(state);
@@ -233,10 +243,10 @@ export function ThreadsView({
   const doc = state.doc!;
   const [draft, setDraft] = useState<Draft>();
   const drafts = useDrafts(draftStore, path);
-  const sent = useMemo(() => shownThreads({ review: state, pending, answered, seen }), [state, pending, answered, seen]);
+  const sent = useMemo(() => shownThreads({ review: state, pending, answered, guestsSent, seen }), [state, pending, answered, guestsSent, seen]);
   const threads = useMemo(
-    () => (readOnly ? sent : withDrafts(sent, drafts.shown, doc.number, draft?.id)),
-    [readOnly, sent, drafts.shown, doc.number, draft?.id],
+    () => (readOnly ? sent : withDrafts(sent, drafts.shown, doc.number, draft?.id, reader)),
+    [readOnly, sent, drafts.shown, doc.number, draft?.id, reader],
   );
   // A resolved thread's reply draft goes with it, and a thread's the instance no longer has once the threads
   // are known to be its latest, whichever file of the review it's on.
@@ -319,6 +329,9 @@ export function ThreadsView({
   // under the instance's key.
   const activeThread = threads.find((t) => t.key === activeKey || (t.delivery !== undefined && sendingKey(t.delivery) === activeKey));
   const active = activeThread?.key;
+  // The passage the mouse is on, and its line there, as the frame says.
+  const [pointed, setPointed] = useState<{ id: string; line: Rect }>();
+  const pointedThread = pointed && threads.find((t) => named(t, pointed.id));
   // The threads with agent replies this browser hasn't opened, but for the open one, which the owner is
   // reading. None without a device, which records what was seen.
   const newThreads = device && threads.filter((t) => t.key !== active && newReplies(t) > 0);
@@ -346,7 +359,8 @@ export function ThreadsView({
     lead,
     ...threads.map((t) => `${t.key}@${Math.round(positions.get(t.key)?.[0]?.top ?? -1)}:${t.comments.length}:${newReplies(t)}${t.resolved?.by === 'owner' ? ':r' : ''}`),
   ].join(' ');
-  const beside = useHeldSet(new Set(threads.filter((t) => besideDoc(t, active, !!device)).map((t) => t.key)), reason);
+  const beside = useHeldSet(() => new Set(threads.filter((t) => besideDoc(t, active, !!device)).map((t) => t.key)), reason);
+  const leadAt = draft ? (positions.get(DRAFT)?.[0] ?? draft.rect) : activeThread && docAt(activeThread) !== undefined ? positions.get(activeThread.key)?.[0] : undefined;
   const besideThreads = threads.filter((t) => beside.has(t.key));
   // The comments the open card folds in the desktop column, fixed as it opens, so those added while it's
   // open show and the one answered stays. Taken on the first render with it open, before opening it marks
@@ -378,33 +392,37 @@ export function ThreadsView({
 
   // What is in view of the open thread, whose card or sheet tells it (inView.ts); none while it is out of sight.
   const [inView, setInView] = useState<{ key: string; end: boolean }>();
-  const latestAgent = activeThread?.latestAgent ?? 0n;
+  const inViewTold = useRef(inView);
+  const latestNews = activeThread?.latestNews ?? 0n;
   const atEnd = active !== undefined && inView?.key === active && inView.end;
   if (read.key !== active) {
     // Opening a thread shows all it holds, but for what came with the thread that took a sending one's place.
-    const shown = active === activeKey ? latestAgent : 0n;
+    const shown = active === activeKey ? latestNews : 0n;
     setRead({ key: active, shown, quiet: shown, coming: shown });
-  } else if (threadsLive && atEnd && read.coming < latestAgent) setRead({ ...read, coming: latestAgent });
+  } else if (threadsLive && atEnd && read.coming < latestNews) setRead({ ...read, coming: latestNews });
   const newBelow = (state.threads.find((t) => t.id === activeThread?.id)?.comments ?? [])
-    .filter((c) => c.author === 'agent' && c.id > read.shown)
+    .filter((c) => isNews(c, reader) && c.id > read.shown)
     .sort((a, b) => (a.id < b.id ? -1 : 1));
-  const newBelowShown = inView?.key === active && read.quiet < latestAgent && read.coming < latestAgent ? newBelow.length : 0;
+  const newBelowShown = inView?.key === active && read.quiet < latestNews && read.coming < latestNews ? newBelow.length : 0;
 
   // On a phone, a thread is on screen while its sheet is open, and not minimized, which hides its comments.
   const onScreen = (key: string) => (wide ? inWindow.has(key) : !draft && !minimized && key === active);
-  const notices = useAgentNotices(state.threads, threadsLive, latest, onScreen, (key) => (key === active ? atEnd : onScreen(key)));
+  const notices = useAgentNotices(state.threads, threadsLive, latest, onScreen, (key) => (key === active ? atEnd : onScreen(key)), reader);
   // The open thread's replies have shown up to id: the button goes, and with it the toast about them alone.
   const readTo = (id: bigint) => {
     if (id <= read.shown) return;
-    setRead((r) => (r.key === active && r.shown < id ? { ...r, shown: id, quiet: latestAgent } : r));
+    setRead((r) => (r.key === active && r.shown < id ? { ...r, shown: id, quiet: latestNews } : r));
     const about = notices.toast;
     if (about && !about.doc && [...about.opened, ...about.answered, ...about.resolved].every((k) => k === active)) notices.dismiss();
   };
   const onInView = (key: string, now: InView | undefined) => {
-    setInView((was) => {
-      if (!now) return was?.key === key ? undefined : was;
-      return was?.key === key && was.end === now.end ? was : { key, end: now.end };
-    });
+    const was = inViewTold.current;
+    // Nothing when it's the same, as the card tells it after every render: React may render again for an update that
+    // changes nothing, and threads arriving one right after another would never let the page settle (Column).
+    if (now ? was?.key !== key || was.end !== now.end : was?.key === key) {
+      inViewTold.current = now && { key, end: now.end };
+      setInView(inViewTold.current);
+    }
     if (key !== active || !now) return;
     // The owner cut the scroll to them short.
     if (!now.end && !now.scrolling && read.coming > read.shown) setRead((r) => (r.key === active ? { ...r, coming: r.shown } : r));
@@ -639,11 +657,12 @@ export function ThreadsView({
     setOpened({ reveal: { id: t.key }, over: frame.reveal });
   };
 
-  // The heading a comment's link went to.
-  const [anchor, setAnchor] = useState<Anchor>();
+  // The heading a comment's link went to, until a link in the doc or to it by its name goes elsewhere.
+  const [linkedTo, setLinkedTo] = useState<{ anchor: Anchor; over?: Anchor }>();
+  const anchor = linkedTo && linkedTo.over === frame.anchor ? linkedTo.anchor : frame.anchor;
   const showPlace = (to: Place) => {
     if (to !== 'thread') {
-      if ('fragment' in to) return setAnchor(to);
+      if ('fragment' in to) return setLinkedTo({ anchor: to, over: frame.anchor });
       const key = passageKey(to.passage);
       scrolling.current = { key, passage: true };
       return setOpened({ reveal: { id: key }, over: frame.reveal, passage: to.passage });
@@ -730,7 +749,6 @@ export function ThreadsView({
     if (t.where.kind === 'placed' && t.draft !== 'comment') stepped.current = { key: t.key };
   };
 
-  // The id comes from the frame, so it opens only a thread placed in the version shown.
   const highlightClicked = (id: string) => {
     if (!latest) return;
     if (id === DRAFT) {
@@ -739,7 +757,7 @@ export function ThreadsView({
       rest(false);
       return;
     }
-    const t = threads.find((t) => t.key === id && opens(t) && t.where.kind === 'placed');
+    const t = threads.find((t) => named(t, id));
     if (!t) return;
     setListOpen(false);
     versions?.close();
@@ -817,7 +835,7 @@ export function ThreadsView({
     commands.createThread(anchorOf(d), text).catch((err: unknown) => {
       if (!notKept(err)) return;
       drafts.setComment(d.id, anchorOf(d), text);
-      setDraft((cur) => cur ?? { ...d, text, notKept: true });
+      setDraft((cur) => cur ?? { ...d, text, notKept: notSent(err) });
       drafts.redraw();
     });
     drafts.removeComment(d.id);
@@ -856,24 +874,30 @@ export function ThreadsView({
     goToPlace(to);
   };
 
+  const resolve = commands?.resolve;
+  const reopen = commands?.reopen;
   const actions: ThreadActions = {
     onReply: (t, text) => {
       markSeen(t, true);
-      if (t.key === active) readTo(latestAgent);
+      if (t.key === active) readTo(latestNews);
       if (!commands || t.id === undefined) return Promise.resolve();
       return commands.reply(t.id, text).catch((err: unknown) => {
         if (notKept(err)) throw err;
       });
     },
-    onResolve: (t) => {
-      if (commands && t.id !== undefined) commands.resolve(t.id).catch((err: unknown) => console.error('resolving failed', err));
-      markSeen(t);
-      setActive(undefined);
-      onThread?.();
-    },
-    onReopen: (t) => {
-      if (commands && t.id !== undefined) commands.reopen(t.id).catch((err: unknown) => console.error('reopening failed', err));
-    },
+    onResolve:
+      resolve &&
+      ((t) => {
+        if (t.id !== undefined) resolve(t.id).catch((err: unknown) => console.error('resolving failed', err));
+        markSeen(t);
+        setActive(undefined);
+        onThread?.();
+      }),
+    onReopen:
+      reopen &&
+      ((t) => {
+        if (t.id !== undefined) reopen(t.id).catch((err: unknown) => console.error('reopening failed', err));
+      }),
     links: {
       docPath: state.docPath,
       file: path,
@@ -911,7 +935,7 @@ export function ThreadsView({
     if (!toast) return;
     notices.dismiss();
     const commented = toast.opened.length + toast.answered.length > 0;
-    const keys = [...toast.opened, ...toast.answered, ...toast.resolved];
+    const keys = [...new Set([...toast.opened, ...toast.answered, ...toast.resolved])];
     if (keys.length === 0) {
       if (!toast.doc) return;
       // Versions that came after the toast's, without joining it, may have moved its changes.
@@ -1082,7 +1106,7 @@ export function ThreadsView({
           const c = conflictOpen(t);
           if (c && editor.canSettle) editor.settle(c, how);
           // Taking theirs only resolves it, which needs no passage.
-          else if (how === 'takeTheirs') actions.onResolve(t);
+          else if (how === 'takeTheirs') actions.onResolve?.(t);
           else return;
           if (how !== 'mergeByHand') open(undefined);
         },
@@ -1094,7 +1118,15 @@ export function ThreadsView({
         onBack: editor.onCancel,
       }
     : undefined;
-  const threadActions: ThreadActions = { ...actions, conflicts };
+  // The guests' comments that wait for the owner, on every file of the review.
+  const sendsGuests = !readOnly && !reader.guest && !!commands?.sendGuestComments;
+  const waitingGuests = sendsGuests ? waitingThreads([{ ...(path !== undefined && { path }), threads }, ...elsewhere]) : [];
+  const waitingCount = waitingGuests.reduce((n, t) => n + t.comments.length, 0);
+  const [previewsGuests, setPreviewsGuests] = useState(false);
+  // Nothing is said of a review where none ever waited.
+  const [guestsWaited, setGuestsWaited] = useState(false);
+  if (waitingCount > 0 && !guestsWaited) setGuestsWaited(true);
+  const threadActions: ThreadActions = { ...actions, conflicts, onSendToAgent: sendsGuests ? (id) => sendGuests([id]) : undefined };
 
   const steps = stepOrder(threads, draft && writingThread(draft, doc.number), active);
   // None without a device, which records what was seen.
@@ -1120,6 +1152,17 @@ export function ThreadsView({
   };
   const tellButton = telling.edits > 0 && <TellAgentButton edits={telling.edits} phone={!wide} onTell={tell} />;
   const stepper = unread.count > 0 && <UnreadStepper count={unread.count} onStep={stepUnread} />;
+  // Where the focus goes from the strip as it goes: the list under it, or else Threads.
+  const leaveStrip = () => (document.querySelector<HTMLElement>('.thread-list [role="tab"][aria-selected="true"]') ?? threadsButton.current)?.focus();
+  const strip = waitingCount > 0 && <GuestStrip count={waitingCount} onReview={() => setPreviewsGuests(true)} onGone={leaveStrip} />;
+  const sendPicked = (comments: bigint[]) => {
+    flushSync(() => {
+      setPreviewsGuests(false);
+      sendGuests(comments);
+    });
+    // The strip's button, which the preview gives the focus back to, may have gone.
+    if (document.activeElement === document.body) leaveStrip();
+  };
 
   // The shortcut's thread: the next or previous in the doc's order, or with none open the first or the
   // last, or the stepper's, leaving a new comment being written a draft. Not while the list or the versions
@@ -1275,6 +1318,29 @@ export function ThreadsView({
     return () => window.removeEventListener('keydown', onKey);
   }, [closesOnDesktop]);
 
+  // The thread the mouse is on, on its passage or on its card, but for the open one, and since when. Nothing with
+  // something else in the column's place.
+  const hovers = wide && cardShown;
+  const { card: onCard, off: offCard } = useCardUnderMouse(hovers);
+  const onPointed = (over: boolean, at?: { id: string; line: Rect }) => {
+    if (over) offCard();
+    setPointed(at);
+  };
+  const onPassage = hovers ? pointedThread : undefined;
+  const under = onPassage ?? (hovers ? threads.find((t) => t.key === onCard && beside.has(t.key)) : undefined);
+  const hovered = under?.key === active ? undefined : under;
+  const hoveredBy = hovered && `${onPassage ? 'passage' : 'card'} ${hovered.key}`;
+  const marked = useRested(hoveredBy, STEP_DELAY) ? hovered : undefined;
+  const rested = useRested(hoveredBy, HOVER_DELAY) ? hovered : undefined;
+  // With a thread open or a new comment being written, the column stays as it is, so a thread with no card in sight
+  // shows by its passage.
+  const outOfSight = lead !== undefined && !!onPassage && !!pointed && !inWindow.has(pointed.id);
+  const labelled = outOfSight && rested ? positions.get(pointed.id) : undefined;
+  // With nothing pinned, the column makes room for it instead (pointOfInterest.ts).
+  const restedAt = onPassage && rested && beside.has(rested.key) ? positions.get(rested.key)?.[0] : undefined;
+  const restedOn = restedAt && { key: rested!.key, top: restedAt.top, hidden: !inWindow.has(rested!.key) };
+  const interest = usePointOfInterest(area, wide && latest, lead === undefined ? undefined : { top: leadAt?.top }, reason, restedOn);
+
   // The new comment being written, with the text its composer starts with when drawn again, as once the
   // list took the column's place.
   const composing = draft && { ...draft, text: drafts.comment(draft.id)?.text ?? draft.text };
@@ -1282,11 +1348,13 @@ export function ThreadsView({
   // On a phone, the badge of the thread's marker is the mark.
   const lostRect = lost && latest && (wide || !beside.has(lost.id)) ? positions.get(lost.id)?.[0] : undefined;
 
-  // On a phone, Back closes the versions, the new comment's sheet or the list first, as their Close does;
-  // a thread's sheet is an entry of the history (threadHistory.ts). Those but the versions are hidden on
-  // an older version.
-  useBackCloses(!wide && (!!versions || (latest && (!!draft || (!activeThread && listOpen)))), () => {
-    if (versions) versions.close();
+  // On a phone, Back closes the preview of the guests' comments, the versions, the new comment's sheet or the list
+  // first, as their Close does; a thread's sheet is an entry of the history (threadHistory.ts). Those but the
+  // preview and the versions are hidden on an older version.
+  const previewing = previewsGuests && sendsGuests;
+  useBackCloses(!wide && (previewing || !!versions || (latest && (!!draft || (!activeThread && listOpen)))), () => {
+    if (previewing) setPreviewsGuests(false);
+    else if (versions) versions.close();
     else if (draft) closeDraft();
     else setListOpen(false);
   });
@@ -1299,6 +1367,9 @@ export function ThreadsView({
       </span>
       <span role="status" className="visually-hidden">
         {lost && 'The passage was removed. The doc is at the place where it was.'}
+      </span>
+      <span role="status" className="visually-hidden">
+        {guestsWaited && (waitingCount > 0 ? `${guestComments(waitingCount)} ${areWaiting(waitingCount)}.` : 'No guest comments are waiting for you.')}
       </span>
       <div
         ref={body}
@@ -1326,6 +1397,7 @@ export function ThreadsView({
             changes={frame.changes}
             flash={flash.sent}
             pulse={pulse}
+            outline={marked?.key}
             reveal={reveal}
             select={latest ? select : undefined}
             bounds={bounds}
@@ -1335,7 +1407,7 @@ export function ThreadsView({
             collapse={collapse}
             onSelection={onSelection}
             onLink={onLink}
-            anchor={anchor ?? frame.anchor}
+            anchor={anchor}
             onHighlightClick={highlightClicked}
             onDocClick={docClicked}
             tapSelects={wide ? 'word' : commentable && !activeThread && !draft ? 'sentence' : 'nothing'}
@@ -1373,6 +1445,7 @@ export function ThreadsView({
             onEditTakeTheirs={editor.onTakeTheirs}
             onAdd={addAt}
             onHover={margin.onHover}
+            onPointed={onPointed}
             onEditKey={openBlock}
             images={images}
           />
@@ -1389,6 +1462,7 @@ export function ThreadsView({
               options={!wide && opensBlocks ? tapOptions(selection) : undefined}
             />
           )}
+          {rested && pointed && labelled && labelled.length > 0 && <PassageLabel key={rested.key} thread={rested} passage={labelled} line={pointed.line} area={area} />}
           {lostRect && <LostMark key={lost!.n} rect={lostRect} />}
           {!wide && latest && <Markers threads={besideThreads} positions={positions} active={active} lost={lost} onOpen={(t) => open(t, false, false, t.key === active)} />}
         </div>
@@ -1398,6 +1472,7 @@ export function ThreadsView({
         {wide &&
           (listOpen ? (
             <aside className="threads-column listing" aria-label="All threads" hidden={!latest || !!sidebar}>
+              <OverList>{strip}</OverList>
               <ThreadList
                 key={listTab.n}
                 threads={threads}
@@ -1415,10 +1490,14 @@ export function ThreadsView({
             </aside>
           ) : (
             <Column
+              strip={strip}
               threads={besideThreads}
               reason={reason}
+              interest={interest}
+              seenKept={!!device}
               positions={positions}
               active={active}
+              stepped={outOfSight ? undefined : marked?.key}
               opening={placing === opening ? opening : undefined}
               lost={lost}
               bar={{ onGoToPassage: goToPassage, onReply: replyInCard, onFirstMessage: toFirstComment }}
@@ -1526,6 +1605,7 @@ export function ThreadsView({
                 onMinimize={listOnEdit ? rest : undefined}
                 bar={overBar ? (barHeight ?? 0) : undefined}
               >
+                <OverList>{strip}</OverList>
                 <ThreadList
                   key={listTab.n}
                   threads={threads}
@@ -1570,6 +1650,9 @@ export function ThreadsView({
           )}
         </div>
       )}
+      {previewing && (
+        <GuestPreview waiting={waitingGuests} wide={wide} hint={!review.sharing?.sendsOnArrival} onSend={sendPicked} onClose={() => setPreviewsGuests(false)} />
+      )}
       {editor.asking && (
         <UnsavedEdit saving={editor.asking === 'saving'} onContinue={editor.onContinue} onDiscard={editor.onDiscard} onAccept={editor.onAccept} onDismiss={editor.onDismiss} />
       )}
@@ -1599,6 +1682,9 @@ function hasPlace(review: CachedReview, id: bigint): boolean {
 
 // Whether opening t shows it: a thread the instance has, or a new comment not sent, in its composer.
 const opens = (t: ShownThread) => t.id !== undefined || t.draft === 'comment';
+
+// Whether t is the thread an id from the frame names, which may be any id: only one placed in the version shown.
+const named = (t: ShownThread, id: string) => t.key === id && opens(t) && t.where.kind === 'placed';
 
 // The new comment being written as the thread it stays once its composer closes (withDrafts), for its place
 // among the threads.
@@ -2053,10 +2139,18 @@ interface NewRepliesProps {
 interface ColumnProps extends NewRepliesProps {
   // Those beside the doc.
   threads: ShownThread[];
-  // What the cards collapsed into circles are chosen again on (heldSet.ts).
+  // What the column is laid out again on, whatever the scrolling (heldSet.ts).
   reason: string;
+  // Goes over the cards, which start below it.
+  strip?: ReactNode;
+  // What the cards collapsed into circles are chosen around, and again as it moves.
+  interest: PointOfInterest;
+  // As for besideDoc.
+  seenKept: boolean;
   positions: Map<string, Rect[]>;
   active?: string;
+  // The thread the mouse is on, whose card or circle steps toward the doc.
+  stepped?: string;
   // How the active card, or the new comment's, opened, once it can be placed on screen (heldCard.ts).
   opening?: Opening;
   // What the active card's bar does; it goes only to a thread somewhere in the version shown.
@@ -2095,6 +2189,7 @@ interface ColumnProps extends NewRepliesProps {
 }
 
 const UNPLACED = 'unplaced';
+const STRIP = 'strip';
 const NONE: ReadonlySet<string> = new Set();
 const NO_KEYS: string[] = [];
 
@@ -2129,13 +2224,19 @@ function tabThroughOut(e: ReactKeyboardEvent<HTMLElement>, out: string[]) {
 // it opened on screen instead (heldCard.ts), over the others, which keep room for it where it belongs in the column.
 // Every card but the active one shows a preview of its thread. Where the cards would
 // crowd the column, some collapse into the phone's circles at their passages (threadsModel.ts, collapsing),
-// and a click on a circle of several threads explodes it into their cards (threadsModel.ts, exploding).
+// and a click on a circle of several threads explodes it into their cards (threadsModel.ts, exploding). The card of
+// the passage the mouse brought it out from is level with it as the active one is, or as near as shows it
+// (pointOfInterest.ts), but moves with the column.
 function Column(props: ColumnProps) {
   const {
     threads,
     reason,
+    strip,
+    interest: { point, level, focus },
+    seenKept,
     positions,
     active,
+    stepped,
     opening,
     bar,
     lost,
@@ -2200,7 +2301,14 @@ function Column(props: ColumnProps) {
   const lead = draft ? DRAFT : active;
   const room = useWindowRoom();
   const heightOf = (key: string) => (key === lead ? Math.min(heights.get(key) ?? 0, room) : (heights.get(key) ?? 0));
-  const items: Card[] = placed.map((t) => ({ key: t.key, top: passage(t.key), height: heightOf(t.key), keep: writing.has(t.key) }));
+  const items: Card[] = placed.map((t) => ({
+    key: t.key,
+    top: t.key === level ? point : passage(t.key),
+    height: heightOf(t.key),
+    // Neither scrolling on nor the mouse takes the card the owner is on.
+    keep: writing.has(t.key) || focus?.card === t.key,
+    unread: seenKept && newReplies(t) > 0,
+  }));
   // One card for the stack, as those stacked under the first would look pushed off their passages.
   const unplacedAt = new Map<string, number>();
   let unplacedEnd = 0;
@@ -2224,10 +2332,15 @@ function Column(props: ColumnProps) {
   }, [exploded]);
   const cards = exploding(items, out);
   // Exploding a circle lays the column out again, to make room for its cards.
-  const collapsed = useHeldSet(collapsing(cards, lead), out === NO_KEYS ? reason : `${reason} out ${out.join(' ')}`);
+  const leveled = lead ?? level;
+  const start = strip && heights.has(STRIP) ? heights.get(STRIP)! + STACK_GAP : 0;
+  const collapsed = useHeldSet(
+    () => collapsing(cards, { point, active: leveled, start }),
+    `${reason} from ${start} at ${point}${level === undefined ? '' : ` on ${level}`}${out === NO_KEYS ? '' : ` out ${out.join(' ')}`}`,
+  );
   const boxes = withCircles(cards, collapsed);
-  const tops = stack(boxes, lead);
-  const cardsEnd = Math.max(0, ...boxes.map((i) => (tops.get(i.key) ?? 0) + i.height));
+  const tops = stack(boxes, leveled, STACK_GAP, start);
+  const cardsEnd = Math.max(start, ...boxes.map((i) => (tops.get(i.key) ?? 0) + i.height));
   // Each line's circle comes before the card of its first thread.
   const circles = markerLines(placed.filter((t) => collapsed.has(t.key)), positions);
   const circleOf = new Map(Array.from(circles, ([top, ts]) => [ts[0].key, top]));
@@ -2235,27 +2348,46 @@ function Column(props: ColumnProps) {
   const onCardsInWindow = props.onCardsInWindow;
   const under = useCardsUnderHeld(column, lead === undefined ? undefined : opening).split(' ');
   const seen = [...inWindow].filter((k) => !collapsed.has(k) && !under.includes(k)).join(' ');
-  useEffect(() => onCardsInWindow(new Set(seen ? seen.split(' ') : [])), [onCardsInWindow, seen]);
-  useEffect(() => () => onCardsInWindow(new Set()), [onCardsInWindow]);
+  // In a layout effect, so that the page settles before another thread can arrive. A passive one's update waits and is
+  // drawn with the next thread, so with threads arriving one right after another React never sees the page settle, and
+  // stops it at 50 renders in a row.
+  useLayoutEffect(() => onCardsInWindow(new Set(seen ? seen.split(' ') : [])), [onCardsInWindow, seen]);
+  useLayoutEffect(() => () => onCardsInWindow(new Set()), [onCardsInWindow]);
   // A card closed may collapse into a circle, an exploded one's back into theirs, once the column has
   // measured it as a preview: the focus follows it there, unless it has gone elsewhere since.
+  // So does the first card of a circle that held it as scrolling or the mouse brought its cards back (passed), or the
+  // circle they are in now when none came back.
+  const [passed, setPassed] = useState<{ key: string; closed: ColumnProps['closedFocus'] }>();
+  const [lastFocus, setLastFocus] = useState(focus);
+  if (focus !== lastFocus) {
+    setLastFocus(focus);
+    const circle = focus?.circle;
+    if (circle && !circleOf.has(circle[0])) setPassed({ key: circle.find((k) => !collapsed.has(k)) ?? circle[0], closed: closedFocus });
+  } else if (passed && passed.closed !== closedFocus) setPassed(undefined);
+  const takesFocus = !passed ? closedFocus : lead === undefined ? passed : undefined;
   const focused = useRef<{ for?: object; on?: HTMLElement }>({});
   useLayoutEffect(() => {
     const f = focused.current;
-    if (!closedFocus || (f.for === closedFocus && (document.activeElement !== document.body || !f.on?.closest('[inert]')))) return;
-    const key = CSS.escape(closedFocus.key);
-    const el = collapsed.has(closedFocus.key)
+    if (takesFocus && f.for === takesFocus && focus) {
+      // Neither scrolling nor the mouse collapses a card that holds the focus: it has gone elsewhere.
+      if (!focus.card && !focus.circle) f.on = undefined;
+      return;
+    }
+    if (!takesFocus || (f.for === takesFocus && (document.activeElement !== document.body || !f.on?.closest('[inert]')))) return;
+    const key = CSS.escape(takesFocus.key);
+    const el = collapsed.has(takesFocus.key)
       ? column.current?.querySelector<HTMLElement>(`.circle-preview[data-threads~="${key}"] .marker`)
       : column.current?.querySelector<HTMLElement>(`article[data-thread="${key}"]`);
     el?.focus({ preventScroll: true });
-    focused.current = { for: closedFocus, on: el ?? undefined };
-  }, [closedFocus, collapsed]);
+    focused.current = { for: takesFocus, on: el ?? undefined };
+  }, [takesFocus, collapsed, focus]);
 
   const card = (t: ShownThread) => (
     <ThreadCard
       key={t.key}
       thread={t}
       active={t.key === active}
+      stepped={t.key === stepped}
       collapsed={t.key !== active}
       inColumn
       folded={t.key === active ? folded : undefined}
@@ -2276,13 +2408,14 @@ function Column(props: ColumnProps) {
       onWriting={(w) => onWriting(t.key, w)}
       onClose={t.key === active ? onCloseCard : undefined}
       bar={t.key === active ? { ...bar, onGoToPassage: docAt(t) === undefined ? undefined : bar.onGoToPassage, lost: lostPassage(t, lost) } : undefined}
-      takesFocus={closedFocus?.key === t.key}
+      takesFocus={takesFocus?.key === t.key}
       {...actions}
     />
   );
   return (
     <aside ref={column} className="threads-column" aria-label="Threads beside the doc" hidden={hidden} onKeyDown={(e) => tabThroughOut(e, out)}>
       <div className="threads-track" style={{ height: cardsEnd }}>
+        {strip && <ColumnStrip onHeight={onHeight}>{strip}</ColumnStrip>}
         {/* One list, so a thread that gets a place in the version shown or loses it keeps its card, with the reply
             being written. */}
         {[...unplaced, ...placed].map((t) => {
@@ -2305,6 +2438,7 @@ function Column(props: ColumnProps) {
                   top={tops.get(circleKey(line))!}
                   threads={circles.get(line)!}
                   panels={panels}
+                  stepped={circles.get(line)!.some((t) => t.key === stepped)}
                   onOpen={(t, keyboard) => onActivate(t, false, keyboard, true)}
                   onExplode={(ts, focus) => setExploded({ keys: ts.map((t) => t.key), reason, focus })}
                 />
@@ -2389,6 +2523,17 @@ function useWindowRoom(): number {
     };
   }, []);
   return room;
+}
+
+// What goes over the column's cards (heldCard.ts keeps the open one below it).
+function ColumnStrip({ onHeight, children }: Pick<ColumnBoxProps, 'onHeight' | 'children'>) {
+  const el = useRef<HTMLDivElement>(null);
+  useReportedHeight(el, STRIP, false, onHeight);
+  return (
+    <div className="column-strip" ref={el}>
+      {children}
+    </div>
+  );
 }
 
 // A box of the column, which reports its height whenever it changes, for the column to stack them.

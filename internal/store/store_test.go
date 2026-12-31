@@ -883,10 +883,10 @@ func TestReviewContent(t *testing.T) {
 	if want := (ReviewContent{Threads: 4, DeviceBytes: 9 + 10 + 3 + 7 + 7 + 6 + 5 + 3 + 5 + 6 + 3}); err != nil || got != want {
 		t.Errorf("ReviewContent = %+v, %v; want %+v", got, err, want)
 	}
-	if n, err := s.ThreadComments(ctx, r.Handle, owner.ID); err != nil || n != 2 {
-		t.Errorf("ThreadComments = %d, %v; want 2", n, err)
+	if guests, others, err := s.ThreadComments(ctx, r.Handle, owner.ID); err != nil || guests != 0 || others != 2 {
+		t.Errorf("ThreadComments = %d, %d, %v; want none of guests and 2 others", guests, others, err)
 	}
-	if _, err := s.ThreadComments(ctx, other.Handle, owner.ID); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.ThreadComments(ctx, other.Handle, owner.ID); !errors.Is(err, ErrNotFound) {
 		t.Errorf("ThreadComments through another review = %v, want ErrNotFound", err)
 	}
 	if _, err := s.ReviewContent(ctx, "unknown"); !errors.Is(err, ErrNotFound) {

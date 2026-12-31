@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { HeaderActions, HeaderMore, HeaderThreads, ReviewBar, Shell } from './AppHeader';
+import { HeaderActions, HeaderMore, HeaderShare, HeaderThreads, ReviewBar, Shell } from './AppHeader';
 
 afterEach(() => {
   delete document.documentElement.dataset.under;
@@ -127,12 +127,15 @@ describe('the review bar’s ⋯', () => {
   });
 });
 
-describe('the review bar’s threads’ controls', () => {
-  it('come after the page’s actions and before ⋯, whichever mounts first', () => {
+describe('the review bar’s threads’ controls and Share', () => {
+  it('come in that order after the page’s actions and before ⋯, whichever mounts first', () => {
     const bar = (actions: boolean) => (
       <MemoryRouter initialEntries={['/r']}>
         <Shell>
           <ReviewBar />
+          <HeaderShare>
+            <button type="button">Share</button>
+          </HeaderShare>
           <HeaderThreads>
             <button type="button">Threads</button>
           </HeaderThreads>
@@ -146,6 +149,6 @@ describe('the review bar’s threads’ controls', () => {
     );
     const { rerender } = render(bar(false));
     rerender(bar(true));
-    expect(within(screen.getByRole('banner')).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Action', 'Threads', 'More']);
+    expect(within(screen.getByRole('banner')).getAllByRole('button').map((b) => b.getAttribute('aria-label') ?? b.textContent)).toEqual(['Action', 'Threads', 'Share', 'More']);
   });
 });

@@ -57,7 +57,8 @@ func (t wsTransport) Send(ctx context.Context, frame []byte) error {
 func (t wsTransport) Receive(ctx context.Context) ([]byte, error) {
 	typ, frame, err := t.c.Read(ctx)
 	if err != nil {
-		return nil, err
+		// With what came of the frame, for guestTransport to count.
+		return frame, err
 	}
 	if typ != websocket.MessageBinary {
 		return nil, errors.New("text message on a channel: frames are binary")

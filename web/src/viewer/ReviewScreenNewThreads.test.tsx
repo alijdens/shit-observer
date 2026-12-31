@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
+import { flushSync } from 'react-dom';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { boxMarkdown, typeInBox } from '../commentEditor/testing';
@@ -374,5 +375,53 @@ describe('threads', () => {
     expect(boxMarkdown(within(open).getByRole('textbox', { name: 'Reply' }))).toBe('Well?');
     expect(within(open).getByRole('alert')).toHaveTextContent('Not sent');
     expect(screen.queryByText('Sending…')).not.toBeInTheDocument();
+  });
+
+  // React stops the page after 50 updates in a row that each leave another waiting, which threads arriving one right
+  // after another would reach, each drawn with what the last one left.
+  it.each(['no thread', 'a thread'])('leave nothing waiting to be drawn with the next one, with %s open', async (open) => {
+    // Taller than the room between their passages, so that each thread changes which cards collapse.
+    const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(100);
+    onTestFinished(() => height.mockRestore());
+    // Each card is in the window once it's drawn.
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(private readonly callback: IntersectionObserverCallback) {}
+        observe(target: Element) {
+          queueMicrotask(() => flushSync(() => this.callback([{ target, isIntersecting: true }] as unknown as IntersectionObserverEntry[], this as unknown as IntersectionObserver)));
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    onTestFinished(() => void vi.unstubAllGlobals());
+    const onDrawn = vi.fn();
+    const { review } = liveScreen([threadMessage(1000n, [commentMessage(1n, Author.OWNER, 'Why?', true, 1000n)])], {}, { onDrawn });
+    const positions = [{ id: 't1000', rects: [{ top: 20, left: 0, width: 100, height: 16 }] }];
+    fromFrame({ kind: 'positions', seq: 1, positions });
+    if (open === 'a thread') act(() => screen.getByRole('article', { name: 'Thread on “Spec”' }).click());
+    // React draws as it does in the browser: act() would draw what is waiting too.
+    const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    environment.IS_REACT_ACT_ENVIRONMENT = false;
+    onTestFinished(() => void (environment.IS_REACT_ACT_ENVIRONMENT = true));
+    const microtasks = async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    };
+
+    const left: number[] = [];
+    for (const id of [1n, 2n, 3n, 4n]) {
+      review.event({ kind: 'threadCreated', thread: threadOf(threadMessage(id, [commentMessage(id * 100n, Author.AGENT, 'Why?', false, id)], undefined, `Topic ${id}`)) });
+      await microtasks();
+      positions.push({ id: `t${id}`, rects: [{ top: Number(id) * 40, left: 0, width: 100, height: 16 }] });
+      window.dispatchEvent(new MessageEvent('message', { data: { kind: 'positions', seq: 1, positions: [...positions] }, source: frame().contentWindow }));
+      await microtasks();
+      const drawn = onDrawn.mock.calls.length;
+      // What waits is drawn in a later task.
+      for (let i = 0; i < 3; i++) await new Promise((done) => setTimeout(done));
+      left.push(onDrawn.mock.calls.length - drawn);
+    }
+    expect(document.querySelectorAll('.threads-column article')).toHaveLength(5);
+    expect(left).toEqual([0, 0, 0, 0]);
   });
 });

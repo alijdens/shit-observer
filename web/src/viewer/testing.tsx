@@ -61,7 +61,8 @@ export const snapshot = (over: { unavailable?: { reason: string }; agentWarning?
 // waits for the test to accept it, or to call the instance unreachable. The browser router shares the
 // window's history, as the app's does. The page says the instance can't be reached as soon as it starts
 // trying, unless offlineAfterMs says otherwise. It asks for the events a command's reply says the review
-// missed only in the tests that set catchUpMs.
+// missed only in the tests that set catchUpMs. as is what the browser kept of the instance, when a test is about
+// that.
 export async function start(
   cached?: CachedReview,
   path = '/r/r1',
@@ -71,6 +72,7 @@ export async function start(
   offlineAfterMs = 0,
   retryMs = 0,
   catchUpMs = 3_600_000,
+  as?: { id: string; guest: boolean },
 ) {
   const peers = browser ?? (await newPeers());
   if (cached) {
@@ -95,7 +97,7 @@ export async function start(
   };
   const page = located(
     <Shell>
-      <ReviewPage review="r1" access={{ id: 'i1', key: peers.dev, instanceKey: peers.pub, open, retryMs, offlineAfterMs, catchUpMs }} />
+      <ReviewPage review="r1" access={{ id: 'i1', key: peers.dev, instanceKey: peers.pub, open, retryMs, offlineAfterMs, catchUpMs, ...as }} />
     </Shell>,
   );
   if (router === 'browser') window.history.pushState(null, '', path);

@@ -58,6 +58,9 @@ type Edited struct {
 func (s *Service) EditDoc(ctx context.Context, handle string, e Edit, d store.DeviceRef) (Edited, error) {
 	var out Edited
 	err := s.change(ctx, func(ctx context.Context, st *store.Store) error {
+		if err := noShareLinkFrom(ctx, st, store.Owner, e.NewText); err != nil {
+			return err
+		}
 		r, err := st.Review(ctx, handle)
 		if err != nil {
 			return err

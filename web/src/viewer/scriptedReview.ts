@@ -7,7 +7,8 @@ import type { Edit, EditOutcome, SourceRange } from '../api/edits';
 import type { FileOutcome } from '../api/files';
 import type { LinkedDocOutcome } from '../api/linkedDocs';
 import type { DocVersion, DocVersionInfo, ReviewEvent } from '../api/reviews';
-import type { BrowserSettings, Setting } from '../api/settings';
+import { OWNER_NAME, type BrowserSettings, type Setting } from '../api/settings';
+import type { Asking, Guest, OwnersAnswer, Share } from '../api/share';
 import { PlacementState, type Anchor, type Author, type Thread, type ThreadPlacement } from '../api/threads';
 import { update, type LiveReview, type ReviewStatus, type ReviewView } from '../cache/follow';
 import type { CachedReview, Drafts, SeenComments, UndeliveredComment } from '../cache/reviewCache';
@@ -15,7 +16,9 @@ import type { AnsweredComment, PendingComment } from '../cache/sentComments';
 import type { RenderBlock } from '../frame/messages';
 import { ErrorCode } from '../protogen/shit/app/v1/envelope_pb';
 import type { DocVersions } from './docHistory';
-import type { DeviceComments, DeviceReports, DraftStore, ReviewCommands } from './reviewInputs';
+import type { DocImages } from './docImages';
+import { NoNameError, type DeviceComments, type DeviceReports, type DraftStore, type GuestNaming, type ReviewCommands, type ShareCommands } from './reviewInputs';
+import type { ReviewScreenProps } from './ReviewScreen';
 
 // An instance event, its revision the review's next.
 export type InstanceEvent = Exclude<ReviewEvent, { kind: 'reviewDeleted' }> extends infer E
@@ -39,10 +42,17 @@ export type CallMethod =
   | 'getFileVersion'
   | 'openFile'
   | 'openLinked'
+  | 'openImage'
   | 'editDoc'
   | 'tellAgent'
+  | 'sendGuestComments'
   | 'getSettings'
-  | 'setSetting';
+  | 'setSetting'
+  | 'getShare'
+  | 'createShare'
+  | 'stopSharing'
+  | 'removeGuest'
+  | 'answerGuest';
 
 // How the instance answers an EditDoc call: saved as version, or with the edit applied to the latest
 // version when unset; sent to the agent as a conflict thread, with the id and anchor given or the next
@@ -63,7 +73,7 @@ export interface Call {
   settled: boolean;
   // Answers as the instance would: a new thread gets its placement and ids, a reply its comment, a
   // resolution its event, a version fetch the version kept, an edit is saved, telling the agent marks the
-  // unread edits told, a setting is set. value replaces the answer's: the ids of a comment ({ thread,
+  // unread edits told, guests' comments sent to the agent no longer wait, a setting is set. value replaces the answer's: the ids of a comment ({ thread,
   // comment }), the versions listed, the version got, a linked doc's outcome, an edit's EditAnswer, the
   // count of edits told, the settings read. With event false, the instance answers and sends no event: the
   // caller plays it.
@@ -92,11 +102,17 @@ export interface ScriptedInit {
   versions?: DocVersion[];
   // The instance's settings a browser may change.
   settings?: Setting[];
+  // What the instance answers of its sharing: whether it can, or the link and who is in, and who is always let in.
+  share?: Share;
+  // The name this browser keeps for a guest; null for none.
+  guestName?: string | null;
   seen?: SeenComments;
   drafts?: Drafts;
   undelivered?: UndeliveredComment[];
   // Comments this device sent that the instance hasn't acknowledged.
   pending?: PendingComment[];
+  // Guests' comments this device sent to the agent, as before a reload.
+  guestsSent?: bigint[];
   reports?: DeviceReports;
   // The methods whose calls are answered at once, rather than left to the caller.
   answering?: CallMethod[];
@@ -134,10 +150,13 @@ export class ScriptedReview {
   readonly commands: ReviewCommands;
   readonly versions: DocVersions;
   readonly settings: BrowserSettings;
+  readonly share: ShareCommands;
   readonly drafts: DraftStore;
   readonly openFile: (from: string, link: string, noRequest?: boolean) => Promise<FileOutcome>;
   readonly fileVersions: (path: string) => DocVersions;
   readonly openLinked: (path: string) => Promise<LinkedDocOutcome>;
+  // What the page gives the screen of a guest, in place of the owner's (ReviewPage.tsx).
+  readonly asGuest: Pick<ReviewScreenProps, 'commands' | 'naming' | 'openImage'> & Record<'versions' | 'openFile' | 'fileVersions' | 'openLinked' | 'settings' | 'share', undefined>;
   private live: LiveReview;
   // The other files' latest versions that came in events, by path, and whether each came live.
   private fileDocs?: Record<string, DocVersion>;
@@ -152,9 +171,12 @@ export class ScriptedReview {
   private lastShown?: DocVersion;
   private readonly kept = new Map<bigint, DocVersion>();
   private keptSettings: Setting[];
+  private keptShare: Share;
+  private links = 0;
   private pending: PendingComment[];
   private answered: AnsweredComment[] = [];
   private undelivered: UndeliveredComment[];
+  private guestsSent: ReadonlySet<bigint>;
   private seen: SeenComments;
   private reported: DeviceReports;
   private saved: Drafts;
@@ -172,8 +194,10 @@ export class ScriptedReview {
     this.filesShown = init.filesShown ?? {};
     for (const v of [...(init.versions ?? []), ...(review.doc ? [review.doc] : [])]) this.kept.set(v.number, v);
     this.keptSettings = init.settings ?? [];
+    this.keptShare = structuredClone(init.share ?? { state: { kind: 'not_shared' }, always: [] });
     this.pending = init.pending ?? [];
     this.undelivered = init.undelivered ?? [];
+    this.guestsSent = new Set(init.guestsSent);
     this.seen = init.seen ?? {};
     this.reported = init.reports ?? { pending: [], threads: {} };
     this.saved = init.drafts ?? EMPTY_DRAFTS;
@@ -208,6 +232,24 @@ export class ScriptedReview {
           if (untold && o.event !== false) this.event({ kind: 'unreadEditsChanged', edits: { ...unread, told: true } });
           return { edits: (value as number | undefined) ?? unread?.count ?? 0, revision: untold ? revision + 1n : revision };
         }),
+      sendGuestComments: (comments) => {
+        // A moment later, as the cache keeps it: until then the page alone shows them on their way.
+        void Promise.resolve().then(() => {
+          this.guestsSent = new Set([...this.guestsSent, ...comments]);
+          this.emit();
+        });
+        return this.call(
+          'sendGuestComments',
+          [comments],
+          (_, o) => {
+            if (o.event !== false) this.event({ kind: 'guestCommentsSent', comments });
+          },
+          () => {
+            this.guestsSent = new Set([...this.guestsSent].filter((id) => !comments.includes(id)));
+            this.emit();
+          },
+        );
+      },
     };
     this.versions = {
       list: () =>
@@ -228,6 +270,17 @@ export class ScriptedReview {
         this.call<void>('setSetting', [name, value], () => {
           if (!this.keptSettings.some((s) => s.name === name)) throw new RequestError(ErrorCode.UNKNOWN_SETTING, `no setting ${name}`);
           this.keptSettings = this.keptSettings.map((s) => (s.name === name ? { name, value } : s));
+          if (name === OWNER_NAME) this.event({ kind: 'ownerNameChanged', ...(value && { name: value as string }) });
+        }),
+    };
+    this.share = {
+      get: () => this.call<Share>('getShare', [], (value) => structuredClone((value as Share | undefined) ?? this.keptShare)),
+      create: () => this.call<void>('createShare', [], () => this.shares()),
+      stop: () => this.call<void>('stopSharing', [], () => this.stops()),
+      remove: (guest) => this.call<void>('removeGuest', [guest], () => this.removes(guest)),
+      answer: (asking, answer) =>
+        this.call<void>('answerGuest', [asking, answer], (_, o) => {
+          if (o.event !== false) this.answers(asking, answer);
         }),
     };
     this.openFile = (from, link, noRequest) =>
@@ -253,6 +306,22 @@ export class ScriptedReview {
         if (!value) throw new Error(`no linked doc for ${path}`);
         return value as LinkedDocOutcome;
       });
+    let name = init.guestName === undefined ? 'Ana' : (init.guestName ?? undefined);
+    const naming: GuestNaming = { name: () => name, keep: (n) => void (name = n) };
+    const openImage: DocImages['open'] = (_, link) => this.call<FileOutcome>('openImage', [link], (value) => value as FileOutcome);
+    const named = (send: () => Promise<void>) => (name === undefined ? Promise.reject(new NoNameError()) : send());
+    const { createThread, reply, markShown } = this.commands;
+    this.asGuest = {
+      commands: { createThread: (anchor, text) => named(() => createThread(anchor, text)), reply: (thread, text) => named(() => reply(thread, text)), markShown },
+      naming,
+      openImage,
+      versions: undefined,
+      openFile: undefined,
+      fileVersions: undefined,
+      openLinked: undefined,
+      settings: undefined,
+      share: undefined,
+    };
     this.drafts = {
       load: () => Promise.resolve(this.saved),
       save: (d) => void (this.saved = d),
@@ -302,6 +371,46 @@ export class ScriptedReview {
     }
     update(this.live, full, live);
     this.emit();
+  }
+
+  // The review is shared, by whichever device of the owner's, through a link of its own.
+  shares(): void {
+    const link = `https://app.example/v/8/join#link${++this.links}`;
+    this.keptShare = { ...this.keptShare, state: { kind: 'shared', link, since: new Date(), guests: [] } };
+    this.event({ kind: 'sharingChanged', shared: true });
+  }
+
+  stops(): void {
+    this.keptShare = { ...this.keptShare, state: { kind: 'not_shared' } };
+    this.event({ kind: 'sharingChanged', shared: false });
+  }
+
+  // guest is let into the review.
+  joins(guest: Guest): void {
+    const { state, always } = this.keptShare;
+    this.keptShare = {
+      state: state.kind === 'shared' ? { ...state, guests: [...state.guests, guest] } : state,
+      always: guest.always ? [...always, guest] : always,
+    };
+    this.event({ kind: 'guestsChanged' });
+  }
+
+  // asking waits for the owner's answer, or takes the place of the one with its id.
+  asks(asking: Asking): void {
+    this.event({ kind: 'guestAsked', asking });
+  }
+
+  // The owner answers asking, on whichever device.
+  answers({ id, name }: Asking, answer: OwnersAnswer): void {
+    this.event({ kind: 'guestAnswered', asking: id, answer });
+    if (answer !== 'denied') this.joins({ id, name, always: answer === 'always', since: new Date() });
+  }
+
+  removes(id: string): void {
+    const { state, always } = this.keptShare;
+    const others = (gs: Guest[]) => gs.filter((g) => g.id !== id);
+    this.keptShare = { state: state.kind === 'shared' ? { ...state, guests: others(state.guests) } : state, always: others(always) };
+    this.event({ kind: 'guestsChanged' });
   }
 
   // The review as a subscription's snapshot would replace it.
@@ -390,7 +499,8 @@ export class ScriptedReview {
         drop();
         this.answered = [...this.answered, { delivery: p.delivery, comment, thread, id }];
         if (o.event === false) return this.emit();
-        const c = { id, thread, author: 'owner' as Author, text: comment.text, createdAt: new Date(), pickedUp: false };
+        const by = this.live.review.sharing?.guest ? { author: 'guest' as Author, own: true, waiting: true } : { author: 'owner' as Author };
+        const c = { id, thread, ...by, text: comment.text, createdAt: new Date(), pickedUp: false };
         if (comment.kind === 'reply') return this.event({ kind: 'commentAdded', comment: c });
         const { anchor } = comment;
         const placement = { thread, version: anchor.version, state: PlacementState.UNCHANGED, start: anchor.start, end: anchor.end };
@@ -481,7 +591,7 @@ export class ScriptedReview {
   }
 
   private refresh(): void {
-    const { review, docLive, threadsLive, filesReplaced, docReplaced } = this.live;
+    const { review, docLive, threadsLive, filesReplaced, docReplaced, shareNews } = this.live;
     const view: ReviewView = {
       review: this.known ? structuredClone(review) : undefined,
       lastShown: this.lastShown,
@@ -496,11 +606,13 @@ export class ScriptedReview {
       filesReplaced,
       docReplaced,
       filesShown: this.filesShown,
+      shareNews,
     };
     const device: DeviceComments = {
       pending: this.pending,
       answered: this.answered,
       undelivered: this.undelivered,
+      guestsSent: this.guestsSent,
       seen: this.seen,
       // A moment later, as the cache records it: the page takes what an opened thread shows before.
       markSeen: (thread, comment) =>

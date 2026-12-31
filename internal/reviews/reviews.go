@@ -51,11 +51,22 @@ type Service struct {
 	// agentMerges is whether an edit conflict goes to the agent as a thread, as the owner's setting says
 	// when it happens.
 	agentMerges func() bool
+	// ownerName is the owner's name as it is now, empty while there is none.
+	ownerName func() string
+	// asksOwner is whether the owner is asked about each guest, as their setting says then.
+	asksOwner func() bool
+	// sendsOnArrival is whether a guest's comment goes to the agent as it arrives, as the owner's setting says
+	// then.
+	sendsOnArrival func() bool
 	// fileRules are the [files] settings in use, read at each OpenFile and Share.
 	fileRules func() config.Files
 	// fileSettings saves a change to the [files] settings an approval makes; nil when none can be saved.
 	fileSettings FileSettings
 	clock        Clock
+	// sharing is nil while the service shares no review.
+	sharing *Sharing
+	// guestCode draws the code of a guest who asks, which may be another's.
+	guestCode func() string
 	// accessURL is the approval page of the access request with an id.
 	accessURL func(id string) string
 	// accessWaiting is told when a request starts waiting with none other waiting, and when none waits
@@ -92,6 +103,9 @@ type Service struct {
 	watches map[string]*watch
 	// devices are the connections subscribed to each review, by handle.
 	devices map[string]map[*connections.Conn]*deviceSub
+	// guests are the guests' connections following each review, by handle: apart from devices, since a guest
+	// isn't sent what they are, nor shows the review.
+	guests map[string]map[*connections.GuestConn]*guestSub
 	// onShown are called when a review becomes shown.
 	onShown []func(handle string)
 	// onActivity are called with the agent's activity on a review.
@@ -107,6 +121,24 @@ type Option func(*Service)
 // conflict. Without it, every conflict goes back to the owner.
 func WithAgentMerges(merges func() bool) Option {
 	return func(s *Service) { s.agentMerges = merges }
+}
+
+// WithOwnerName has reviews tell their devices the owner's name, as name gives it now. OwnerNameChanged says
+// when it changes. Without it, the owner has none.
+func WithOwnerName(name func() string) Option {
+	return func(s *Service) { s.ownerName = name }
+}
+
+// WithAsksOwner asks the owner about each guest while asks says so, read as each one joins, and otherwise lets in
+// whoever has the link. AsksOwnerChanged says when it changes. Without it, the owner is always asked.
+func WithAsksOwner(asks func() bool) Option {
+	return func(s *Service) { s.asksOwner = asks }
+}
+
+// WithSendsOnArrival sends each guest's comment to the agent as it arrives while sends says so, read as each is
+// stored. SendsOnArrivalChanged says when it changes. Without it, they all wait for the owner to send them.
+func WithSendsOnArrival(sends func() bool) Option {
+	return func(s *Service) { s.sendsOnArrival = sends }
 }
 
 // WithFileRules decides which files OpenFile opens, and which docs outside the working directory Share
@@ -132,21 +164,26 @@ func New(link func(handle string) string, bus *appapi.Bus, opts ...Option) *Serv
 			t := time.NewTicker(PollInterval)
 			return t.C, t.Stop
 		},
-		readWatched:   files.Read,
-		writeDoc:      files.Write,
-		bounds:        DefaultBounds,
-		agentMerges:   func() bool { return false },
-		fileRules:     config.DefaultFiles,
-		clock:         systemClock{},
-		accessURL:     func(string) string { return "" },
-		accessWaiting: func(bool) {},
-		access:        map[string]*accessRequest{},
-		waitingFor:    map[accessFile]*accessRequest{},
-		approved:      map[accessFile]string{},
-		listeners:     map[string]int{},
-		watches:       map[string]*watch{},
-		devices:       map[string]map[*connections.Conn]*deviceSub{},
-		changes:       map[string]chan struct{}{},
+		readWatched:    files.Read,
+		writeDoc:       files.Write,
+		bounds:         DefaultBounds,
+		agentMerges:    func() bool { return false },
+		ownerName:      func() string { return "" },
+		asksOwner:      func() bool { return true },
+		sendsOnArrival: func() bool { return false },
+		fileRules:      config.DefaultFiles,
+		clock:          systemClock{},
+		guestCode:      randomCode,
+		accessURL:      func(string) string { return "" },
+		accessWaiting:  func(bool) {},
+		access:         map[string]*accessRequest{},
+		waitingFor:     map[accessFile]*accessRequest{},
+		approved:       map[accessFile]string{},
+		listeners:      map[string]int{},
+		watches:        map[string]*watch{},
+		devices:        map[string]map[*connections.Conn]*deviceSub{},
+		guests:         map[string]map[*connections.GuestConn]*guestSub{},
+		changes:        map[string]chan struct{}{},
 	}
 	for _, o := range opts {
 		o(s)

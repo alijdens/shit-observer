@@ -9,6 +9,7 @@ import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 
+import type { ShownThread } from './threadsModel';
 import { shitLink, type PassageRef, type Ref } from './threadRefs';
 
 const lowlight = createLowlight(common);
@@ -329,6 +330,13 @@ export function flatText(text: string): string {
     .join(' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+// A thread's first comment as plain text, a device's report as it came: for a circle's panel and a passage's label.
+export function firstText(t: ShownThread): string {
+  const first = t.comments[0];
+  if (!first) return t.quote;
+  return first.author === 'device' ? first.text : flatText(first.text);
 }
 
 // The raw range of the sentence at offset (a caret position, so the sentence of the character after it),

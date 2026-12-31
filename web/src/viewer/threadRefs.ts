@@ -4,6 +4,7 @@
 import { PlacementState, type Passage, type Thread } from '../api/threads';
 import { COMMENT_PARAM, FILE_PARAM, PASSAGE_PARAM, THREAD_PARAM } from '../appPages';
 import { placeOf } from '../reviewAddress';
+import type { Reader } from './reader';
 
 export type Ref = { kind: 'thread' | 'comment'; id: bigint };
 
@@ -83,9 +84,9 @@ export function refTitle(target: RefTarget): string {
   return target.comment === undefined ? `Thread ${target.thread}` : `Comment ${target.comment} in thread ${target.thread}`;
 }
 
-// The notice for a reference whose target isn't in the review.
-export function missingRef(ref: Ref | PassageRef): string {
-  return `${KIND_NAMES[ref.kind]} ${ref.id} isn't in this review`;
+// The notice for a reference whose target isn't in the review, or not in what a guest gets of it.
+export function missingRef(ref: Ref | PassageRef, { guest }: Reader): string {
+  return `${KIND_NAMES[ref.kind]} ${ref.id} isn't ${guest ? 'shared with you' : 'in this review'}`;
 }
 
 const KIND_NAMES = { thread: 'Thread', comment: 'Comment', passage: 'Passage' };

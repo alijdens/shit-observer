@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } fr
 
 import { commentItem } from './commentItem';
 import { heldBox } from './heldCard';
+import { isNews, useReader, type Reader } from './reader';
 import { partlyInView, scrollLeft, viewOf } from './scroll';
 import type { ShownComment } from './threadsModel';
 
@@ -12,7 +13,7 @@ export interface InView {
   end: boolean;
   // Whether the page is making a scroll of it.
   scrolling: boolean;
-  // The key of the agent's last comment whose first line is, or was scrolled past.
+  // The key of the last comment that is news to the reader whose first line is, or was scrolled past.
   shown?: string;
 }
 
@@ -24,14 +25,14 @@ function firstLineEnd(item: Element): number {
 }
 
 // None when nothing of the card is.
-function inView(card: HTMLElement, comments: ShownComment[], box?: HTMLElement): InView | undefined {
+function inView(card: HTMLElement, comments: ShownComment[], reader: Reader, box?: HTMLElement): InView | undefined {
   if (!partlyInView(card, box)) return undefined;
   // Layout works in fractions of a pixel, and scrolls stop at whole ones.
   const bottom = viewOf(box).bottom + 1;
   const left = scrollLeft(box);
   const end = card.querySelector('.comments')!.getBoundingClientRect().bottom - left <= bottom;
   const shown = comments.findLast((c) => {
-    const item = c.author === 'agent' && commentItem(card, c.key);
+    const item = isNews(c, reader) && commentItem(card, c.key);
     return item && firstLineEnd(item) <= bottom;
   });
   return { end, scrolling: left !== 0, shown: shown?.key };
@@ -48,8 +49,9 @@ interface InViewProps {
 // Tells what is in view of the open thread's card whenever that may have changed, and that nothing is once the
 // card goes.
 export function useInView(card: RefObject<HTMLElement | null>, { comments, active, scroller, onInView }: InViewProps): void {
+  const reader = useReader();
   const tell = useEffectEvent(() => {
-    if (active && card.current) onInView?.(inView(card.current, comments, scroller?.current ?? heldBox(card.current)));
+    if (active && card.current) onInView?.(inView(card.current, comments, reader, scroller?.current ?? heldBox(card.current)));
   });
   const gone = useEffectEvent(() => onInView?.(undefined));
   // Before a comment added is painted. Only then: the open card's box is laid out after the card's effects,

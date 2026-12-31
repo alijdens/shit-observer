@@ -249,7 +249,7 @@ func TestAgentHearsRenderProblems(t *testing.T) {
 	if w, err := h.svc.Wait(ctx, sh.Handle); err != nil || w.Comments != 1 {
 		t.Fatalf("Wait = %d, %v; want the report", w.Comments, err)
 	}
-	if err := h.svc.Finish(ctx, sh.Handle); err == nil {
+	if err := h.svc.Finish(ctx, sh.Handle, false); err == nil {
 		t.Error("finished with a report the agent hasn't read")
 	}
 	read, err := h.svc.AgentThreads(ctx, sh.Handle, 0)
@@ -260,7 +260,7 @@ func TestAgentHearsRenderProblems(t *testing.T) {
 	if len(read.Threads) != 1 || read.Threads[0].Kind != store.RenderProblem || !read.New[report] {
 		t.Errorf("agent read %+v, want the render problem with its report new", read)
 	}
-	if n, _, err := h.svc.pending(ctx, sh.Handle); err != nil || n != 0 {
-		t.Errorf("pending after reading = %d, %v; want none", n, err)
+	if w, err := h.svc.pending(ctx, sh.Handle); err != nil || w.Comments != 0 {
+		t.Errorf("pending after reading = %d, %v; want none", w.Comments, err)
 	}
 }

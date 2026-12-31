@@ -25,10 +25,11 @@ import { CommentEditor, type CommentEditorHandle } from '../commentEditor/Commen
 import { docToMarkdown, markdownToDoc } from '../commentEditor/markdown';
 import { commandRefusal } from '../refusals';
 import type { UndeliveredComment } from '../cache/reviewCache';
-import { agentLabel, TheAgent, theAgent } from '../agentName';
+import { TheAgent, theAgent } from '../agentName';
 import { useAgentName } from './agentNameContext';
 import { charactersLeft, useContentBounds } from './contentBounds';
-import { toastText, type AgentToast } from './agentNotices';
+import { toastParts, type AgentToast } from './agentNotices';
+import { isMine, useReader, whoWrote, type Named, type Reader } from './reader';
 import { SwipeToast } from './SwipeToast';
 import { useAboveCovers } from './aboveCovers';
 import { bringIntoView, KEYBOARD_MIN, partlyInView, scrolledByPage, shown } from './scroll';
@@ -48,22 +49,33 @@ import { diffPassages, markChanges } from './diff';
 import type { EditNotice, Settle } from './docEditor';
 import { delivery, draftLine, penLine, resolvedBy } from './statusLines';
 import { PassageQuote } from './PassageQuote';
-import { byAgent, docAt, DRAFT, inDocOrder, newLabel, newReplies, strokeSeed, type ShownComment, type ShownThread } from './threadsModel';
+import { byAgent, docAt, DRAFT, inDocOrder, newLabel, newReplies, onItsWay, strokeSeed, type ShownComment, type ShownThread } from './threadsModel';
 import type { ListedFile } from './reviewFile';
+import { notSent } from './reviewInputs';
 
-// A device's report reads as the device's, never as the owner's,
-// and the agent's comments as the agent's, under its name.
-function who(c: Pick<ShownComment, 'author' | 'device'>, agent?: string): string {
-  switch (c.author) {
-    case 'device':
-      return c.device || 'A device';
-    case 'owner':
-      return 'You';
-    case 'agent':
-      return agentLabel(agent);
-    case 'unknown':
-      return 'Unknown author';
-  }
+// A name on one line, cut where it doesn't fit, with what it is marked as whole beside it. dir: a name in a
+// right-to-left script leaves what is around it in order.
+function Name({ name, tag }: Named) {
+  return (
+    <span className="comment-author">
+      <span className="author-name" dir="auto">
+        {name}
+      </span>
+      {tag && (
+        <>
+          {' '}
+          <span className="author-tag">{tag}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+// The name that starts a comment, wherever one is shown.
+export function CommentAuthor({ comment }: { comment: ShownComment }) {
+  const agent = useAgentName();
+  const reader = useReader();
+  return <Name {...whoWrote(comment, reader, agent)} />;
 }
 
 function threadLabel(t: ShownThread): string {
@@ -82,7 +94,7 @@ function threadLabel(t: ShownThread): string {
 
 // A thread's id, which comments link it by, read as "thread 9" rather than
 // "number sign 9".
-function ThreadNumber({ id }: { id: bigint }) {
+export function ThreadNumber({ id }: { id: bigint }) {
   const n = id.toString();
   return (
     <span className="thread-number" role="img" aria-label={`Thread ${n}`}>
@@ -166,6 +178,7 @@ function PassageNote({
 }) {
   const [open, setOpen] = useState(false);
   const agent = useAgentName();
+  const reader = useReader();
   // A column's card stays one element from preview to open, so the panel starts closed each time it changes,
   // but as the thread opens from the preview's toggle.
   const [shownAs, setShownAs] = useState(preview);
@@ -211,7 +224,9 @@ function PassageNote({
         ? 'since the thread was made'
         : byAgent(thread)
           ? `since ${theAgent(agent)}’s comment`
-          : 'since your comment';
+          : !thread.comments[0] || isMine(thread.comments[0], reader)
+            ? 'since your comment'
+            : 'since the first comment';
   const shows = open && !preview;
   return (
     <div className="passage-note">
@@ -241,7 +256,8 @@ function PassageNote({
 
 // glow: what set its glow, when it glows; another plays it again from the start. cut: whether its text is cut
 // to the start of it, as in a preview. scrolls: whether a long text stops at a height and scrolls inside it.
-// number: the thread's, shown on its line, on the thread's first comment.
+// number: the thread's, shown on its line, on the thread's first comment. onSendToAgent: sends one that waits for the
+// owner.
 function Comment({
   comment,
   glow,
@@ -249,6 +265,7 @@ function Comment({
   cut,
   scrolls,
   number,
+  onSendToAgent,
 }: {
   comment: ShownComment;
   glow: unknown;
@@ -256,12 +273,15 @@ function Comment({
   cut: boolean;
   scrolls: boolean;
   number?: bigint;
+  onSendToAgent?: (comment: bigint) => void;
 }) {
   const li = useRef<HTMLLIElement>(null);
+  const author = useId();
   const text = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLSpanElement>(null);
   const more = useMoreBelow(text, cut || scrolls);
   const agent = useAgentName();
+  const reader = useReader();
   const report = comment.author === 'device';
   useLayoutEffect(() => {
     const el = li.current;
@@ -276,8 +296,8 @@ function Comment({
   }, [more, scrolls]);
   return (
     <li ref={li} className={`comment ${comment.author}${glow !== undefined ? ' glow' : ''}`} data-key={comment.key}>
-      <p className="comment-meta">
-        <span className="comment-author">{who(comment, agent)}</span>
+      <p id={author} className="comment-meta">
+        <CommentAuthor comment={comment} />
         {report && <span className="device-tag">Device report</span>}
         {comment.isNew && <span className="new-badge">New</span>}
         {number !== undefined && <ThreadNumber id={number} />}
@@ -297,9 +317,26 @@ function Comment({
       </div>
       {/* A picked-up comment has no line of its own: the card's pen line says it. */}
       {comment.delivery && comment.delivery !== 'pickedUp' && (
-        <p className={`delivery status-line ${comment.delivery}`}>
-          <StatusIcon state={comment.delivery} />
-          {delivery(comment.delivery, agent)}
+        <p className={`delivery ${comment.delivery === 'held' ? '' : 'status-line '}${comment.delivery}`}>
+          {comment.delivery !== 'held' && <StatusIcon state={comment.delivery} />}
+          {delivery(comment.delivery, agent, reader)}
+          {comment.delivery === 'held' && comment.id !== undefined && onSendToAgent && (
+            <button
+              type="button"
+              className="small"
+              aria-describedby={author}
+              onClick={(e) => {
+                // Not opening a preview's thread too.
+                e.stopPropagation();
+                // The button goes: its comment keeps the reader's place, and says it is on its way.
+                li.current!.tabIndex = -1;
+                li.current!.focus({ preventScroll: true });
+                onSendToAgent(comment.id!);
+              }}
+            >
+              Send to {theAgent(agent)}
+            </button>
+          )}
         </p>
       )}
     </li>
@@ -340,12 +377,13 @@ interface CommentsProps {
   links?: CommentLinks;
   // Whether the thread's number shows, as it doesn't where the sheet's header shows it.
   numbered: boolean;
+  onSendToAgent?: (comment: bigint) => void;
 }
 
 // In a preview, only the first and the last comment show, with a line for those between; an open card may
 // fold some, with a divider for them that shows them. Every comment keeps its key, so each stays the same element whether
 // it shows or not. A glowing comment the preview hides makes the last one glow.
-function Comments({ thread, preview, folded, onUnfold, onMore, scrolls, glows, links, numbered }: CommentsProps) {
+function Comments({ thread, preview, folded, onUnfold, onMore, scrolls, glows, links, numbered, onSendToAgent }: CommentsProps) {
   const all = thread.comments;
   const hides = (c: ShownComment, i: number) => (preview ? i > 0 && i < all.length - 1 : !!folded?.has(c.key));
   const hidden = all.filter(hides);
@@ -359,6 +397,7 @@ function Comments({ thread, preview, folded, onUnfold, onMore, scrolls, glows, l
       cut={preview}
       scrolls={scrolls}
       number={numbered && i === 0 ? thread.id : undefined}
+      onSendToAgent={onSendToAgent}
     />
   ));
   const line = preview ? (
@@ -382,8 +421,6 @@ function Comments({ thread, preview, folded, onUnfold, onMore, scrolls, glows, l
   // By key: a folded comment may sit after one added while the card is open, as a sending reply does.
   return <ol className="comments">{hidden.length > 0 ? [items[0], line, ...items.filter((_, i) => i > 0 && !hides(all[i], i))] : items}</ol>;
 }
-
-const NOT_KEPT = 'Not sent: this browser couldn’t keep your comment. Try again.';
 
 function SendHint() {
   return <span className="send-hint">{isMac() ? '⌘↵' : 'Ctrl+↵'} to send</span>;
@@ -456,8 +493,11 @@ export interface ThreadActions {
   onReply: (thread: ShownThread, text: string) => Promise<void>;
   // Without them, a reply being written lasts as long as its card.
   drafts?: ReplyDrafts;
-  onResolve: (thread: ShownThread) => void;
-  onReopen: (thread: ShownThread) => void;
+  // Without them, a thread offers neither.
+  onResolve?: (thread: ShownThread) => void;
+  onReopen?: (thread: ShownThread) => void;
+  // Sends a guest's comment that waits for the owner to the agent; without it, none offers it.
+  onSendToAgent?: (comment: bigint) => void;
   // Without them, no link in a comment is followed.
   links?: CommentLinks;
   // Shows, in the doc, what changed since the thread was made, at its passage or where that was.
@@ -473,6 +513,8 @@ interface ThreadCardProps extends ThreadActions {
   // Shows a preview of the thread rather than all of it; the column passes it for the cards that aren't
   // active.
   collapsed?: boolean;
+  // The mouse is on the card in the column, or on its thread's passage.
+  stepped?: boolean;
   // Puts the caret in the reply box once the card is active and drawn it, each time it's a new object.
   // card: the card itself takes the focus when it has no reply box. show: the card, or the sheet, scrolls to the
   // box, which otherwise takes the focus as it is.
@@ -529,13 +571,14 @@ interface ThreadCardProps extends ThreadActions {
 // never drawn sending.
 function useNewCommentsInView(card: RefObject<HTMLElement | null>, sentRef: RefObject<string[]>, { thread, active, glows, scroller, glowAgain, follows }: ThreadCardProps) {
   const drawn = useRef(thread.comments);
+  const reader = useReader();
   useLayoutEffect(() => {
     const before = drawn.current;
     drawn.current = thread.comments;
     if (!active || thread.comments.length <= before.length || !card.current) return;
     fitHeldBox(card.current);
     const isNew = (c: ShownComment) => !before.some((b) => b.key === c.key);
-    const own = thread.comments.find((c) => c.author === 'owner' && isNew(c) && sentRef.current.includes(c.text));
+    const own = thread.comments.find((c) => isMine(c, reader) && isNew(c) && sentRef.current.includes(c.text));
     if (own) sentRef.current = sentRef.current.filter((text) => text !== own.text);
     if (!own && !follows) return;
     const box = scroller?.current ?? heldBox(card.current);
@@ -546,7 +589,7 @@ function useNewCommentsInView(card: RefObject<HTMLElement | null>, sentRef: RefO
     const glowing = thread.comments.slice(added).flatMap((c) => (glows?.has(c.key) ? [c.key] : []));
     const then = glowing.length && glowAgain ? () => glowAgain(glowing) : undefined;
     bringIntoView(first.getBoundingClientRect().top - cardBarRoom(card.current), card.current.getBoundingClientRect().bottom, box, then);
-  }, [card, sentRef, thread.comments, active, glows, scroller, glowAgain, follows]);
+  }, [card, sentRef, thread.comments, active, glows, scroller, glowAgain, follows, reader]);
 }
 
 // The selection in card's comments, while enabled, and a way to clear it.
@@ -777,6 +820,7 @@ export function ThreadCard(props: ThreadCardProps) {
     readOnly,
     glows,
     collapsed,
+    stepped,
     focusReply,
     onReplyFocusTaken,
     focusable,
@@ -789,6 +833,7 @@ export function ThreadCard(props: ThreadCardProps) {
     onReply,
     onResolve,
     onReopen,
+    onSendToAgent,
     links,
     cutQuote,
     drafts,
@@ -814,8 +859,9 @@ export function ThreadCard(props: ThreadCardProps) {
     if (draft && !started(parts)) setParts(written(draft));
   }
   const writing = started(parts);
-  useEffect(() => onWriting?.(writing), [onWriting, writing]);
-  const [notKept, setNotKept] = useState(false);
+  const tellWriting = useEffectEvent((w: boolean) => onWriting?.(w));
+  useEffect(() => tellWriting(writing), [writing]);
+  const [notKept, setNotKept] = useState<string>();
   // What a thread of a kind this app doesn't know takes is unknown too, so it offers nothing to do.
   const canAct = !readOnly && thread.id !== undefined && thread.kind !== 'unknown';
   const kept = useRef(parts);
@@ -882,6 +928,7 @@ export function ThreadCard(props: ThreadCardProps) {
   };
   const label = threadLabel(thread);
   const agent = useAgentName();
+  const reader = useReader();
   const newCount = newReplies(thread);
   const draft = draftLine(thread);
   const glowing = glows?.has(thread.key) ? ' glow' : '';
@@ -931,14 +978,14 @@ export function ThreadCard(props: ThreadCardProps) {
     const sent = parts;
     const text = serialise(sent);
     undrawn.current = [...undrawn.current, text];
-    onReply(thread, text).catch(() => {
+    onReply(thread, text).catch((err: unknown) => {
       undrawn.current = undrawn.current.filter((t) => t !== text);
       setBox((now) => (started(now.parts) ? now : { parts: sent, put: now.put + 1 }));
-      setNotKept(true);
+      setNotKept(notSent(err));
     });
     setParts(emptyReply());
     caretPart.current = undefined;
-    setNotKept(false);
+    setNotKept(undefined);
   };
   const quote = () => {
     onReplyBox?.();
@@ -947,7 +994,7 @@ export function ThreadCard(props: ThreadCardProps) {
     if (comment && selected) change(addQuote(parts, selected, comment.text, editor ? { part: at!, ...editor.caret() } : undefined));
     clearSelected();
   };
-  const reopen = canAct && (
+  const reopen = canAct && onReopen && (
     <button
       type="button"
       className="small"
@@ -961,7 +1008,7 @@ export function ThreadCard(props: ThreadCardProps) {
       Reopen
     </button>
   );
-  const resolve = !settles && (
+  const resolve = !settles && onResolve && (
     <button type="button" className="small" onMouseDown={inSheet ? keepFocus : undefined} onClick={() => onResolve(thread)}>
       Resolve
     </button>
@@ -973,7 +1020,7 @@ export function ThreadCard(props: ThreadCardProps) {
   return (
     <article
       ref={card}
-      className={`thread${kind}${active ? ' active' : ''}${thread.resolved ? ' resolved' : ''}${preview ? ' preview' : ''}${scrolls ? ' scrolls-long' : ''}${glowing}`}
+      className={`thread${kind}${active ? ' active' : ''}${thread.resolved ? ' resolved' : ''}${preview ? ' preview' : ''}${stepped ? ' stepped' : ''}${scrolls ? ' scrolls-long' : ''}${glowing}`}
       aria-label={label}
       data-thread={thread.key}
       // For focusReply's card, and kept while it's open, since an element that can't take the focus loses it.
@@ -1036,6 +1083,7 @@ export function ThreadCard(props: ThreadCardProps) {
         glows={glows}
         links={links}
         numbered={!cutQuote && !conflict && !barred}
+        onSendToAgent={canAct ? onSendToAgent : undefined}
       />
       {active && props.onNewBelow && <NewReplies count={props.newBelow ?? 0} card={card} onGo={props.onNewBelow} />}
       {conflict && !preview && !thread.resolved && <ConflictPanel thread={thread} shown={conflict} actions={canAct ? conflicts : undefined} close={replies ? undefined : close} />}
@@ -1050,8 +1098,8 @@ export function ThreadCard(props: ThreadCardProps) {
       )}
       {thread.resolved && (
         <p className="resolved-by">
-          {resolvedBy(thread, thread.resolved.by, agent)}
-          {!inSheet && (close || canAct) && (
+          {resolvedBy(thread, thread.resolved.by, agent, reader)}
+          {!inSheet && (close || reopen) && (
             <span className="resolved-actions">
               {close}
               {reopen}
@@ -1100,7 +1148,7 @@ export function ThreadCard(props: ThreadCardProps) {
           </div>
           {notKept && (
             <p className="not-kept" role="alert">
-              {NOT_KEPT}
+              {notKept}
             </p>
           )}
           {inSheet ? (
@@ -1136,8 +1184,8 @@ interface ComposerProps {
   quote: string;
   // The text it starts with: a draft's, or a comment's this browser couldn't keep.
   text?: string;
-  // The text is a comment's this browser couldn't keep, put back.
-  notKept?: boolean;
+  // The text is a comment's that wasn't sent, put back, and why.
+  notKept?: string;
   // Whether its box takes the focus as it opens, as it does unless told otherwise.
   focus?: boolean;
   onPost: (text: string) => void;
@@ -1195,7 +1243,7 @@ export function Composer({ quote, text: initial, notKept, focus = true, onPost, 
       </div>
       {notKept && (
         <p className="not-kept" role="alert">
-          {NOT_KEPT}
+          {notKept}
         </p>
       )}
       {inSheet ? (
@@ -1228,14 +1276,15 @@ export function Composer({ quote, text: initial, notKept, focus = true, onPost, 
 }
 
 // A thread's state in a word or two, for the list.
-function stateOf(t: ShownThread, agent?: string): string {
+function stateOf(t: ShownThread, reader: Reader, agent?: string): string {
   if (t.draft === 'comment') return 'Your comment is a draft';
-  if (t.resolved) return resolvedBy(t, t.resolved.by, agent);
+  if (t.resolved) return resolvedBy(t, t.resolved.by, agent, reader);
   if (newReplies(t) > 0) return newLabel(t);
   if (t.draft === 'reply') return 'Your reply is a draft';
   const last = t.comments.at(-1);
   if (t.agentWorking) return `${TheAgent(agent)} is working on this`;
-  if (last?.delivery) return delivery(last.delivery, agent);
+  const way = last?.delivery ?? onItsWay(t);
+  if (way) return delivery(way, agent, reader);
   if (last?.author === 'agent') return `${TheAgent(agent)} ${t.comments.length === 1 ? 'commented' : 'replied'}`;
   if (t.kind === 'edit_conflict') return `${TheAgent(agent)} is merging it`;
   return '';
@@ -1244,8 +1293,9 @@ function stateOf(t: ShownThread, agent?: string): string {
 // file: the path of a thread's file outside the shared doc.
 function ListItem({ thread, file, onOpen }: { thread: ShownThread; file?: string; onOpen: () => void }) {
   const agent = useAgentName();
+  const reader = useReader();
   const last = thread.comments.at(-1);
-  const state = `${thread.where.kind === 'detached' ? 'Detached · ' : ''}${thread.where.kind === 'placing' && thread.draft !== 'comment' ? 'Placing… · ' : ''}${stateOf(thread, agent)}`;
+  const state = `${thread.where.kind === 'detached' ? 'Detached · ' : ''}${thread.where.kind === 'placing' && thread.draft !== 'comment' ? 'Placing… · ' : ''}${stateOf(thread, reader, agent)}`;
   return (
     <li>
       <button type="button" className={`list-item${thread.kind === 'render_problem' ? ' render-problem' : ''}`} onClick={onOpen}>
@@ -1260,7 +1310,8 @@ function ListItem({ thread, file, onOpen }: { thread: ShownThread; file?: string
         <span className="quote">{thread.quote}</span>
         {last && (
           <span className="latest">
-            <span className="comment-author">{who(last, agent)}:</span> {flatText(last.text)}
+            <CommentAuthor comment={last} />
+            <span>:</span> {flatText(last.text)}
           </span>
         )}
         <span className="state-line">
@@ -1750,10 +1801,16 @@ export function Toast({
 }) {
   const region = useAboveCovers(over);
   const agent = useAgentName();
-  const text = edit ? 'Your unsaved edit couldn’t be opened. Try again' : toast && toastText(toast, agent);
+  const reader = useReader();
+  const parts = edit ? ['Your unsaved edit couldn’t be opened. Try again'] : toast && toastParts(toast, agent, reader);
   return (
     <div ref={region} role="status" className="toast-region">
-      <SwipeToast text={text} onAct={onOpen} onDismiss={onDismiss} />
+      <SwipeToast
+        text={parts?.map((p) => (typeof p === 'string' ? p : `${p.name} ${p.tag ?? ''}`)).join('')}
+        shown={parts?.map((p, i) => (typeof p === 'string' ? p : <Name key={i} {...p} />))}
+        onAct={onOpen}
+        onDismiss={onDismiss}
+      />
     </div>
   );
 }

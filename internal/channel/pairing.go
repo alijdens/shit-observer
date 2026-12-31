@@ -10,8 +10,6 @@ import (
 	"errors"
 	"fmt"
 
-	"google.golang.org/protobuf/proto"
-
 	channelv1 "github.com/alijdens/shit-observer/internal/protogen/shit/channel/v1"
 )
 
@@ -27,6 +25,7 @@ const (
 	pairingOfferIDContext = "S.H.I.T. pairing offer\x00"
 	pairingCodeContext    = "S.H.I.T. pairing code\x00"
 	instanceIDContext     = "S.H.I.T. instance id\x00"
+	shareIDContext        = "S.H.I.T. share\x00"
 )
 
 // InstanceIDLen is the length of an instance id: 16 bytes as unpadded base64url.
@@ -35,7 +34,7 @@ const InstanceIDLen = 22
 // ErrInvalidLink means a pairing link's fragment isn't an instance key and a secret.
 var ErrInvalidLink = errors.New("invalid pairing link")
 
-// PairingLink is what a pairing link's fragment carries.
+// PairingLink is what a pairing link's fragment carries, and a share link's, which is laid out the same.
 type PairingLink struct {
 	// InstanceKey is the instance's static ECDH public key, uncompressed.
 	InstanceKey []byte
@@ -64,6 +63,21 @@ func ParsePairingFragment(fragment string) (PairingLink, error) {
 func PairingOfferID(secret []byte) []byte {
 	h := sha256.Sum256(append([]byte(pairingOfferIDContext), secret...))
 	return h[:16]
+}
+
+// ShareID is what a browser names a share by when it joins: a hash of the share link's secret, which doesn't
+// reveal it. It differs from the PairingOfferID of the same secret, so neither names the other.
+func ShareID(secret []byte) []byte {
+	h := sha256.Sum256(append([]byte(shareIDContext), secret...))
+	return h[:16]
+}
+
+// SecretTail is the end of the fragment of any link that carries secret, as long as secret alone decides it.
+// The instance's key before it doesn't end where a base64 character does, so the secret encoded by itself is
+// nowhere in the link.
+func SecretTail(secret []byte) string {
+	f := PairingLink{InstanceKey: make([]byte, pubLen), Secret: secret}.Fragment()
+	return f[base64.RawURLEncoding.EncodedLen(pubLen):]
 }
 
 // InstanceID names an instance in URLs and at the relay: a hash of its public key, uncompressed.
@@ -132,37 +146,12 @@ func initiatePairing(ctx context.Context, t Transport, key *ecdh.PrivateKey, lin
 	if err != nil {
 		return nil, PairingWelcome{}, fmt.Errorf("%w: instance key: %v", ErrInvalidLink, err)
 	}
-	payload, err := proto.Marshal(&channelv1.PairingHello{
-		Offer:           PairingOfferID(link.Secret),
-		ProtocolVersion: version,
-		Description:     description,
-	})
-	if err != nil {
-		return nil, PairingWelcome{}, err
-	}
 	hs := newInitiator(pairingPattern, key, instance)
 	hs.psk = link.Secret
-	msg, err := hs.writeInitiation(e, payload)
-	if err != nil {
-		return nil, PairingWelcome{}, err
-	}
-	if err := sendFrame(ctx, t, &channelv1.Frame{Kind: &channelv1.Frame_HandshakeInitiation{HandshakeInitiation: msg}}); err != nil {
-		return nil, PairingWelcome{}, err
-	}
-	f, err := receiveFrame(ctx, t)
-	if err != nil {
-		return nil, PairingWelcome{}, err
-	}
-	resp, ok := f.GetKind().(*channelv1.Frame_HandshakeResponse)
-	if !ok {
-		return nil, PairingWelcome{}, fmt.Errorf("%w: expected the handshake response", ErrHandshake)
-	}
-	if payload, err = hs.readResponse(resp.HandshakeResponse); err != nil {
-		return nil, PairingWelcome{}, err
-	}
+	hello := &channelv1.PairingHello{Offer: PairingOfferID(link.Secret), ProtocolVersion: version, Description: description}
 	var w channelv1.PairingWelcome
-	if err := proto.Unmarshal(payload, &w); err != nil {
-		return nil, PairingWelcome{}, fmt.Errorf("%w: pairing welcome: %v", ErrHandshake, err)
+	if err := exchange(ctx, t, hs, e, hello, &w); err != nil {
+		return nil, PairingWelcome{}, err
 	}
 	if v := w.GetProtocolVersion(); v != version {
 		return nil, PairingWelcome{}, &VersionError{Own: version, Peer: v}
@@ -196,22 +185,14 @@ func ReadPairing(ctx context.Context, t Transport, key *ecdh.PrivateKey) (*Pairi
 }
 
 func readPairing(ctx context.Context, t Transport, key *ecdh.PrivateKey) (*PairingRequest, error) {
-	f, err := receiveFrame(ctx, t)
-	if err != nil {
-		return nil, err
-	}
-	initiation, ok := f.GetKind().(*channelv1.Frame_HandshakeInitiation)
-	if !ok {
-		return nil, fmt.Errorf("%w: expected the handshake initiation", ErrHandshake)
-	}
-	hs := newResponder(pairingPattern, key)
-	payload, err := hs.readInitiation(initiation.HandshakeInitiation)
+	first, err := t.Receive(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var hello channelv1.PairingHello
-	if err := proto.Unmarshal(payload, &hello); err != nil {
-		return nil, fmt.Errorf("%w: pairing hello: %v", ErrHandshake, err)
+	hs, err := readHello(pairingPattern, key, first, &hello)
+	if err != nil {
+		return nil, err
 	}
 	return &PairingRequest{BrowserKey: hs.rs.Bytes(), Hello: &hello, t: t, hs: hs}, nil
 }
@@ -239,16 +220,12 @@ func (r *PairingRequest) Answer(ctx context.Context, secret []byte, w PairingWel
 }
 
 func (r *PairingRequest) answer(ctx context.Context, secret []byte, w PairingWelcome, e *ecdh.PrivateKey) (*Session, error) {
-	payload, err := proto.Marshal(&channelv1.PairingWelcome{ProtocolVersion: ProtocolVersion, InstanceName: w.Name})
-	if err != nil {
-		return nil, err
-	}
 	r.hs.psk = secret
-	msg, err := r.hs.writeResponse(e, payload)
+	resp, err := writeHello(r.hs, e, &channelv1.PairingWelcome{ProtocolVersion: ProtocolVersion, InstanceName: w.Name})
 	if err != nil {
 		return nil, err
 	}
-	if err := sendFrame(ctx, r.t, &channelv1.Frame{Kind: &channelv1.Frame_HandshakeResponse{HandshakeResponse: msg}}); err != nil {
+	if err := r.t.Send(ctx, resp); err != nil {
 		return nil, err
 	}
 	// Checked after answering, so the browser learns this instance's version and can tell the owner to

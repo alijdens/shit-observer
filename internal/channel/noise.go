@@ -25,7 +25,11 @@ const pskProtocolName = "Noise_IKpsk2_P256_AESGCM_SHA256"
 
 var pairingPrologue = []byte("S.H.I.T. pairing")
 
-// pattern is a handshake's variant: the channel's, or a pairing's, which takes a pre-shared key.
+// A join's handshake is the pairing's with a share's secret and a prologue of its own, so no message of one
+// is any use in the other.
+var joinPrologue = []byte("S.H.I.T. join")
+
+// pattern is a handshake's variant: the channel's, or a pairing's or a join's, which take a pre-shared key.
 type pattern struct {
 	name     string
 	prologue []byte
@@ -35,6 +39,7 @@ type pattern struct {
 var (
 	channelPattern = pattern{protocolName, prologue, false}
 	pairingPattern = pattern{pskProtocolName, pairingPrologue, true}
+	joinPattern    = pattern{pskProtocolName, joinPrologue, true}
 )
 
 const (

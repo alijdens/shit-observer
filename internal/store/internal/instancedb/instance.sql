@@ -13,6 +13,13 @@ RETURNING id, static_key, description, paired_at, last_seen_at;
 -- name: GetPairedBrowserByKey :one
 SELECT id, static_key, description, paired_at, last_seen_at FROM paired_browsers WHERE static_key = ?;
 
+-- GetKeyHolder reads both of a key at once, so that one paired meanwhile is never seen as only a guest's. The
+-- browser's columns are NULL unless it is paired.
+-- name: GetKeyHolder :one
+SELECT paired_browsers.id, paired_browsers.description, paired_browsers.paired_at, paired_browsers.last_seen_at,
+    CAST(EXISTS (SELECT 1 FROM guests WHERE guests.static_key = sqlc.arg(static_key) AND standing = 'in') AS BOOLEAN) AS guest
+FROM (SELECT 1) AS one LEFT JOIN paired_browsers ON paired_browsers.static_key = sqlc.arg(static_key);
+
 -- name: ListPairedBrowsers :many
 SELECT id, static_key, description, paired_at, last_seen_at FROM paired_browsers ORDER BY rowid;
 

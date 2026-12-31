@@ -20,6 +20,9 @@ message CreateThreadRequest {
   string review = 1;
   Anchor anchor = 2;
   string text = 3;
+  // The name a guest comments under, as Comment's. The connection says whether it is a guest's, never this:
+  // it is ignored on the owner's.
+  string guest_name = 4;
 }
 
 // CreateFileThread: CreateThread on a file of the review other than the shared doc, placed, refused and
@@ -58,6 +61,8 @@ message ReplyRequest {
   string review = 1;
   uint64 thread = 2;
   string text = 3;
+  // As CreateThreadRequest's.
+  string guest_name = 4;
 }
 
 message ReplyResponse {
@@ -201,11 +206,19 @@ message Comment {
   // Plain text, never rendered as HTML.
   string text = 4;
   google.protobuf.Timestamp created_at = 5;
-  // Whether the review's agent picked up this owner or device comment;
-  // false for agent comments.
+  // Whether the review's agent picked up this owner, device or guest comment;
+  // false for agent comments, and for a guest's while it waits.
   bool picked_up = 6;
   // A device comment's device.
   Device device = 7;
+  // A guest comment's: the name it came with, which the guest typed, so it is shown as plain text and marked
+  // as a guest's, whatever it says.
+  string guest_name = 8;
+  // Whether this guest comment waits for the owner to send it to the agent. A guest is told so of its own
+  // alone.
+  bool waiting = 9;
+  // Whether this connection's guest wrote it; never set for the owner.
+  bool own = 10;
 }
 
 enum Author {
@@ -214,6 +227,8 @@ enum Author {
   AUTHOR_AGENT = 2;
   // A device's report of a block it couldn't draw, never the owner's words.
   AUTHOR_DEVICE = 3;
+  // A guest: someone the owner let in through the review's share link, never the owner's words.
+  AUTHOR_GUEST = 4;
 }
 
 // Where a thread is in one doc version. A device draws it only on
@@ -295,7 +310,7 @@ message CommentAdded {
   repeated Passage passages = 2;
 }
 
-// Event: the review's agent picked up these owner or device comments, and these edit-conflict threads.
+// Event: the review's agent picked up these owner, device or guest comments, and these edit-conflict threads.
 message CommentPickedUp {
   repeated uint64 comments = 1;
   repeated uint64 threads = 2;

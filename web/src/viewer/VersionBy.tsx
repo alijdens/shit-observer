@@ -14,6 +14,6 @@ export function VersionBy({ info: { author } }: { info: DocVersionInfo }) {
     );
   }
   // An author only a newer app knows.
-  if (author?.by === 'unknown') return null;
+  if (author && author.by !== 'agent') return null;
   return <span className="version-by">{agentLabel(agent)}</span>;
 }

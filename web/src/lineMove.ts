@@ -27,11 +27,11 @@ export function takeMoveMark(): void {
   arrived = to !== null && to === location.pathname + location.search;
 }
 
-/** Moves the page to the same path, query and fragment under line, its instance's, and returns true. A
- * page that was moved here stays and returns false, as does one that can't mark its move or isn't
- * under its line's path. */
-export function moveToLine(line: number): boolean {
-  const { pathname, search, hash } = location;
+/** Moves the page to the same path, query and fragment under line, its instance's, and returns true. hash is
+ * the fragment to take there when the page took its own out of the address. A page that was moved here stays
+ * and returns false, as does one that can't mark its move or isn't under its line's path. */
+export function moveToLine(line: number, hash = location.hash): boolean {
+  const { pathname, search } = location;
   if (arrived || !Number.isSafeInteger(line) || line < 1 || !pathname.startsWith(APP_BASE)) return false;
   const path = `/v/${line}/${pathname.slice(APP_BASE.length)}`;
   try {

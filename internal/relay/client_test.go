@@ -47,17 +47,17 @@ type runningClient struct {
 // starts.
 func newClient(t *testing.T, origin string) *runningClient {
 	t.Helper()
-	return newCheckingClient(t, origin, func(context.Context, []byte) ([]byte, error) { return nil, nil })
+	return newCheckingClient(t, origin, func(context.Context, []byte) ([]byte, error) { return nil, nil }, relaytest.DeclineJoins)
 }
 
-// newCheckingClient returns a client of the relay at origin that checks channel connections with check,
-// which the test starts.
-func newCheckingClient(t *testing.T, origin string, check relay.Check) *runningClient {
+// newCheckingClient returns a client of the relay at origin that checks channel connections with check and
+// joins with checkJoin, which the test starts.
+func newCheckingClient(t *testing.T, origin string, check, checkJoin relay.Check) *runningClient {
 	t.Helper()
 	rc := &runningClient{served: make(chan dialedBack), added: make(chan struct{}, 1)}
 	// Ends before the client stops, so a connection the test doesn't take doesn't block it.
 	done := make(chan struct{})
-	rc.Client = relay.NewClient(origin, check, func(kind relay.Kind, c *websocket.Conn, clientIP string) {
+	rc.Client = relay.NewClient(origin, check, checkJoin, func(kind relay.Kind, c *websocket.Conn, clientIP string) {
 		select {
 		case rc.served <- dialedBack{kind, c, clientIP}:
 		case <-done:
@@ -123,7 +123,7 @@ func TestClientDialsBackOnlyForAPairedBrowser(t *testing.T) {
 	}
 	rc := started(t, newCheckingClient(t, r.URL, func(ctx context.Context, first []byte) ([]byte, error) {
 		return channel.Answer(ctx, key, first, trusted)
-	}), key)
+	}, relaytest.DeclineJoins), key)
 	rc.waitFor(t, "connected", connected)
 	lookup(t, r, key)
 	path := "/i/" + instanceID(key)
@@ -366,6 +366,18 @@ func TestClientIgnoresARelayMessageItDoesntKnow(t *testing.T) {
 	}
 	if s := rc.State(); !s.Connected {
 		t.Errorf("state %+v, want still connected", s)
+	}
+}
+
+func TestClientSaysWhetherItsRelayCarriesJoins(t *testing.T) {
+	done := make(chan struct{})
+	older := fakeRelay(t, func(*websocket.Conn) { <-done })
+	t.Cleanup(func() { close(done) })
+	for origin, joins := range map[string]bool{relaytest.Start(t).URL: true, older: false} {
+		rc := startClient(t, origin, newKey(t))
+		if s := rc.waitFor(t, "connected", connected); s.Joins != joins {
+			t.Errorf("state %+v, want joins %v", s, joins)
+		}
 	}
 }
 

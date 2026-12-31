@@ -529,8 +529,8 @@ func TestAgentOpensAThread(t *testing.T) {
 	if !proto.Equal(created.GetThread(), threadMessage(th)) || created.GetThread().GetComments()[0].GetAuthor() != appv1.Author_AUTHOR_AGENT {
 		t.Errorf("ThreadCreated %v, want the agent's thread", created)
 	}
-	if n, _, err := h.svc.pending(ctx, sh.Handle); err != nil || n != 0 {
-		t.Errorf("comments not picked up: %d, %v; want none, the agent's own", n, err)
+	if w, err := h.svc.pending(ctx, sh.Handle); err != nil || w.Comments != 0 {
+		t.Errorf("comments not picked up: %d, %v; want none, the agent's own", w.Comments, err)
 	}
 
 	// Placed in later versions as any thread.
@@ -626,7 +626,7 @@ func TestFinish(t *testing.T) {
 	d.createThread(t, "th", sh.Handle, redisInV1)
 	h.clock.Advance(time.Hour)
 
-	if err := h.svc.Finish(ctx, sh.Handle); !errors.Is(err, ErrNotPickedUp) {
+	if err := h.svc.Finish(ctx, sh.Handle, false); !errors.Is(err, ErrNotPickedUp) {
 		t.Fatalf("Finish with an unread comment = %v, want ErrNotPickedUp", err)
 	}
 	if r, err := h.st.Review(ctx, sh.Handle); err != nil || !r.LastUsedAt.Equal(h.clock.Now()) {
@@ -636,14 +636,14 @@ func TestFinish(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.event(t, &appv1.CommentPickedUp{})
-	if err := h.svc.Finish(ctx, sh.Handle); err != nil {
+	if err := h.svc.Finish(ctx, sh.Handle, false); err != nil {
 		t.Fatal(err)
 	}
 	d.event(t, &appv1.ReviewDeleted{})
 	if _, err := h.st.Review(ctx, sh.Handle); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("the finished review: %v, want it deleted", err)
 	}
-	if err := h.svc.Finish(ctx, sh.Handle); !errors.Is(err, store.ErrNotFound) {
+	if err := h.svc.Finish(ctx, sh.Handle, false); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("finishing again: %v, want store.ErrNotFound", err)
 	}
 
@@ -651,7 +651,7 @@ func TestFinish(t *testing.T) {
 	if err := h.svc.EndReview(ctx, ended.Handle); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.svc.Finish(ctx, ended.Handle); err != nil {
+	if err := h.svc.Finish(ctx, ended.Handle, false); err != nil {
 		t.Errorf("finishing an ended review: %v", err)
 	}
 	if _, err := h.st.Review(ctx, ended.Handle); !errors.Is(err, store.ErrNotFound) {

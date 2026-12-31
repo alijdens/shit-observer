@@ -135,7 +135,7 @@ func (r *Relay) register(c *websocket.Conn, ip string) (*Instance, error) {
 	inst.mu.Lock()
 	defer inst.mu.Unlock()
 	r.route(id, inst)
-	if err := write(ctx, c, &relayv1.RelayMessage{Message: &relayv1.RelayMessage_Registered{Registered: &relayv1.Registered{Id: id, Push: r.pusher != nil}}}); err != nil {
+	if err := write(ctx, c, &relayv1.RelayMessage{Message: &relayv1.RelayMessage_Registered{Registered: &relayv1.Registered{Id: id, Push: r.pusher != nil, Joins: true}}}); err != nil {
 		r.unregister(inst)
 		return nil, err
 	}

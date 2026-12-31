@@ -49,8 +49,8 @@ func TestTellAgentWakesTheWait(t *testing.T) {
 	_, done := h.startWait(sh.Handle)
 	h.waitListening(t)
 	d.command(t, "e1", "EditDoc", editReq(sh.Handle, 1, editDoc, "The café opens at nine.", "The café opens at ten."))
-	if n, told, err := h.svc.pending(ctx, sh.Handle); err != nil || n != 0 || len(told) != 0 {
-		t.Errorf("pending after a save = %d comments, told edits %+v, %v; want none", n, told, err)
+	if w, err := h.svc.pending(ctx, sh.Handle); err != nil || w.Comments != 0 || len(w.Edits) != 0 {
+		t.Errorf("pending after a save = %+v, %v; want no comment and no edit told", w, err)
 	}
 
 	if n, _ := d.tell(t, "t1", sh.Handle); n != 1 {
@@ -70,8 +70,8 @@ func TestTellAgentWakesTheWait(t *testing.T) {
 	if err != nil || len(read.Edits) != 2 {
 		t.Fatalf("AgentThreads = %+v, %v; want both edits", read, err)
 	}
-	if n, told, err := h.svc.pending(ctx, sh.Handle); err != nil || n != 0 || len(told) != 0 {
-		t.Errorf("pending after the read = %d comments, told edits %+v, %v; want none", n, told, err)
+	if w, err := h.svc.pending(ctx, sh.Handle); err != nil || w.Comments != 0 || len(w.Edits) != 0 {
+		t.Errorf("pending after the read = %+v, %v; want no comment and no edit told", w, err)
 	}
 }
 

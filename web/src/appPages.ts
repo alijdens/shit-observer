@@ -8,8 +8,8 @@ export function appPath(page: string): string {
 }
 
 // The paths App routes to a page, as the service worker matches a navigation's path and query: the home
-// page, the pair page and a review. Every other path, the endpoints among them, isn't the app's.
-export const APP_PAGES = [new RegExp(`^${APP_BASE.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?:(?:pair|i/[^/?]+/r/[^/?]+)/?)?(?:\\?.*)?$`)];
+// page, the pair page, the page a share link opens and a review. Every other path, the endpoints among them, isn't the app's.
+export const APP_PAGES = [new RegExp(`^${APP_BASE.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?:(?:pair|join|i/[^/?]+/r/[^/?]+)/?)?(?:\\?.*)?$`)];
 
 // A review link's query says what to open on load: a thread, by its id, the thread holding a comment, by
 // the comment's id, a passage comments link, by its id, or the doc's changes since the version last shown on
@@ -36,3 +36,7 @@ export function reviewPath(instance: string, review: string, opening?: ReviewOpe
   if (opening) return `${path}?${THREAD_PARAM}=${opening.thread}`;
   return path;
 }
+
+// The event on the window that has the open review show who asks to join, once a notification of it is tapped:
+// what would cover its bar closes.
+export const SHOW_WHO_ASKS = 'show-who-asks';

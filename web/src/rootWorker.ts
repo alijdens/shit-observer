@@ -20,8 +20,9 @@ export interface RootWorkerScope {
 }
 
 // The paths of the app's pages without a line, which the server redirects to the latest line
-// (pagePath in internal/webserver/lines.go): the home page, the pair page and a review.
-const PAGE = /^\/(?:(?:pair|i\/[^/]+\/r\/[^/]+)\/?)?$/;
+// (pagePath in internal/webserver/lines.go): the home page, the pair page, the page a share link opens and
+// a review.
+const PAGE = /^\/(?:(?:pair|join|i\/[^/]+\/r\/[^/]+)\/?)?$/;
 
 export function rootWorker(scope: RootWorkerScope) {
   scope.addEventListener('install', (event) => event.waitUntil(scope.skipWaiting()));

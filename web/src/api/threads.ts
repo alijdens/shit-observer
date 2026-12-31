@@ -27,9 +27,11 @@ import {
   type Thread as ThreadMessage,
   type ThreadPlacement as ThreadPlacementMessage,
 } from '../protogen/shit/app/v1/thread_pb';
+import { oneLine } from '../agentName';
 import type { RenderBlock } from '../frame/messages';
 import { declared, RequestError, type Client, type Method } from './client';
 import { EditDoc, TellAgent } from './edits';
+import { SendGuestComments } from './share';
 
 export { PlacementState };
 
@@ -40,10 +42,11 @@ export const ReportRenderProblem = declared(AppService.method.reportRenderProble
 export const ResolveThread = declared(AppService.method.resolveThread);
 export const ReopenThread = declared(AppService.method.reopenThread);
 
-// device: a device's report of a block it couldn't draw, never the owner's words. unknown, here and in
-// ThreadKind: a value this app doesn't know, which a newer shit of its line may send; it is never read
-// as another.
-export type Author = 'owner' | 'agent' | 'device' | 'unknown';
+// guest: someone the owner let in through the review's share link, never the owner's words.
+// device: a device's report of a block it couldn't draw, never
+// the owner's words either. unknown, here and in ThreadKind: a value this app doesn't know, which a newer
+// shit of its line may send; it is never read as another.
+export type Author = 'owner' | 'agent' | 'device' | 'guest' | 'unknown';
 
 // comment: the owner's conversation with the agent. render_problem: devices' reports of a block they
 // couldn't draw. edit_conflict: the owner's edit the agent merges, which
@@ -110,11 +113,24 @@ export interface Comment {
   // Plain text, never to be rendered as HTML.
   text: string;
   createdAt: Date;
-  // Whether the agent picked up this owner comment or device report; false for the agent's.
+  // Whether the agent picked up this owner or guest comment, or device report; false for the agent's.
   pickedUp: boolean;
   // A device report's device.
   device?: Device;
+  // A guest's: the name it came with, which the guest typed; whether it waits for the owner to send it to the
+  // agent, which a guest is told of its own alone; and whether this browser's guest wrote it.
+  guestName?: string;
+  waiting?: boolean;
+  own?: boolean;
+  // A guest's whose sending this device heard of: the thread's latest comment then, which no message says.
+  sentAfter?: bigint;
 }
+
+// The longest name an instance takes of a person.
+export const MAX_PERSON_NAME = 60;
+
+// The name of the owner or a guest from what an instance sent, or undefined when there is none.
+export const personName = (v: unknown): string | undefined => oneLine(v, MAX_PERSON_NAME);
 
 // The owner's edit that conflicted, as its edit-conflict thread holds it.
 export interface EditConflictTexts {
@@ -154,6 +170,7 @@ const AUTHORS: ReadonlyMap<AuthorMessage, Author> = new Map([
   [AuthorMessage.OWNER, 'owner'],
   [AuthorMessage.AGENT, 'agent'],
   [AuthorMessage.DEVICE, 'device'],
+  [AuthorMessage.GUEST, 'guest'],
 ]);
 
 const KINDS: ReadonlyMap<ThreadKindMessage, ThreadKind> = new Map([
@@ -185,6 +202,11 @@ export function passagePlacement(m: PassageMessage): PassagePlacement {
 export function comment(m: CommentMessage): Comment {
   const c: Comment = { id: m.id, thread: m.thread, author: author(m.author), text: m.text, createdAt: date(m.createdAt), pickedUp: m.pickedUp };
   if (c.author === 'device') c.device = device(m.device);
+  if (c.author === 'guest') {
+    c.guestName = personName(m.guestName);
+    if (m.waiting) c.waiting = true;
+    if (m.own) c.own = true;
+  }
   return c;
 }
 
@@ -273,6 +295,7 @@ const REVISIONED: readonly Method<DescMessage, DescMessage>[] = [
   ReopenThread,
   EditDoc,
   TellAgent,
+  SendGuestComments,
 ];
 
 // The review a command names and the revision its reply says the review reached, or undefined for a
@@ -295,14 +318,15 @@ export function repliedRevision(request: Request, response: Response): { review:
 // Starts a thread on a passage with the owner's first comment. The instance places it in the latest
 // version: when the quote isn't at its range, at its only occurrence in that version. With neither, as
 // for a render problem's report, it creates nothing and rejects with FAILED_PRECONDITION, its message for
-// the owner.
+// the owner. guestName: the name a guest comments under, which a guest's needs and the owner's has none of; reply's too.
 export async function createThread(
   client: Client,
   review: string,
   anchor: Anchor,
   text: string,
+  guestName?: string,
 ): Promise<{ thread: bigint; comment: bigint; revision: bigint }> {
-  const { thread, comment, revision } = await client.request(CreateThread, { review, anchor: anchorMessage(anchor), text });
+  const { thread, comment, revision } = await client.request(CreateThread, { review, anchor: anchorMessage(anchor), text, guestName });
   return { thread, comment, revision };
 }
 
@@ -320,8 +344,8 @@ export async function createFileThread(
   return { thread, comment, revision };
 }
 
-export async function reply(client: Client, review: string, threadId: bigint, text: string): Promise<{ comment: bigint; revision: bigint }> {
-  const { comment, revision } = await client.request(Reply, { review, thread: threadId, text });
+export async function reply(client: Client, review: string, threadId: bigint, text: string, guestName?: string): Promise<{ comment: bigint; revision: bigint }> {
+  const { comment, revision } = await client.request(Reply, { review, thread: threadId, text, guestName });
   return { comment, revision };
 }
 

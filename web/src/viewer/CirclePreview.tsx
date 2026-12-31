@@ -5,8 +5,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useAgentName } from './agentNameContext';
-import { flatText } from './commentText';
+import { firstText } from './commentText';
 import { Marker } from './Markers';
+import { useReader } from './reader';
 import { StatusIcon } from './StatusIcon';
 import { statusLines } from './statusLines';
 import { byPressing, newReplies, panelFit, threadState, type ShownPanels, type ShownThread } from './threadsModel';
@@ -15,28 +16,24 @@ export const HOVER_DELAY = 300;
 // Long enough for the pointer to cross from the circle to the panel.
 export const LEAVE_DELAY = 150;
 
-// A comment as the panel shows it: plain text, as a preview flattens it, a device's report as it came.
-function firstText(t: ShownThread): string {
-  const first = t.comments[0];
-  if (!first) return t.quote;
-  return first.author === 'device' ? first.text : flatText(first.text);
-}
-
 interface CirclePreviewProps {
   top: number;
   threads: ShownThread[];
   panels: ShownPanels;
+  // The mouse is on the passage of one of its threads.
+  stepped: boolean;
   // keyboard: the keyboard opened it, or exploded the circle, which takes what held the focus away.
   onOpen: (t: ShownThread, keyboard: boolean) => void;
   // A click on a circle of several threads: them from the most pressing, to show as cards with none open.
   onExplode: (threads: ShownThread[], keyboard: boolean) => void;
 }
 
-export function CirclePreview({ top, threads, panels, onOpen, onExplode }: CirclePreviewProps) {
+export function CirclePreview({ top, threads, panels, stepped, onOpen, onExplode }: CirclePreviewProps) {
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const shown = hovered || focused;
   const agent = useAgentName();
+  const reader = useReader();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const wrap = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -95,7 +92,7 @@ export function CirclePreview({ top, threads, panels, onOpen, onExplode }: Circl
   return (
     <div
       ref={wrap}
-      className="circle-preview"
+      className={`circle-preview${stepped ? ' stepped' : ''}`}
       // For the column to find the circle a card collapsed into.
       data-threads={threads.map((t) => t.key).join(' ')}
       onPointerEnter={(e) => {
@@ -125,7 +122,7 @@ export function CirclePreview({ top, threads, panels, onOpen, onExplode }: Circl
                       <span className="entry-text">{firstText(t)}</span>
                       {newReplies(t) > 0 && <span className="new-badge">New</span>}
                     </span>
-                    {statusLines(t, agent).map((l) => (
+                    {statusLines(t, agent, reader).map((l) => (
                       <span key={l.text} className="status-line">
                         {l.icon && <StatusIcon state={l.icon} />}
                         {l.text}

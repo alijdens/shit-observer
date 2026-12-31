@@ -53,33 +53,10 @@ func Initiate(ctx context.Context, t Transport, key *ecdh.PrivateKey, instance *
 
 // initiate speaks version, which only tests set to another than ProtocolVersion.
 func initiate(ctx context.Context, t Transport, key *ecdh.PrivateKey, instance *ecdh.PublicKey, e *ecdh.PrivateKey, version uint32) (*Session, error) {
-	payload, err := proto.Marshal(&channelv1.DeviceHello{ProtocolVersion: version})
-	if err != nil {
-		return nil, err
-	}
 	hs := newInitiator(channelPattern, key, instance)
-	msg, err := hs.writeInitiation(e, payload)
-	if err != nil {
-		return nil, err
-	}
-	if err := sendFrame(ctx, t, &channelv1.Frame{Kind: &channelv1.Frame_HandshakeInitiation{HandshakeInitiation: msg}}); err != nil {
-		return nil, err
-	}
-	f, err := receiveFrame(ctx, t)
-	if err != nil {
-		return nil, err
-	}
-	resp, ok := f.GetKind().(*channelv1.Frame_HandshakeResponse)
-	if !ok {
-		return nil, fmt.Errorf("%w: expected the handshake response", ErrHandshake)
-	}
-	payload, err = hs.readResponse(resp.HandshakeResponse)
-	if err != nil {
-		return nil, err
-	}
 	var ih channelv1.InstanceHello
-	if err := proto.Unmarshal(payload, &ih); err != nil {
-		return nil, fmt.Errorf("%w: instance hello: %v", ErrHandshake, err)
+	if err := exchange(ctx, t, hs, e, &channelv1.DeviceHello{ProtocolVersion: version}, &ih); err != nil {
+		return nil, err
 	}
 	if v := ih.GetProtocolVersion(); v != version {
 		return nil, &VersionError{Own: version, Peer: v}
@@ -88,6 +65,41 @@ func initiate(ctx context.Context, t Transport, key *ecdh.PrivateKey, instance *
 		return nil, ErrNotPaired
 	}
 	return newSession(t, hs, true), nil
+}
+
+// exchange sends the initiation of hs with hello as its payload over t, and reads the payload of the
+// response into welcome.
+func exchange(ctx context.Context, t Transport, hs *handshake, e *ecdh.PrivateKey, hello, welcome proto.Message) error {
+	payload, err := proto.Marshal(hello)
+	if err != nil {
+		return err
+	}
+	msg, err := hs.writeInitiation(e, payload)
+	if err != nil {
+		return err
+	}
+	raw, err := proto.Marshal(&channelv1.Frame{Kind: &channelv1.Frame_HandshakeInitiation{HandshakeInitiation: msg}})
+	if err != nil {
+		return err
+	}
+	if err := t.Send(ctx, raw); err != nil {
+		return err
+	}
+	if raw, err = t.Receive(ctx); err != nil {
+		return err
+	}
+	f, err := parseFrame(raw)
+	if err != nil {
+		return err
+	}
+	resp, ok := f.GetKind().(*channelv1.Frame_HandshakeResponse)
+	if !ok {
+		return fmt.Errorf("%w: expected the handshake response", ErrHandshake)
+	}
+	if payload, err = hs.readResponse(resp.HandshakeResponse); err != nil {
+		return err
+	}
+	return readPayload(payload, welcome)
 }
 
 // Answer is what the instance, with key its static key, answers first, a device's first frame, with no
@@ -108,22 +120,10 @@ func Answer(ctx context.Context, key *ecdh.PrivateKey, first []byte, trusted Tru
 // answer is Answer speaking version, with e the ephemeral key of a "not paired" response. For a trusted
 // device it returns the handshake, ready for its response, and the device's hello.
 func answer(ctx context.Context, key *ecdh.PrivateKey, trusted Trusted, e *ecdh.PrivateKey, version uint32, first []byte) (*handshake, *channelv1.DeviceHello, []byte, error) {
-	f, err := parseFrame(first)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	initiation, ok := f.GetKind().(*channelv1.Frame_HandshakeInitiation)
-	if !ok {
-		return nil, nil, nil, fmt.Errorf("%w: expected the handshake initiation", ErrHandshake)
-	}
-	hs := newResponder(channelPattern, key)
-	payload, err := hs.readInitiation(initiation.HandshakeInitiation)
-	if err != nil {
-		return nil, nil, nil, err
-	}
 	var hello channelv1.DeviceHello
-	if err := proto.Unmarshal(payload, &hello); err != nil {
-		return nil, nil, nil, fmt.Errorf("%w: device hello: %v", ErrHandshake, err)
+	hs, err := readHello(channelPattern, key, first, &hello)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	err = trusted(ctx, hs.rs.Bytes())
 	if err == nil {
@@ -141,8 +141,37 @@ func answer(ctx context.Context, key *ecdh.PrivateKey, trusted Trusted, e *ecdh.
 	return nil, nil, resp, err
 }
 
+// readHello reads first, the first frame of a handshake of pattern p with the instance whose static key is key,
+// and its payload into hello. It returns the handshake, ready for its response, whose rs is the browser's key.
+func readHello(p pattern, key *ecdh.PrivateKey, first []byte, hello proto.Message) (*handshake, error) {
+	f, err := parseFrame(first)
+	if err != nil {
+		return nil, err
+	}
+	initiation, ok := f.GetKind().(*channelv1.Frame_HandshakeInitiation)
+	if !ok {
+		return nil, fmt.Errorf("%w: expected the handshake initiation", ErrHandshake)
+	}
+	hs := newResponder(p, key)
+	payload, err := hs.readInitiation(initiation.HandshakeInitiation)
+	if err != nil {
+		return nil, err
+	}
+	if err := readPayload(payload, hello); err != nil {
+		return nil, err
+	}
+	return hs, nil
+}
+
+func readPayload(payload []byte, into proto.Message) error {
+	if err := proto.Unmarshal(payload, into); err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrHandshake, into.ProtoReflect().Descriptor().Name(), err)
+	}
+	return nil
+}
+
 // writeHello writes the handshake's response to hs's initiation, with hello as its payload, as a frame.
-func writeHello(hs *handshake, e *ecdh.PrivateKey, hello *channelv1.InstanceHello) ([]byte, error) {
+func writeHello(hs *handshake, e *ecdh.PrivateKey, hello proto.Message) ([]byte, error) {
 	payload, err := proto.Marshal(hello)
 	if err != nil {
 		return nil, err
@@ -199,22 +228,6 @@ func accept(ctx context.Context, t Transport, key *ecdh.PrivateKey, trusted Trus
 		return nil, nil, &VersionError{Own: version, Peer: v}
 	}
 	return newSession(t, hs, false), hs.rs.Bytes(), nil
-}
-
-func sendFrame(ctx context.Context, t Transport, f *channelv1.Frame) error {
-	raw, err := proto.Marshal(f)
-	if err != nil {
-		return err
-	}
-	return t.Send(ctx, raw)
-}
-
-func receiveFrame(ctx context.Context, t Transport) (*channelv1.Frame, error) {
-	raw, err := t.Receive(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return parseFrame(raw)
 }
 
 func parseFrame(raw []byte) (*channelv1.Frame, error) {

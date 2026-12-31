@@ -343,23 +343,29 @@ func TestWoken(t *testing.T) {
 		return api.EditPlace{Lines: &api.LineRange{First: first, Last: last}}
 	}
 	for _, tt := range []struct {
-		name     string
-		comments int
-		told     *[]api.EditPlace
-		requests int
-		want     string
+		name             string
+		comments, guests int
+		told             *[]api.EditPlace
+		requests         int
+		want             string
 	}{
-		{"a comment", 1, nil, 0, "1 new comment on r_ab12"},
-		{"comments", 2, edits(), 0, "2 new comments on r_ab12"},
-		{"an edit", 0, edits(at(12, 13)), 0, "1 edit by the owner (lines 12-13) on r_ab12"},
-		{"edits, one lost", 0, edits(at(4, 4), api.EditPlace{LostAtLine: &line}), 0, "2 edits by the owner (lines 4 and 7) on r_ab12"},
-		{"an edit with no place", 0, edits(api.EditPlace{}), 0, "1 edit by the owner on r_ab12"},
-		{"comments and edits", 3, edits(at(40, 40)), 0, "3 new comments and 1 edit by the owner (line 40) on r_ab12"},
-		{"a request", 0, nil, 1, "1 file waiting for the user's approval on r_ab12"},
-		{"all three", 1, edits(at(40, 40)), 2, "1 new comment, 1 edit by the owner (line 40) and 2 files waiting for the user's approval on r_ab12"},
+		{"a comment", 1, 0, nil, 0, "1 new comment on r_ab12"},
+		{"comments", 2, 0, edits(), 0, "2 new comments on r_ab12"},
+		{"an edit", 0, 0, edits(at(12, 13)), 0, "1 edit by the owner (lines 12-13) on r_ab12"},
+		{"edits, one lost", 0, 0, edits(at(4, 4), api.EditPlace{LostAtLine: &line}), 0, "2 edits by the owner (lines 4 and 7) on r_ab12"},
+		{"an edit with no place", 0, 0, edits(api.EditPlace{}), 0, "1 edit by the owner on r_ab12"},
+		{"comments and edits", 3, 0, edits(at(40, 40)), 0, "3 new comments and 1 edit by the owner (line 40) on r_ab12"},
+		{"a request", 0, 0, nil, 1, "1 file waiting for the user's approval on r_ab12"},
+		{"all three", 1, 0, edits(at(40, 40)), 2, "1 new comment, 1 edit by the owner (line 40) and 2 files waiting for the user's approval on r_ab12"},
+		{"a guest's among others", 3, 1, nil, 0, "3 new comments, 1 of them from a guest on r_ab12"},
+		{"guests' among others", 3, 2, nil, 0, "3 new comments, 2 of them from guests on r_ab12"},
+		{"a guest's alone", 1, 1, nil, 0, "1 new comment from a guest on r_ab12"},
+		{"guests' alone", 2, 2, nil, 0, "2 new comments from guests on r_ab12"},
+		{"a guest's among others, and an edit", 3, 1, edits(at(40, 40)), 0, "3 new comments, 1 of them from a guest, and 1 edit by the owner (line 40) on r_ab12"},
+		{"a guest's alone, and a request", 1, 1, nil, 1, "1 new comment from a guest and 1 file waiting for the user's approval on r_ab12"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := woken("r_ab12", tt.comments, tt.told, tt.requests); got != tt.want {
+			if got := woken("r_ab12", tt.comments, tt.guests, tt.told, tt.requests); got != tt.want {
 				t.Errorf("woken = %q, want %q", got, tt.want)
 			}
 		})
@@ -389,6 +395,7 @@ func TestWaited(t *testing.T) {
 	}{
 		{"a comment", api.WaitResult{NewComments: 1}, false, "1 new comment on r_ab12; read the threads with `shit threads r_ab12`, then run `shit wait r_ab12` again\n"},
 		{"a comment, by the tool", api.WaitResult{NewComments: 1}, true, "1 new comment on r_ab12; read the threads with list_threads, then wait again.\n"},
+		{"a guest's comment among others", api.WaitResult{NewComments: 3, FromGuests: ptr(1)}, false, "3 new comments, 1 of them from a guest on r_ab12; read the threads with `shit threads r_ab12`, then run `shit wait r_ab12` again\n"},
 		{"a request", api.WaitResult{AccessRequests: requests(outsideRequest())}, false,
 			"1 file waiting for the user's approval on r_ab12; ask the user about the file below, then run `shit wait r_ab12` again\n" + block},
 		{"a comment and requests, by the tool", api.WaitResult{NewComments: 1, AccessRequests: requests(outsideRequest(), outsideRequest())}, true,

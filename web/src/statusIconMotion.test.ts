@@ -51,9 +51,9 @@ test('the pen’s loop ends where it starts', () => {
 
 // A crowded desktop column's cards shrink into their circles and grow back from them, at once with reduced motion.
 describe('the cards collapsing into circles with reduced motion', () => {
-  test('the cards fade and shrink, but at once', () => {
+  test('the cards fade, shrink and slide, but at once', () => {
     expect(css).toMatch(/\.column-box \{[^}]*transition:[^;}]*opacity[^;}]*scale/);
-    expect(reducedMotion()).toMatch(/\.column-box,\s*\.column-box\.folded \{\s*transition: top 0\.15s;\s*\}/);
+    expect(reducedMotion()).toMatch(/\.column-box,\s*\.column-box\.folded,\s*\.column-box\.out \{\s*transition: none;\s*\}/);
   });
 
   test('the circles come in at once', () => {

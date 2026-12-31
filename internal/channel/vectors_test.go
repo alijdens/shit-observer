@@ -84,6 +84,26 @@ type vectorPairing struct {
 	Code       string   `json:"code"`
 }
 
+// vectorJoin is a join between the same keys, from a browser that asks as Ana and waits.
+type vectorJoin struct {
+	ProtocolName    string   `json:"protocol_name"`
+	Prologue        hexBytes `json:"prologue"`
+	Secret          hexBytes `json:"secret"`
+	Fragment        string   `json:"fragment"`
+	ShareID         hexBytes `json:"share_id"`
+	Hello           hexBytes `json:"join_hello"`
+	InitiationFrame hexBytes `json:"initiation_frame"`
+	Welcome         hexBytes `json:"join_welcome"`
+	ResponseFrame   hexBytes `json:"response_frame"`
+	// BusyFrame is the response to the same initiation when too many browsers are joining.
+	BusyFrame     hexBytes `json:"busy_frame"`
+	ConnectionID  hexBytes `json:"connection_id"`
+	Question      hexBytes `json:"join_question"`
+	QuestionFrame hexBytes `json:"question_frame"`
+	Answer        hexBytes `json:"join_answer"`
+	AnswerFrame   hexBytes `json:"answer_frame"`
+}
+
 type vectorFile struct {
 	Comment      string               `json:"comment"`
 	ProtocolName string               `json:"protocol_name"`
@@ -94,6 +114,7 @@ type vectorFile struct {
 	Handshake  vectorHandshake `json:"handshake"`
 	Messages   []vectorMessage `json:"messages"`
 	Pairing    vectorPairing   `json:"pairing"`
+	Join       vectorJoin      `json:"join"`
 }
 
 func TestVectors(t *testing.T) {
@@ -247,7 +268,85 @@ func buildVectors(t *testing.T) vectorFile {
 		})
 	}
 	v.Pairing = pairingVectors(t, ctx, dev, instance, eDevice, eInstance)
+	v.Join = joinVectors(t, ctx, dev, instance, eDevice, eInstance)
 	return v
+}
+
+func joinVectors(t *testing.T, ctx context.Context, browser, instance, eBrowser, eInstance *ecdh.PrivateKey) vectorJoin {
+	secret := make([]byte, SecretSize)
+	for i := range secret {
+		secret[i] = byte(0x40 + i)
+	}
+	marshal := func(m proto.Message) []byte {
+		b, err := proto.MarshalOptions{Deterministic: true}.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	question := &channelv1.JoinQuestion{Name: proto.String("Ana")}
+	answer := &channelv1.JoinAnswer{Standing: channelv1.JoinAnswer_STANDING_WAITING, OwnerName: "Sam", AsksOwner: true, Code: "0427"}
+	link := PairingLink{InstanceKey: instance.PublicKey().Bytes(), Secret: secret}
+	l := newLink()
+	var mu sync.Mutex
+	var frames [][]byte
+	instT := recorder{l.instance, &mu, &frames}
+	done := make(chan error, 1)
+	go func() {
+		done <- func() error {
+			first, err := instT.Receive(ctx)
+			if err != nil {
+				return err
+			}
+			r, err := ReadJoin(instance, first)
+			if err != nil {
+				return err
+			}
+			s, err := r.answer(ctx, instT, secret, eInstance)
+			if err != nil {
+				return err
+			}
+			if _, err := s.Receive(ctx); err != nil {
+				return err
+			}
+			return s.Send(ctx, answer)
+		}()
+	}()
+	s, err := initiateJoin(ctx, recorder{l.device, &mu, &frames}, browser, link, eBrowser, ProtocolVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Send(ctx, question); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	r, err := ReadJoin(instance, frames[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	busy, err := r.welcome(secret, eInstance, &channelv1.JoinWelcome{ProtocolVersion: ProtocolVersion, Busy: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return vectorJoin{
+		ProtocolName:    pskProtocolName,
+		Prologue:        joinPrologue,
+		Secret:          secret,
+		Fragment:        link.Fragment(),
+		ShareID:         ShareID(secret),
+		Hello:           marshal(&channelv1.JoinHello{Share: ShareID(secret), ProtocolVersion: ProtocolVersion}),
+		InitiationFrame: frames[0],
+		Welcome:         marshal(&channelv1.JoinWelcome{ProtocolVersion: ProtocolVersion}),
+		ResponseFrame:   frames[1],
+		BusyFrame:       busy,
+		ConnectionID:    s.ConnectionID(),
+		Question:        marshal(question),
+		QuestionFrame:   frames[2],
+		Answer:          marshal(answer),
+		AnswerFrame:     frames[3],
+	}
 }
 
 func pairingVectors(t *testing.T, ctx context.Context, browser, instance, eBrowser, eInstance *ecdh.PrivateKey) vectorPairing {

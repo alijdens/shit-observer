@@ -25,6 +25,13 @@ type Limits struct {
 	// PairingsPerInstance bounds the pairing connections an instance id accepted that are open, and
 	// PairingBytes the bytes one of their splices carries in all.
 	PairingsPerInstance, PairingBytes int64
+	// JoinsPerIP bounds the joins an IP opens a minute, OpenJoinsPerIP those it holds open, and
+	// JoinBytesPerIP the bytes the relay copies a day for its joins, a browser's or an instance's. Joins
+	// count towards no other limit of an IP or an instance.
+	JoinsPerIP, OpenJoinsPerIP, JoinBytesPerIP int64
+	// JoinsPerInstance bounds the joins an instance id accepted that are open, WaitingJoinsPerInstance
+	// those waiting for its answer, and JoinBytes the bytes one of their splices carries in all.
+	JoinsPerInstance, WaitingJoinsPerInstance, JoinBytes int64
 	// BrowserMessage and InstanceMessage bound a message from a browser and from an instance, in bytes.
 	BrowserMessage, InstanceMessage int64
 	// BytesPerInstance bounds the bytes the relay copies a day to and from an instance id's browsers, and
@@ -56,15 +63,25 @@ func DefaultLimits() Limits {
 		WaitingPerInstance:  8,
 		PairingsPerInstance: 8,
 		PairingBytes:        64 << 10,
-		BrowserMessage:      browserReadLimit,
-		InstanceMessage:     instanceReadLimit,
-		BytesPerInstance:    1 << 30,
-		BytesPerIP:          1 << 30,
-		PushesPerInstance:   60,
-		PushesPerIP:         300,
-		PushesPerRelay:      3000,
-		PushesInFlight:      64,
-		MaxConnections:      4000,
+		// A page that waits for the owner joins again four times a minute, and several people may share
+		// an address.
+		JoinsPerIP:     60,
+		OpenJoinsPerIP: 20,
+		// A whole join is about a pairing's size, under 1 KiB, so a day of them at that rate is under
+		// 100 MiB.
+		JoinBytesPerIP:          128 << 20,
+		JoinsPerInstance:        8,
+		WaitingJoinsPerInstance: 8,
+		JoinBytes:               64 << 10,
+		BrowserMessage:          browserReadLimit,
+		InstanceMessage:         instanceReadLimit,
+		BytesPerInstance:        1 << 30,
+		BytesPerIP:              1 << 30,
+		PushesPerInstance:       60,
+		PushesPerIP:             300,
+		PushesPerRelay:          3000,
+		PushesInFlight:          64,
+		MaxConnections:          4000,
 	}
 }
 
@@ -79,6 +96,12 @@ const (
 	LimitWaitingPerInstance
 	LimitPairingsPerInstance
 	LimitPairingBytes
+	LimitJoinsPerIP
+	LimitOpenJoinsPerIP
+	LimitJoinBytesPerIP
+	LimitJoinsPerInstance
+	LimitWaitingJoinsPerInstance
+	LimitJoinBytes
 	LimitMessageSize
 	LimitBytesPerInstance
 	LimitBytesPerIP
@@ -92,7 +115,9 @@ const (
 // AllLimits lists every limit.
 var AllLimits = []Limit{
 	LimitConnectionsPerIP, LimitNewConnectionsPerIP, LimitPairingsPerIP, LimitBrowsersPerInstance,
-	LimitWaitingPerInstance, LimitPairingsPerInstance, LimitPairingBytes, LimitMessageSize, LimitBytesPerInstance, LimitBytesPerIP,
+	LimitWaitingPerInstance, LimitPairingsPerInstance, LimitPairingBytes,
+	LimitJoinsPerIP, LimitOpenJoinsPerIP, LimitJoinBytesPerIP, LimitJoinsPerInstance, LimitWaitingJoinsPerInstance, LimitJoinBytes,
+	LimitMessageSize, LimitBytesPerInstance, LimitBytesPerIP,
 	LimitPushesPerInstance, LimitPushesPerIP, LimitPushesPerRelay, LimitPushesInFlight, LimitMaxConnections,
 }
 
@@ -113,6 +138,18 @@ func (l Limit) String() string {
 		return "pairings_per_instance"
 	case LimitPairingBytes:
 		return "pairing_bytes"
+	case LimitJoinsPerIP:
+		return "joins_per_ip"
+	case LimitOpenJoinsPerIP:
+		return "open_joins_per_ip"
+	case LimitJoinBytesPerIP:
+		return "join_bytes_per_ip"
+	case LimitJoinsPerInstance:
+		return "joins_per_instance"
+	case LimitWaitingJoinsPerInstance:
+		return "waiting_joins_per_instance"
+	case LimitJoinBytes:
+		return "join_bytes"
 	case LimitMessageSize:
 		return "message_size"
 	case LimitBytesPerInstance:
@@ -144,13 +181,23 @@ func (l Limit) reason() string {
 		return "too many pairing attempts from this address"
 	case LimitBrowsersPerInstance:
 		return "too many browsers connected to this instance"
-	case LimitWaitingPerInstance:
+	case LimitWaitingPerInstance, LimitWaitingJoinsPerInstance:
 		// A browser gets it before the instance accepted it, so it tells nothing of the instance.
 		return "too many connections waiting, try again later"
 	case LimitPairingsPerInstance:
 		return "too many browsers pairing with this instance"
 	case LimitPairingBytes:
 		return "too much traffic for a pairing"
+	case LimitJoinsPerIP:
+		return "too many joins from this address"
+	case LimitOpenJoinsPerIP:
+		return "too many joins open from this address"
+	case LimitJoinBytesPerIP:
+		return "this address's traffic for joins is used up for the day"
+	case LimitJoinsPerInstance:
+		return "too many browsers joining through this instance"
+	case LimitJoinBytes:
+		return "too much traffic for a join"
 	case LimitMessageSize:
 		return "message too big"
 	case LimitBytesPerInstance:
@@ -191,18 +238,60 @@ type limiter struct {
 }
 
 type ipCounts struct {
-	open                            int64
-	conns, pairings, copied, pushes window
+	// ipBudget counts every connection but joins, which joins counts apart.
+	ipBudget
+	joins            ipBudget
+	pairings, pushes window
+}
+
+// ipBudget is what an IP's connections spend, its joins or all the others: someone holding a share link
+// must not take, from an address the owner's browsers share, what those need.
+type ipBudget struct {
+	open          int64
+	conns, copied window
 	// attempts counts every connection attempt, refused ones too, which conns stops counting at its
 	// limit.
 	attempts window
 }
 
+// quiet reports whether nothing holds b open and its windows have passed.
+func (b *ipBudget) quiet(now time.Time) bool {
+	return b.open == 0 && b.conns.count(now, minute) == 0 && b.attempts.count(now, minute) == 0 && b.copied.count(now, day) == 0
+}
+
+// budget returns what connections of kind spend.
+func (c *ipCounts) budget(kind Kind) *ipBudget {
+	if kind == KindJoin {
+		return &c.joins
+	}
+	return &c.ipBudget
+}
+
+// ipLimits bound an ipBudget, each with the Limit that going over it hits.
+type ipLimits struct {
+	open, conns, copied          int64
+	openHit, connsHit, copiedHit Limit
+}
+
+// perIP returns the limits of an IP's connections of kind.
+func (l *limiter) perIP(kind Kind) ipLimits {
+	if kind == KindJoin {
+		return ipLimits{
+			l.l.OpenJoinsPerIP, l.l.JoinsPerIP, l.l.JoinBytesPerIP,
+			LimitOpenJoinsPerIP, LimitJoinsPerIP, LimitJoinBytesPerIP,
+		}
+	}
+	return ipLimits{
+		l.l.ConnectionsPerIP, l.l.NewConnectionsPerIP, l.l.BytesPerIP,
+		LimitConnectionsPerIP, LimitNewConnectionsPerIP, LimitBytesPerIP,
+	}
+}
+
 type idCounts struct {
-	// open counts the channel connections the instance accepted, pairing the pairing connections it
-	// accepted, and waiting the channel connections it hasn't answered yet.
-	open, pairing, waiting int64
-	copied, pushes         window
+	// open, pairing and joining count the channel, pairing and join connections the instance accepted, and
+	// waiting and joinsWaiting the channel and join connections it hasn't answered yet.
+	open, pairing, joining, waiting, joinsWaiting int64
+	copied, pushes                                window
 }
 
 // window counts what happened since its start, until its length passes. It starts on the first count.
@@ -280,21 +369,22 @@ func (l *limiter) id(id string) *idCounts {
 	return c
 }
 
-// attempted counts an attempt to connect from addr, before its upgrade, and returns
-// LimitNewConnectionsPerIP once the address's attempts in its window, refused ones included, go over
-// twice that limit. Upgrading and refusing such a flood would cost more than turning it away.
-func (l *limiter) attempted(addr string) Limit {
-	if l.l.NewConnectionsPerIP <= 0 {
+// attempted counts an attempt to open a connection of kind from addr, before its upgrade, and returns the
+// limit of those the address opens a minute once its attempts in its window, refused ones included, go
+// over twice that limit. Upgrading and refusing such a flood would cost more than turning it away.
+func (l *limiter) attempted(addr string, kind Kind) Limit {
+	max := l.perIP(kind)
+	if max.conns <= 0 {
 		return 0
 	}
 	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sweep(now)
-	ip := l.ip(addr)
-	ip.attempts.take(now, minute, 1, 0)
-	if over(ip.attempts.n, 2*l.l.NewConnectionsPerIP) {
-		return LimitNewConnectionsPerIP
+	b := l.ip(addr).budget(kind)
+	b.attempts.take(now, minute, 1, 0)
+	if over(b.attempts.n, 2*max.conns) {
+		return max.connsHit
 	}
 	return 0
 }
@@ -307,47 +397,54 @@ func (l *limiter) connected(c Conn) (end func(), hit Limit) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sweep(now)
-	ip := l.ip(c.ClientIP)
-	if !ip.conns.take(now, minute, 1, l.l.NewConnectionsPerIP) {
-		return nil, LimitNewConnectionsPerIP
+	ip, max := l.ip(c.ClientIP), l.perIP(c.Kind)
+	b := ip.budget(c.Kind)
+	if !b.conns.take(now, minute, 1, max.conns) {
+		return nil, max.connsHit
 	}
 	if c.Kind == KindPairing && !ip.pairings.take(now, minute, 1, l.l.PairingsPerIP) {
 		return nil, LimitPairingsPerIP
 	}
-	if over(ip.open+1, l.l.ConnectionsPerIP) {
-		return nil, LimitConnectionsPerIP
+	if over(b.open+1, max.open) {
+		return nil, max.openHit
 	}
 	// A browser whose traffic for the day is used up would be cut at its first message anyway.
-	if c.Kind != KindControl && l.l.BytesPerIP > 0 && ip.copied.count(now, day) >= l.l.BytesPerIP {
-		return nil, LimitBytesPerIP
+	if c.Kind != KindControl && max.copied > 0 && b.copied.count(now, day) >= max.copied {
+		return nil, max.copiedHit
 	}
-	ip.open++
+	return l.hold(&b.open), 0
+}
+
+// hold counts one more in n, and returns what takes it back. l.mu is held.
+func (l *limiter) hold(n *int64) (release func()) {
+	*n++
 	return func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		ip.open--
-	}, 0
+		*n--
+	}
 }
 
-// waiting counts a channel connection to browser's id waiting for its instance's answer, and returns
-// what to call once the instance answered or the wait ended, or the limit it would go over. A pairing
-// connection doesn't count.
+// waiting counts a channel or join connection to browser's id waiting for its instance's answer, and
+// returns what to call once the instance answered or the wait ended, or the limit it would go over. A
+// pairing connection doesn't count.
 func (l *limiter) waiting(browser Conn) (done func(), hit Limit) {
-	if browser.Kind != KindChannel {
+	if browser.Kind == KindPairing {
 		return func() {}, 0
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	id := l.id(browser.ID)
+	if browser.Kind == KindJoin {
+		if over(id.joinsWaiting+1, l.l.WaitingJoinsPerInstance) {
+			return nil, LimitWaitingJoinsPerInstance
+		}
+		return l.hold(&id.joinsWaiting), 0
+	}
 	if over(id.waiting+1, l.l.WaitingPerInstance) {
 		return nil, LimitWaitingPerInstance
 	}
-	id.waiting++
-	return func() {
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		id.waiting--
-	}, 0
+	return l.hold(&id.waiting), 0
 }
 
 // accepted counts browser against its id once the instance dialled back for it, and returns what to
@@ -364,12 +461,14 @@ func (l *limiter) accepted(browser Conn) (end func(), hit Limit) {
 		if over(id.pairing+1, l.l.PairingsPerInstance) {
 			return nil, LimitPairingsPerInstance
 		}
-		id.pairing++
-		return func() {
-			l.mu.Lock()
-			defer l.mu.Unlock()
-			id.pairing--
-		}, 0
+		return l.hold(&id.pairing), 0
+	}
+	// Whoever holds a share link gets their joins accepted, so they have a budget of their own too.
+	if browser.Kind == KindJoin {
+		if over(id.joining+1, l.l.JoinsPerInstance) {
+			return nil, LimitJoinsPerInstance
+		}
+		return l.hold(&id.joining), 0
 	}
 	if over(id.open+1, l.l.BrowsersPerInstance) {
 		return nil, LimitBrowsersPerInstance
@@ -377,17 +476,24 @@ func (l *limiter) accepted(browser Conn) (end func(), hit Limit) {
 	if l.l.BytesPerInstance > 0 && id.copied.count(now, day) >= l.l.BytesPerInstance {
 		return nil, LimitBytesPerInstance
 	}
-	id.open++
-	return func() {
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		id.open--
-	}, 0
+	return l.hold(&id.open), 0
+}
+
+// splice returns the bytes a splice of kind carries in all, 0 for no limit, and the limit going over it
+// hits. A whole pairing or join is under 1 KiB, so their splices are no pipe.
+func (l *limiter) splice(kind Kind) (max int64, hit Limit) {
+	switch kind {
+	case KindPairing:
+		return l.l.PairingBytes, LimitPairingBytes
+	case KindJoin:
+		return l.l.JoinBytes, LimitJoinBytes
+	}
+	return 0, 0
 }
 
 // copied counts size bytes copied between browser and the instance its id names, registered from
 // instanceIP, and returns the limit that would go over, if any, counting nothing then. An IP that is
-// both the browser's and the instance's counts them once. A pairing connection's bytes count against
+// both the browser's and the instance's counts them once. A pairing's or a join's bytes count against
 // the IPs alone.
 func (l *limiter) copied(browser Conn, instanceIP string, size int) Limit {
 	now := time.Now()
@@ -396,13 +502,14 @@ func (l *limiter) copied(browser Conn, instanceIP string, size int) Limit {
 	defer l.mu.Unlock()
 	// The browser's accepted connection holds both its entries open, but the instance's IP may hold
 	// nothing.
-	id, bip, iip := l.id(browser.ID), l.ip(browser.ClientIP), l.ip(instanceIP)
-	instance := browser.Kind != KindPairing
+	id, max := l.id(browser.ID), l.perIP(browser.Kind)
+	bip, iip := l.ip(browser.ClientIP).budget(browser.Kind), l.ip(instanceIP).budget(browser.Kind)
+	instance := browser.Kind == KindChannel
 	if instance && over(id.copied.count(now, day)+n, l.l.BytesPerInstance) {
 		return LimitBytesPerInstance
 	}
-	if over(bip.copied.count(now, day)+n, l.l.BytesPerIP) || over(iip.copied.count(now, day)+n, l.l.BytesPerIP) {
-		return LimitBytesPerIP
+	if over(bip.copied.count(now, day)+n, max.copied) || over(iip.copied.count(now, day)+n, max.copied) {
+		return max.copiedHit
 	}
 	if instance {
 		id.copied.take(now, day, n, 0)
@@ -420,8 +527,9 @@ func (l *limiter) sent(browser Conn, size int) Limit {
 	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !l.ip(browser.ClientIP).copied.take(now, day, int64(size), l.l.BytesPerIP) {
-		return LimitBytesPerIP
+	max := l.perIP(browser.Kind)
+	if !l.ip(browser.ClientIP).budget(browser.Kind).copied.take(now, day, int64(size), max.copied) {
+		return max.copiedHit
 	}
 	return 0
 }
@@ -464,12 +572,12 @@ func (l *limiter) sweep(now time.Time) {
 	}
 	l.swept = now
 	for k, c := range l.ips {
-		if c.open == 0 && c.conns.count(now, minute) == 0 && c.pairings.count(now, minute) == 0 && c.attempts.count(now, minute) == 0 && c.copied.count(now, day) == 0 && c.pushes.count(now, minute) == 0 {
+		if c.quiet(now) && c.joins.quiet(now) && c.pairings.count(now, minute) == 0 && c.pushes.count(now, minute) == 0 {
 			delete(l.ips, k)
 		}
 	}
 	for k, c := range l.ids {
-		if c.open == 0 && c.pairing == 0 && c.waiting == 0 && c.copied.count(now, day) == 0 && c.pushes.count(now, minute) == 0 {
+		if c.open == 0 && c.pairing == 0 && c.joining == 0 && c.waiting == 0 && c.joinsWaiting == 0 && c.copied.count(now, day) == 0 && c.pushes.count(now, minute) == 0 {
 			delete(l.ids, k)
 		}
 	}

@@ -1,0 +1,60 @@
+// The join: a browser that opened a share link asks into its review, in a handshake of the pairing's pattern
+// that proves it holds the link's secret. The browser sends one
+// JoinQuestion as a sealed message, and the instance answers it with a JoinAnswer and ends the connection.
+syntax = "proto3";
+
+package shit.channel.v1;
+
+// The payload of a join handshake's first message, from the browser that opened the link.
+message JoinHello {
+  // The share's id, derived from its secret; the secret itself never leaves the link.
+  bytes share = 1;
+  // A ProtocolVersion value, as a number so that any version decodes.
+  uint32 protocol_version = 2;
+}
+
+// The payload of a join handshake's second message, from the instance. A recorded first message gets one
+// too, so it tells nothing else.
+message JoinWelcome {
+  // A ProtocolVersion value, as a number so that any version decodes.
+  uint32 protocol_version = 1;
+  // Too many browsers are joining at once, and the join ends here: joining again in a moment may work. It is
+  // said here, rather than in a JoinAnswer, so that a join over the limit holds no connection to be told so.
+  bool busy = 2;
+}
+
+// What the browser asks, sealed, which proves that it holds the link's secret and its own key.
+message JoinQuestion {
+  // Asks to be let in under this name. Unset, or one that can't be a person's name (too long, empty, with
+  // control characters), it only asks where the browser stands.
+  optional string name = 1;
+}
+
+// Where the browser stands, sealed. Whoever holds the link may have it, so only a browser that is in learns
+// which review it is.
+message JoinAnswer {
+  enum Standing {
+    STANDING_UNSPECIFIED = 0;
+    // It hasn't asked to be let in.
+    STANDING_NOT_ASKED = 1;
+    // It waits for the owner's answer.
+    STANDING_WAITING = 2;
+    STANDING_IN = 3;
+    // The owner didn't let it in: it can't ask again through this link.
+    STANDING_DENIED = 4;
+    // The share holds as many guests as it can.
+    STANDING_FULL = 5;
+    // As many guests wait for an answer as the share takes: asking later may work.
+    STANDING_TOO_MANY_WAITING = 6;
+  }
+  Standing standing = 1;
+  // The owner's name, so the browser's user knows who shared the review; plain text.
+  string owner_name = 2;
+  // Whether the owner is asked about each guest; when not, asking lets the browser in at once. The browser is
+  // told so its page says which of the two asking does, which whoever asks finds out anyway.
+  bool asks_owner = 3;
+  // The review's handle, for STANDING_IN alone.
+  string review = 4;
+  // The code of the browser's own asking, for STANDING_WAITING alone, which the owner sees beside the name.
+  string code = 5;
+}

@@ -15,7 +15,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file shit/app/v1/settings.proto.
  */
 export const file_shit_app_v1_settings: GenFile = /*@__PURE__*/
-  fileDesc("ChpzaGl0L2FwcC92MS9zZXR0aW5ncy5wcm90bxILc2hpdC5hcHAudjEiFAoSR2V0U2V0dGluZ3NSZXF1ZXN0Ij0KE0dldFNldHRpbmdzUmVzcG9uc2USJgoIc2V0dGluZ3MYASADKAsyFC5zaGl0LmFwcC52MS5TZXR0aW5nIksKEVNldFNldHRpbmdSZXF1ZXN0EgwKBG5hbWUYASABKAkSKAoFdmFsdWUYAiABKAsyGS5zaGl0LmFwcC52MS5TZXR0aW5nVmFsdWUiFAoSU2V0U2V0dGluZ1Jlc3BvbnNlIkEKB1NldHRpbmcSDAoEbmFtZRgBIAEoCRIoCgV2YWx1ZRgCIAEoCzIZLnNoaXQuYXBwLnYxLlNldHRpbmdWYWx1ZSIsCgxTZXR0aW5nVmFsdWUSFAoKYm9vbF92YWx1ZRgBIAEoCEgAQgYKBGtpbmRiBnByb3RvMw");
+  fileDesc("ChpzaGl0L2FwcC92MS9zZXR0aW5ncy5wcm90bxILc2hpdC5hcHAudjEiFAoSR2V0U2V0dGluZ3NSZXF1ZXN0Ij0KE0dldFNldHRpbmdzUmVzcG9uc2USJgoIc2V0dGluZ3MYASADKAsyFC5zaGl0LmFwcC52MS5TZXR0aW5nIksKEVNldFNldHRpbmdSZXF1ZXN0EgwKBG5hbWUYASABKAkSKAoFdmFsdWUYAiABKAsyGS5zaGl0LmFwcC52MS5TZXR0aW5nVmFsdWUiFAoSU2V0U2V0dGluZ1Jlc3BvbnNlIkEKB1NldHRpbmcSDAoEbmFtZRgBIAEoCRIoCgV2YWx1ZRgCIAEoCzIZLnNoaXQuYXBwLnYxLlNldHRpbmdWYWx1ZSJECgxTZXR0aW5nVmFsdWUSFAoKYm9vbF92YWx1ZRgBIAEoCEgAEhYKDHN0cmluZ192YWx1ZRgCIAEoCUgAQgYKBGtpbmRiBnByb3RvMw");
 
 /**
  * GetSettings: the settings a browser may change, with their values.
@@ -51,7 +51,8 @@ export const GetSettingsResponseSchema: GenMessage<GetSettingsResponse> = /*@__P
 
 /**
  * SetSetting: sets one of those settings. A name that isn't one of them is ERROR_CODE_UNKNOWN_SETTING, and a
- * value of another type than the setting's is ERROR_CODE_WRONG_SETTING_TYPE.
+ * value of another type than the setting's is ERROR_CODE_WRONG_SETTING_TYPE. One of its type that it can't
+ * take, such as a name that is too long, is ERROR_CODE_FAILED_PRECONDITION, with a message for the owner.
  *
  * @generated from message shit.app.v1.SetSettingRequest
  */
@@ -116,6 +117,8 @@ export const SettingSchema: GenMessage<Setting> = /*@__PURE__*/
  */
 export type SettingValue = Message<"shit.app.v1.SettingValue"> & {
   /**
+   * A kind the app doesn't know is a setting it doesn't show.
+   *
    * @generated from oneof shit.app.v1.SettingValue.kind
    */
   kind: {
@@ -124,6 +127,12 @@ export type SettingValue = Message<"shit.app.v1.SettingValue"> & {
      */
     value: boolean;
     case: "boolValue";
+  } | {
+    /**
+     * @generated from field: string string_value = 2;
+     */
+    value: string;
+    case: "stringValue";
   } | { case: undefined; value?: undefined };
 };
 

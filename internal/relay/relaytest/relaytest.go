@@ -3,6 +3,8 @@
 package relaytest
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -10,6 +12,11 @@ import (
 
 	"github.com/alijdens/shit-observer/internal/relay"
 )
+
+// DeclineJoins is the relay.Check of an instance that takes no join: it refuses each without an answer.
+func DeclineJoins(context.Context, []byte) ([]byte, error) {
+	return nil, errors.New("this instance takes no joins")
+}
 
 // Server is a relay serving on a loopback port.
 type Server struct {

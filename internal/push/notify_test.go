@@ -7,6 +7,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -16,6 +18,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/alijdens/shit-observer/internal/appapi"
+	"github.com/alijdens/shit-observer/internal/channel/channeltest"
+	"github.com/alijdens/shit-observer/internal/connections"
 	relayv1 "github.com/alijdens/shit-observer/internal/protogen/shit/relay/v1"
 	"github.com/alijdens/shit-observer/internal/relay"
 	"github.com/alijdens/shit-observer/internal/reviews"
@@ -72,10 +77,11 @@ func (r *fakeReviews) act(a reviews.Activity) {
 	}
 }
 
-// fakeRelay keeps the notifications it is handed, or refuses them with err.
+// fakeRelay keeps the notifications it is handed, and refuses them with err once it holds takes.
 type fakeRelay struct {
 	mu     sync.Mutex
 	err    error
+	takes  int
 	pushes []*relayv1.Push
 	gone   func(string)
 }
@@ -83,7 +89,7 @@ type fakeRelay struct {
 func (r *fakeRelay) Push(p *relayv1.Push) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.err != nil {
+	if r.err != nil && len(r.pushes) >= r.takes {
 		return r.err
 	}
 	r.pushes = append(r.pushes, p)
@@ -92,10 +98,12 @@ func (r *fakeRelay) Push(p *relayv1.Push) error {
 
 func (r *fakeRelay) OnPushGone(f func(string)) { r.gone = f }
 
-func (r *fakeRelay) refuse(err error) {
+func (r *fakeRelay) refuse(err error) { r.refuseAfter(0, err) }
+
+func (r *fakeRelay) refuseAfter(takes int, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.err = err
+	r.takes, r.err = takes, err
 }
 
 // taken returns the notifications handed over since the last call.
@@ -211,7 +219,7 @@ func after(d time.Duration) {
 type received struct {
 	endpoint string
 	push     *relayv1.Push
-	note     map[string]string
+	note     map[string]any
 }
 
 // sent returns the notifications the relay was handed since the last call, read by their browsers.
@@ -234,7 +242,7 @@ func (fx *notifyFixture) sent(t *testing.T) []received {
 
 // wantSent checks that one notification per browser was sent since the last check for each of want,
 // in any order.
-func (fx *notifyFixture) wantSent(t *testing.T, what string, want ...map[string]string) {
+func (fx *notifyFixture) wantSent(t *testing.T, what string, want ...map[string]any) {
 	t.Helper()
 	got := fx.sent(t)
 	if len(got) != len(want)*len(fx.browsers) {
@@ -245,7 +253,7 @@ func (fx *notifyFixture) wantSent(t *testing.T, what string, want ...map[string]
 		t.Fatal(err)
 	}
 	for _, w := range want {
-		topic := keyedTopic(t, instance, w["tag"])
+		topic := keyedTopic(t, instance, w["tag"].(string))
 		to := map[string]bool{}
 		for _, r := range got {
 			if r.note["tag"] != w["tag"] {
@@ -257,7 +265,7 @@ func (fx *notifyFixture) wantSent(t *testing.T, what string, want ...map[string]
 			}
 			for k, v := range w {
 				if r.note[k] != v {
-					t.Errorf("%s: %s is %q, want %q", what, k, r.note[k], v)
+					t.Errorf("%s: %s is %v, want %v", what, k, r.note[k], v)
 				}
 			}
 			if p := r.push; p.GetTopic() != topic || p.GetTtl() != 24*60*60 || p.GetUrgency() != relayv1.Push_URGENCY_NORMAL {
@@ -283,9 +291,9 @@ func (fx *notifyFixture) reply(thread int64, text string) {
 
 // threadNote is a thread's notification, whose body the worker shows under the agent's name; a doc's
 // has none.
-func (fx *notifyFixture) threadNote(thread int64, title, body string) map[string]string {
+func (fx *notifyFixture) threadNote(thread int64, title, body string) map[string]any {
 	id := strconv.FormatInt(thread, 10)
-	return map[string]string{"instance": instanceID, "review": fx.review, "thread": id, "title": title, "body": body, "agent": "Claude", "tag": fx.review + "/" + id}
+	return map[string]any{"instance": instanceID, "review": fx.review, "thread": id, "title": title, "body": body, "agent": "Claude", "tag": fx.review + "/" + id}
 }
 
 // The quote's first 40 characters.
@@ -321,7 +329,7 @@ func TestEachThreadAndTheDocHaveTheirOwnNotification(t *testing.T) {
 		fx.wantSent(t, "two threads and the doc",
 			fx.threadNote(fx.threadA, quoteA, "Done."),
 			fx.threadNote(fx.threadB, `plan.md · "Redis"`, "Valkey instead?"),
-			map[string]string{"instance": instanceID, "review": fx.review, "title": "plan.md", "body": "plan.md was updated", "tag": fx.review + "/doc"},
+			map[string]any{"instance": instanceID, "review": fx.review, "title": "plan.md", "body": "plan.md was updated", "tag": fx.review + "/doc"},
 		)
 	})
 }
@@ -342,7 +350,7 @@ func TestThreadsTheAgentOpensTogetherAreOneNotification(t *testing.T) {
 		fx.wantNone(t, "before the agent has been quiet long enough")
 		after(time.Nanosecond)
 		first := strconv.FormatInt(fx.threadA, 10)
-		fx.wantSent(t, "two threads", map[string]string{
+		fx.wantSent(t, "two threads", map[string]any{
 			"instance": instanceID, "review": fx.review, "thread": first, "title": "plan.md", "body": "opened 2 threads", "agent": "Claude", "tag": fx.review + "/opened",
 		})
 	})
@@ -370,7 +378,181 @@ func TestShowingTheReviewDropsItsPendingNotifications(t *testing.T) {
 		fx.reviews.show(fx.review, false)
 		after(time.Hour)
 		fx.wantSent(t, "another review's",
-			map[string]string{"instance": instanceID, "review": other, "title": "other.md", "body": "other.md was updated", "tag": other + "/doc"})
+			map[string]any{"instance": instanceID, "review": other, "title": "other.md", "body": "other.md was updated", "tag": other + "/doc"})
+	})
+}
+
+// linkID is what the link of the review inBubble shares names it by.
+var linkID = []byte("link-of-the-review")
+
+// opensToGuests shares the review through a link.
+func (fx *notifyFixture) opensToGuests(t *testing.T) {
+	t.Helper()
+	if _, err := fx.st.AddShare(context.Background(), fx.review, []byte("the link's secret"), linkID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// asks has someone new start waiting to join the review as name.
+func (fx *notifyFixture) asks(t *testing.T, name string) store.Guest {
+	t.Helper()
+	g, err := fx.st.AddGuest(context.Background(), fx.review, channeltest.NewBrowser(t).Key(), name, "code-of-"+name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx.reviews.act(reviews.Activity{Handle: fx.review, Asked: true})
+	return g
+}
+
+func (fx *notifyFixture) answered(t *testing.T, g store.Guest, standing store.GuestStanding) {
+	t.Helper()
+	if _, err := fx.st.SetGuestStanding(context.Background(), g.ID, standing); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// asksNote is the notification that people ask to join the review: these fields alone, so neither a code nor
+// anything of the link.
+func (fx *notifyFixture) asksNote(body string) map[string]any {
+	return map[string]any{"instance": instanceID, "review": fx.review, "asks": true, "title": "plan.md", "body": body, "tag": fx.review + "/asks"}
+}
+
+func TestPeopleAskingToJoinAreOneNotificationEvery10Minutes(t *testing.T) {
+	inBubble(t, func(t *testing.T, fx *notifyFixture) {
+		fx.opensToGuests(t)
+		fx.asks(t, "Ana")
+		after(Quiet - time.Nanosecond)
+		fx.wantNone(t, "right after Ana asked")
+		after(time.Nanosecond)
+		fx.wantSent(t, "Ana asked", fx.asksNote("Ana wants to join"))
+
+		after(time.Minute)
+		fx.asks(t, "Bea")
+		after(time.Minute)
+		cy := fx.asks(t, "Cy")
+		after(AsksEvery - 2*time.Minute - time.Nanosecond)
+		fx.wantNone(t, "within 10 minutes of the last")
+		after(time.Nanosecond)
+		fx.wantSent(t, "10 minutes after it", fx.asksNote("3 people want to join"))
+		after(time.Hour)
+		fx.wantNone(t, "with nobody new")
+
+		fx.answered(t, cy, store.GuestDenied)
+		fx.asks(t, "Di")
+		after(Quiet - time.Second)
+		// Asking again and again doesn't put it off.
+		fx.asks(t, "Ed")
+		after(time.Second)
+		fx.wantSent(t, "someone new an hour later", fx.asksNote("4 people want to join"))
+	})
+}
+
+func TestNoNotificationOnceNobodyWaitsToJoin(t *testing.T) {
+	inBubble(t, func(t *testing.T, fx *notifyFixture) {
+		fx.opensToGuests(t)
+		fx.answered(t, fx.asks(t, "Ana"), store.GuestIn)
+		after(Quiet)
+		fx.wantNone(t, "answered at once")
+
+		// None was sent, so there is no waiting for the next.
+		bea := fx.asks(t, "Bea")
+		after(Quiet)
+		fx.wantSent(t, "the next who asks", fx.asksNote("Bea wants to join"))
+
+		cy := fx.asks(t, "Cy")
+		fx.answered(t, bea, store.GuestIn)
+		fx.answered(t, cy, store.GuestDenied)
+		after(AsksEvery)
+		fx.wantNone(t, "answered before the next was due")
+
+		fx.asks(t, "Di")
+		if _, err := fx.st.EndShare(context.Background(), fx.review); err != nil {
+			t.Fatal(err)
+		}
+		after(AsksEvery)
+		fx.wantNone(t, "sharing stopped")
+	})
+}
+
+func TestTheReviewOnAScreenKeepsWhoAsksQuiet(t *testing.T) {
+	inBubble(t, func(t *testing.T, fx *notifyFixture) {
+		fx.opensToGuests(t)
+		fx.asks(t, "Ana")
+		after(Quiet)
+		fx.wantSent(t, "on no screen", fx.asksNote("Ana wants to join"))
+		fx.asks(t, "Bea")
+		after(time.Minute)
+		fx.reviews.show(fx.review, true)
+		fx.reviews.show(fx.review, false)
+		after(AsksEvery)
+		fx.wantNone(t, "who asked before the owner looked")
+		fx.reviews.show(fx.review, true)
+		fx.asks(t, "Cy")
+		fx.reviews.show(fx.review, false)
+		after(AsksEvery)
+		fx.wantNone(t, "who asked while the owner looked")
+
+		fx.asks(t, "Di")
+		after(Quiet)
+		fx.wantSent(t, "who asked after the owner left", fx.asksNote("4 people want to join"))
+		// Having looked doesn't let whoever asks next notify sooner.
+		fx.reviews.show(fx.review, true)
+		fx.reviews.show(fx.review, false)
+		fx.asks(t, "Ed")
+		after(AsksEvery - time.Nanosecond)
+		fx.wantNone(t, "within 10 minutes of the last")
+		after(time.Nanosecond)
+		fx.wantSent(t, "10 minutes after it", fx.asksNote("5 people want to join"))
+	})
+}
+
+// Whoever holds the link can make as many keys and names as they like.
+func TestAFloodOfAskingIsFewNotifications(t *testing.T) {
+	inBubble(t, func(t *testing.T, fx *notifyFixture) {
+		ctx := context.Background()
+		fx.opensToGuests(t)
+		svc := reviews.New(func(string) string { return "" }, appapi.NewBus(connections.New(appapi.NewRouter().Serve)))
+		if err := svc.Start(ctx, fx.st); err != nil {
+			t.Fatal(err)
+		}
+		n := NewNotifier(svc, fx.relay, func() *store.Store { return fx.st }, func() string { return instanceID })
+		t.Cleanup(func() { n.Stop(ctx) })
+		join := func(b channeltest.Browser, name string) {
+			t.Helper()
+			if _, err := svc.Join(ctx, linkID, b.Key(), name); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// 35 minutes of a new key every 42 seconds, each denied once the next asks so that there is room for it, while
+		// one that stays changes its name every second.
+		const keys = 49
+		stays := channeltest.NewBrowser(t)
+		join(stays, "Ana")
+		for i := range keys {
+			b := channeltest.NewBrowser(t)
+			join(b, "Bea")
+			for s := range 42 {
+				join(stays, fmt.Sprintf("Ana %d %d", i, s))
+				after(time.Second)
+			}
+			guests, err := fx.st.Guests(ctx, fx.review)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fx.answered(t, guests[len(guests)-1], store.GuestDenied)
+		}
+		// At 5 seconds, and 10, 20 and 30 minutes after it.
+		if got, want := len(fx.sent(t)), 4*len(fx.browsers); got != want {
+			t.Errorf("%d notifications in 35 minutes, want %d: 4 to each browser", got, want)
+		}
+		for range 900 {
+			join(stays, fmt.Sprint("Ana ", time.Now().Unix()))
+			after(2 * time.Second)
+		}
+		if got := len(fx.sent(t)); got > len(fx.browsers) {
+			t.Errorf("%d notifications in half an hour of changing a name, want at most the one still due", got)
+		}
 	})
 }
 
@@ -401,6 +583,39 @@ func TestANotificationTheRelayCantTakeIsDropped(t *testing.T) {
 		after(time.Hour)
 		fx.wantNone(t, "once the relay takes them again")
 	})
+}
+
+func TestAskingThatTheRelayCouldntTakeDoesntHoldBackTheNext(t *testing.T) {
+	inBubble(t, func(t *testing.T, fx *notifyFixture) {
+		fx.opensToGuests(t)
+		fx.relay.refuse(relay.ErrNoPush)
+		fx.asks(t, "Ana")
+		after(Quiet)
+		fx.relay.refuse(nil)
+		fx.asks(t, "Bea")
+		after(Quiet)
+		fx.wantSent(t, "once the relay takes them again", fx.asksNote("2 people want to join"))
+	})
+}
+
+func TestAskingThatTheRelayTookForOneBrowserHoldsBackTheNext(t *testing.T) {
+	for _, refusal := range []error{relay.ErrNoPush, errors.New("the control connection dropped")} {
+		inBubble(t, func(t *testing.T, fx *notifyFixture) {
+			fx.opensToGuests(t)
+			fx.relay.refuseAfter(1, refusal)
+			fx.asks(t, "Ana")
+			after(Quiet)
+			if got := fx.sent(t); len(got) != 1 {
+				t.Fatalf("%v: %d notifications, want the first browser's", refusal, len(got))
+			}
+			fx.relay.refuse(nil)
+			fx.asks(t, "Bea")
+			after(AsksEvery - time.Nanosecond)
+			fx.wantNone(t, "within 10 minutes of the one taken")
+			after(time.Nanosecond)
+			fx.wantSent(t, "10 minutes after it", fx.asksNote("2 people want to join"))
+		})
+	}
 }
 
 func TestNoNotificationForADeletedReview(t *testing.T) {

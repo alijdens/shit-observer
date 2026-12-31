@@ -20,13 +20,26 @@ import (
 // one, reply, resolve and finish. Each takes the review's handle and marks the review as used; all but
 // finishing connect an ended review again.
 
-// ErrNotPickedUp refuses to finish a review with owner or device comments its agent hasn't read.
+// ErrNotPickedUp refuses to finish a review with owner, device or sent guest comments its agent hasn't read.
 var ErrNotPickedUp = errors.New("the review has comments you haven't read")
+
+// WaitingError refuses to finish a review with this many guests' comments that wait for the owner to send them.
+type WaitingError int
+
+func (n WaitingError) Error() string {
+	wait, them := "comments from guests wait", "them"
+	if n == 1 {
+		wait, them = "comment from a guest waits", "it"
+	}
+	return fmt.Sprintf("%d %s for the owner to send %s to you, and finishing deletes %s: ask the user in your conversation, "+
+		"and only if they agree finish with --discard-guest-comments (discard_guest_comments in finish_review)", int(n), wait, them, them)
+}
 
 // Woken is what a wait returns.
 type Woken struct {
-	// Comments is the number of owner and device comments and edit conflicts the agent hasn't picked up.
-	Comments int
+	// Comments is the number of owner, device and sent guest comments and edit conflicts the agent hasn't
+	// picked up, and FromGuests how many of them are guests'.
+	Comments, FromGuests int
 	// Edits are the owner's edits the agent hasn't picked up that the owner told it about, oldest first.
 	// Saving an edit doesn't wake a wait, only telling does.
 	Edits []AgentEdit
@@ -35,8 +48,8 @@ type Woken struct {
 	Access []AccessRequest
 }
 
-// Wait returns the owner and device comments and edit conflicts on the review its agent hasn't picked up,
-// the owner's edits it told the agent about and the access requests the agent wasn't told of, at once if
+// Wait returns the owner, device and sent guest comments and edit conflicts on the review its agent hasn't
+// picked up, the owner's edits it told the agent about and the access requests the agent wasn't told of, at once if
 // there are some, otherwise once one arrives. Each access request reaches one wait or read of the threads.
 // It returns ctx's error when ctx ends first, store.ErrNotFound
 // for an unknown or deleted review, and ErrStopped once the service stops. It connects an ended review
@@ -63,14 +76,14 @@ func (s *Service) Wait(ctx context.Context, handle string) (Woken, error) {
 		if err != nil {
 			return Woken{}, err
 		}
-		n, told, err := s.pending(ctx, handle)
+		w, err := s.pending(ctx, handle)
 		if err != nil {
 			return Woken{}, err
 		}
 		// Taken last, so an error before it leaves them to the next wait.
-		access := s.reportAccess(handle)
-		if n+len(told)+len(access) > 0 {
-			return Woken{Comments: n, Edits: told, Access: access}, nil
+		w.Access = s.reportAccess(handle)
+		if w.Comments+len(w.Edits)+len(w.Access) > 0 {
+			return w, nil
 		}
 		if !listening {
 			if err := s.listen(ctx, handle); err != nil {
@@ -168,32 +181,37 @@ func (s *Service) AgentsWithOpenReviews(ctx context.Context) ([]string, error) {
 	return s.db().AgentsWithOpenReviews(ctx)
 }
 
-// pending is the number of owner and device comments and edit conflicts the agent hasn't picked up, and
-// the owner's edits it hasn't picked up that the owner told it about. It reads the edits rather than
+// pending is what the agent hasn't picked up, but for the access requests. It reads the edits rather than
 // counting them first: the agent may pick them up in between, and the wait would return with nothing.
-func (s *Service) pending(ctx context.Context, handle string) (n int, told []AgentEdit, err error) {
+func (s *Service) pending(ctx context.Context, handle string) (Woken, error) {
 	st := s.db()
 	if _, err := st.Review(ctx, handle); err != nil {
-		return 0, nil, err
+		return Woken{}, err
 	}
 	cs, err := st.CommentsNotPickedUp(ctx, handle)
 	if err != nil {
-		return 0, nil, err
+		return Woken{}, err
 	}
 	conflicts, err := st.ConflictsNotPickedUp(ctx, handle)
 	if err != nil {
-		return 0, nil, err
+		return Woken{}, err
 	}
 	edits, err := unreadEdits(ctx, st, handle)
 	if err != nil {
-		return 0, nil, err
+		return Woken{}, err
+	}
+	w := Woken{Comments: len(cs) + len(conflicts)}
+	for _, c := range cs {
+		if c.Author == store.GuestAuthor {
+			w.FromGuests++
+		}
 	}
 	for _, e := range edits {
 		if e.Told {
-			told = append(told, e)
+			w.Edits = append(w.Edits, e)
 		}
 	}
-	return len(cs) + len(conflicts), told, nil
+	return w, nil
 }
 
 // listen counts a wait on the review, which listens from the first one on.
@@ -261,9 +279,16 @@ type AgentRead struct {
 	// Files holds, by ordinal, the path of each file the threads are on other than the shared doc, as the
 	// owner sees it.
 	Files map[int64]string
-	// New holds the ids of the owner and device comments this read picked up, and NewConflicts those of
+	// New holds the ids of the owner, device and guest comments this read picked up, and NewConflicts those of
 	// the edit-conflict threads.
 	New, NewConflicts map[int64]bool
+	// Shared is whether the review is, so guests read what the agent writes on its shared doc.
+	Shared bool
+	// Waiting holds, by thread of Threads, how many comments of guests in it wait for the owner to send them,
+	// and WaitingElsewhere is how many do in threads the agent doesn't get, whichever thread was asked for: all
+	// it hears of either.
+	Waiting          map[int64]int
+	WaitingElsewhere int
 	// Lines holds, by thread, where it is in its file's latest version: the lines of its passage when
 	// it's placed, the line of the point where it was lost when it's detached with one.
 	Lines map[int64]Lines
@@ -279,13 +304,13 @@ type Lines struct {
 }
 
 // AgentThreads lists the threads on every file of the review, oldest first, or only the one with id
-// thread when it isn't 0, and marks the owner and device comments and the edit conflicts it returns as picked up,
+// thread when it isn't 0, and marks the owner, device and guest comments and the edit conflicts it returns as picked up,
 // connecting an ended review again. With either, it returns the
 // owner's edits the agent hasn't picked up and marks them picked up,
 // and the access requests no wait told the agent of, which it
 // tells it of. It returns store.ErrNotFound for an unknown review or thread.
 func (s *Service) AgentThreads(ctx context.Context, handle string, thread int64) (AgentRead, error) {
-	out := AgentRead{New: map[int64]bool{}, NewConflicts: map[int64]bool{}, Files: map[int64]string{}, Lines: map[int64]Lines{}}
+	out := AgentRead{New: map[int64]bool{}, NewConflicts: map[int64]bool{}, Waiting: map[int64]int{}, Files: map[int64]string{}, Lines: map[int64]Lines{}}
 	err := s.change(ctx, func(ctx context.Context, st *store.Store) error {
 		if err := s.connect(ctx, handle); err != nil {
 			return err
@@ -295,18 +320,36 @@ func (s *Service) AgentThreads(ctx context.Context, handle string, thread int64)
 			return err
 		}
 		out.DocPath = ShownDoc(r)
+		if _, err := st.Share(ctx, handle); err == nil {
+			out.Shared = true
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
 		rfs, err := st.ReviewFiles(ctx, handle)
 		if err != nil {
 			return err
 		}
 		// Every file's, so the agent reads all the threads the wait counts.
 		for _, f := range rfs {
-			ths, err := threads(ctx, st, handle, f.Ordinal)
+			all, err := threads(ctx, st, handle, f.Ordinal)
 			if err != nil {
 				return err
 			}
-			if thread != 0 {
-				ths = slices.DeleteFunc(ths, func(th Thread) bool { return th.ID != thread })
+			var ths []Thread
+			for _, th := range all {
+				held := len(th.Comments)
+				var ok bool
+				th.Thread, ok = forAgent(th.Thread)
+				waiting := held - len(th.Comments)
+				switch {
+				case !ok:
+					out.WaitingElsewhere += waiting
+				case thread == 0 || th.ID == thread:
+					ths = append(ths, th)
+					if waiting > 0 {
+						out.Waiting[th.ID] = waiting
+					}
+				}
 			}
 			if len(ths) == 0 {
 				continue
@@ -367,6 +410,34 @@ func (s *Service) AgentThreads(ctx context.Context, handle string, thread int64)
 	return out, err
 }
 
+// forAgent is th as the agent gets it, without the comments of guests that wait for the owner to send them, and
+// false when there are only those: to the agent neither exists.
+// Whatever the agent is told of a thread, or names one by, goes through it.
+func forAgent(th store.Thread) (store.Thread, bool) {
+	all := th.Comments
+	th.Comments = nil
+	for _, c := range all {
+		if !c.Waiting() {
+			th.Comments = append(th.Comments, c)
+		}
+	}
+	// An edit conflict starts with no comment.
+	return th, len(th.Comments) > 0 || len(all) == 0
+}
+
+// agentsThread is the thread of the review with id as forAgent has it, or store.ErrNotFound.
+func agentsThread(ctx context.Context, st *store.Store, handle string, id int64) (store.Thread, error) {
+	th, err := st.Thread(ctx, handle, id)
+	if err != nil {
+		return store.Thread{}, err
+	}
+	th, ok := forAgent(th)
+	if !ok {
+		return store.Thread{}, store.ErrNotFound
+	}
+	return th, nil
+}
+
 // threadLines finds the lines of ths, threads on a file of the review placed in its latest version, in
 // its text.
 func threadLines(ctx context.Context, st *store.Store, handle string, file int64, ths []Thread) (map[int64]Lines, error) {
@@ -419,7 +490,7 @@ func (s *Service) AgentReply(ctx context.Context, handle string, thread int64, t
 	}
 	var out AgentPosted
 	err := s.change(ctx, func(ctx context.Context, st *store.Store) error {
-		th, err := st.Thread(ctx, handle, thread)
+		th, err := agentsThread(ctx, st, handle, thread)
 		if err != nil {
 			return err
 		}
@@ -499,6 +570,9 @@ func (s *Service) AgentFileComment(ctx context.Context, handle, file, quote, tex
 	if file != "" {
 		var err error
 		check := func(path string, content []byte) error {
+			if err := noShareLinkFrom(ctx, s.db(), store.Agent, text); err != nil {
+				return err
+			}
 			links, broken := commentLinks(text)
 			if _, err := checkLinks(ctx, s.db(), handle, links, broken, quotedFile{path: path, content: string(content)}); err != nil {
 				return err
@@ -512,6 +586,9 @@ func (s *Service) AgentFileComment(ctx context.Context, handle, file, quote, tex
 	}
 	var out AgentOpened
 	err := s.change(ctx, func(ctx context.Context, st *store.Store) error {
+		if err := noShareLinkFrom(ctx, st, store.Agent, text); err != nil {
+			return err
+		}
 		r, err := st.Review(ctx, handle)
 		if err != nil {
 			return err
@@ -672,12 +749,22 @@ func (l lineList) String() string {
 }
 
 // AgentResolve resolves a thread of the review as its agent, after recording the doc and connecting the
-// review as AgentReply does.
+// review as AgentReply does, and returns it as forAgent has it.
 func (s *Service) AgentResolve(ctx context.Context, handle string, thread int64) (Thread, error) {
 	if err := s.takeUp(ctx, handle); err != nil {
 		return Thread{}, err
 	}
-	return s.ResolveThread(ctx, handle, thread, store.Agent)
+	var out Thread
+	err := s.change(ctx, func(ctx context.Context, st *store.Store) error {
+		if _, err := agentsThread(ctx, st, handle, thread); err != nil {
+			return err
+		}
+		var err error
+		out, err = s.ResolveThread(ctx, handle, thread, store.Agent)
+		out.Thread, _ = forAgent(out.Thread)
+		return err
+	})
+	return out, err
 }
 
 // takeUp starts an agent operation that writes to the review: it connects an ended review again and
@@ -690,11 +777,12 @@ func (s *Service) takeUp(ctx context.Context, handle string) error {
 }
 
 // Finish deletes the review its agent is done with, ended or not, and emits ReviewDeleted. It refuses
-// one with owner or device comments the agent hasn't picked up with ErrNotPickedUp, checked in the same
+// one with owner, device or sent guest comments the agent hasn't picked up with ErrNotPickedUp, and one with
+// guests' comments that wait for the owner with a WaitingError unless discardWaiting, checked in the same
 // transaction as the deletion so none arrives in between. Edit conflicts don't hold it up: the latest
 // version is already in the file. It returns store.ErrNotFound for an unknown
 // review.
-func (s *Service) Finish(ctx context.Context, handle string) error {
+func (s *Service) Finish(ctx context.Context, handle string, discardWaiting bool) error {
 	// Marked used apart from the deletion, which a refusal rolls back.
 	if _, err := s.review(ctx, handle); err != nil {
 		return err
@@ -707,6 +795,13 @@ func (s *Service) Finish(ctx context.Context, handle string) error {
 		if len(cs) > 0 {
 			return fmt.Errorf("%w (%d): read them first", ErrNotPickedUp, len(cs))
 		}
-		return nil
+		if discardWaiting {
+			return nil
+		}
+		waiting, err := st.WaitingComments(ctx, handle)
+		if err == nil && waiting > 0 {
+			return WaitingError(waiting)
+		}
+		return err
 	})
 }

@@ -100,6 +100,7 @@ describe('a navigation to a path without a line', () => {
     expect(res.status).toBe(307);
     expect(res.headers.get('Location')).toBe(`${origin}/v/10/i/abc/r/xyz?thread=3`);
     expect((await w.request('/'))!.headers.get('Location')).toBe(`${origin}/v/10/`);
+    expect((await w.request('/join'))!.headers.get('Location')).toBe(`${origin}/v/10/join`);
   });
 
   it("counts a line only once its cache holds the line's page", async () => {
@@ -122,7 +123,7 @@ describe('the root worker leaves to the browser', () => {
 
   it('a navigation to an endpoint or any other path that is no page of the app', async () => {
     const w = fakeScope({ [precache(4)]: lineFiles(4) }, { network: 'down' });
-    for (const path of ['/i/abc/channel', '/i/abc/pair/channel', '/health', '/manifest.webmanifest', '/nope', '/i/abc/r/xyz/more']) {
+    for (const path of ['/i/abc/channel', '/i/abc/pair/channel', '/i/abc/join/channel', '/health', '/manifest.webmanifest', '/nope', '/i/abc/r/xyz/more']) {
       expect(await w.request(path), path).toBeUndefined();
     }
   });

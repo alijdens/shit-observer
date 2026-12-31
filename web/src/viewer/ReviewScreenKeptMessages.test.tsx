@@ -92,13 +92,14 @@ describe('as the messages an open card hides show', () => {
   });
 
   it('the first stays after opening from its circle, with a new reply', () => {
-    // jsdom lays nothing out: cards this tall, a line apart, collapse into circles.
+    // jsdom lays nothing out: cards this tall, a line apart from where the owner is taken to look, two thirds down the
+    // window, collapse into circles.
     const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
     onTestFinished(() => height.mockRestore());
     const five = [1n, 2n, 3n, 4n, 5n].map((id) => commentMessage(id, id === 5n ? Author.AGENT : Author.OWNER, `Message ${id}`, true));
     const others = [8n, 9n, 10n, 11n];
     liveScreen([...others.map((id) => threadMessage(id, [commentMessage(id * 10n, Author.OWNER, 'Why?', true, id)], PlacementState.UNCHANGED, `Other ${id}`)), threadMessage(7n, five)]);
-    fromFrame({ kind: 'positions', seq: 1, positions: [...others, 7n].map((id, i) => ({ id: `t${id}`, rects: [{ top: 300 + 16 * i, left: 0, width: 100, height: 16 }] })) });
+    fromFrame({ kind: 'positions', seq: 1, positions: [...others, 7n].map((id, i) => ({ id: `t${id}`, rects: [{ top: 512 + 16 * i, left: 0, width: 100, height: 16 }] })) });
     click(document.querySelector<HTMLElement>('.circle-preview[data-threads="t7"] .marker')!);
     expect(card()).toHaveClass('active');
     expect(kept()).toBe('first');

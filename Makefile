@@ -175,7 +175,7 @@ lint-proto:
 
 # Fails if `make generate` changes or adds files, i.e. committed generated code is stale.
 # Restores pre-generate mtimes when nothing changed so `go generate` doesn't invalidate Go's test cache.
-GENERATED = internal/api internal/store/internal/instancedb internal/store/internal/reviewsdb internal/store/internal/threadsdb internal/store/internal/deliveriesdb internal/store/migrations.lock internal/protogen web/src/protogen
+GENERATED = internal/api internal/store/internal/instancedb internal/store/internal/reviewsdb internal/store/internal/threadsdb internal/store/internal/deliveriesdb internal/store/internal/sharesdb internal/store/migrations.lock internal/protogen web/src/protogen
 .PHONY: check-generated
 check-generated:
 	@set -eu; snap=$$(mktemp -d); trap 'rm -rf "$$snap"' EXIT; \

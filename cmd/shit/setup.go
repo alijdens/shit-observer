@@ -37,7 +37,10 @@ on your PATH, or the executable of a daemon run with --config. Once per harness 
 at a scope tied to one; a daemon of a new version updates the integration itself.
 
 The first setup also asks whether to use the hosted relay, and saves the answer as the config's relay
-key. Without a terminal it asks nothing and changes nothing: pass --relay.`
+key. Without a terminal it asks nothing and changes nothing: pass --relay.
+
+With a relay, and no name set for you in the reviews you share, it takes the one git has
+(git config --global user.name), or asks for one on a terminal.`
 
 // The relay choices, as --relay and the prompt name them.
 const (
@@ -80,7 +83,8 @@ func runSetup(ctx context.Context, stdout io.Writer, v values) error {
 	if err != nil {
 		return err
 	}
-	if c, err = chooseRelay(ctx, stdout, c, harness, choice); err != nil {
+	c, relay, err := chooseRelay(ctx, stdout, c, harness, choice)
+	if err != nil {
 		return err
 	}
 	// No timeout: the harness's tooling may take a while.
@@ -121,7 +125,10 @@ func runSetup(ctx context.Context, stdout io.Writer, v values) error {
 			return err
 		}
 	}
-	return nil
+	if relay == config.NoRelay {
+		return nil
+	}
+	return nameOwner(ctx, stdout, c)
 }
 
 // describe names a setup to the user, such as "shit@shit, user scope".
@@ -153,67 +160,68 @@ func refreshed(r api.RefreshedSetup, version string) string {
 
 // chooseRelay saves the relay choice in the daemon's config when it needs saving, and restarts the default
 // daemon so it uses it: the choice given with --relay, else the owner's answer when the config has no relay
-// key. Without a terminal to ask on, it changes nothing and tells the agent running setup what to do.
-func chooseRelay(ctx context.Context, stdout io.Writer, c *api.ClientWithResponses, harness, choice string) (*api.ClientWithResponses, error) {
+// key. Without a terminal to ask on, it changes nothing and tells the agent running setup what to do. It
+// returns the client of the daemon that runs then, and the relay key its config has.
+func chooseRelay(ctx context.Context, stdout io.Writer, c *api.ClientWithResponses, harness, choice string) (*api.ClientWithResponses, string, error) {
 	res, err := c.GetConfigWithResponse(ctx)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if res.JSON200 == nil {
-		return nil, fmt.Errorf("config: %s", res.Status())
+		return nil, "", fmt.Errorf("config: %s", res.Status())
 	}
 	cfg := res.JSON200
+	running := config.NoRelay
+	if cfg.Relay != nil {
+		running = cfg.Relay.Url
+	}
 	if choice == "" {
 		if cfg.RelaySet {
-			return c, nil
+			return c, running, nil
 		}
 		in, ok := terminal()
 		if !ok {
-			return nil, fmt.Errorf(`the relay isn't chosen yet and there is no terminal to ask on, so nothing changed.
+			return nil, "", fmt.Errorf(`the relay isn't chosen yet and there is no terminal to ask on, so nothing changed.
 Explain this choice to the user:
 %s
 Recommend the hosted relay, the default, then run `+"`%[3]s setup --relay hosted %[2]s` or `%[3]s setup --relay none %[2]s`", relayChoice, harness, cmdline.Self())
 		}
 		if choice, err = askRelay(stdout, in); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 	}
 	want := relayValue(choice)
-	running := config.NoRelay
-	if cfg.Relay != nil {
-		running = cfg.Relay.Url
-	}
 	if cfg.RelaySet && running == want {
-		return c, nil
+		return c, want, nil
 	}
 	put, err := c.SetRelayWithResponse(ctx, api.SetRelayRequest{Relay: want})
 	switch {
 	case err != nil:
-		return nil, err
+		return nil, "", err
 	case put.JSON422 != nil:
-		return nil, fmt.Errorf("setup: %s", put.JSON422.Message)
+		return nil, "", fmt.Errorf("setup: %s", put.JSON422.Message)
 	case put.JSON200 == nil:
-		return nil, fmt.Errorf("setup: %s %s", put.Status(), put.Body)
+		return nil, "", fmt.Errorf("setup: %s %s", put.Status(), put.Body)
 	}
 	if _, err := fmt.Fprintf(stdout, "Saved relay = %q in %s.\n", want, put.JSON200.File); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if running == want {
-		return c, nil
+		return c, want, nil
 	}
 	sock, other := daemonSocket()
 	if other {
 		_, err := fmt.Fprintf(stdout, "The daemon at %s (SHIT_DAEMON) uses it from its next start: `%s daemon run --config <file>`.\n", sock, cmdline.Quote(cmdline.Executable()))
-		return c, err
+		return c, want, err
 	}
 	if _, err := daemonclient.Stop(ctx, sock); err != nil {
-		return nil, fmt.Errorf("restarting the daemon: %w", err)
+		return nil, "", fmt.Errorf("restarting the daemon: %w", err)
 	}
 	if c, err = connect(ctx); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	_, err = fmt.Fprintln(stdout, "Restarted the daemon to use it.")
-	return c, err
+	return c, want, err
 }
 
 // askRelay asks the owner on their terminal which transport to use: Enter picks the hosted relay.

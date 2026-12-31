@@ -294,10 +294,93 @@ describe('threads', () => {
     heights(() => 112);
     act(() => resized.forEach((r) => r()));
 
-    // A card holding a reply being written stays one when another thread opens.
+    // A card holding a reply being written stays one when another thread opens, and those that fit around both.
     typeInBox(within(d).getByRole('textbox', { name: 'Reply' }), 'Hm');
     act(() => within(column).getAllByRole('button', { name: 'Thread, waiting for the agent' })[1].click());
-    expect(shown()).toEqual(['circle at 264px', 'Thread on “B”', 'circle at 444px', 'Thread on “D”', 'circle at 624px']);
+    expect(shown()).toEqual(['Thread on “A”', 'Thread on “B”', 'circle at 444px', 'Thread on “D”', 'circle at 624px']);
+  });
+
+  describe('in a crowded column, as the owner scrolls', () => {
+    // Twenty, on a line every 60px from 60 down, the last two on one, in a window 768 tall. jsdom lays nothing out: every
+    // box of the column is 120 tall, and the doc's area is where the page is scrolled to.
+    const ids = Array.from({ length: 20 }, (_, i) => BigInt(i + 1));
+    const quote = (id: bigint) => `Q${id}`;
+    const key = (id: bigint) => `.threads-column article[data-thread="t${id}"]`;
+    const card = (id: bigint) => document.querySelector<HTMLElement>(key(id))!;
+    const isCard = (id: bigint) => !card(id).closest('.folded');
+    const circle = (id: bigint) => document.querySelector<HTMLElement>(`.circle-preview[data-threads~="t${id}"] .marker`);
+    const crowded = async () => {
+      const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(120);
+      let y = 0;
+      Object.defineProperty(window, 'scrollY', { get: () => y, configurable: true });
+      onTestFinished(() => {
+        height.mockRestore();
+        delete (window as { scrollY?: unknown }).scrollY;
+      });
+      const { review } = liveScreen(ids.map((id) => threadMessage(id, [commentMessage(id * 10n, Author.OWNER, 'Why?', true, id)], PlacementState.UNCHANGED, quote(id))));
+      document.querySelector('.doc-area')!.getBoundingClientRect = () => new DOMRect(0, -y, 100, 4000);
+      const top = (id: bigint) => 60 * Number(id === 20n ? 19n : id);
+      fromFrame({ kind: 'positions', seq: 1, positions: ids.map((id) => ({ id: `t${id}`, rects: [{ top: top(id), left: 0, width: 100, height: 16 }] })) });
+      await settled();
+      const scrollTo = async (to: number) => {
+        act(() => {
+          y = to;
+          window.dispatchEvent(new Event('scroll'));
+        });
+        await settled();
+      };
+      const commented = (id: bigint) => act(() => review.event({ kind: 'commentAdded', comment: commentOf(commentMessage(900n + id, Author.OWNER, 'And?', true, id)) }));
+      return { review, scrollTo, commented };
+    };
+
+    it('the cards ahead of them come back and those behind collapse, but the one that holds the focus, until the column is laid out again', async () => {
+      const { scrollTo, commented } = await crowded();
+      expect([isCard(8n), isCard(17n)]).toEqual([true, false]);
+      act(() => card(8n).click());
+      fromFrame({ kind: 'escape' });
+      await settled();
+      expect(card(8n)).toHaveFocus();
+
+      await scrollTo(700);
+      expect([isCard(3n), isCard(8n), isCard(17n)]).toEqual([false, true, true]);
+      expect(card(8n)).toHaveFocus();
+      commented(12n);
+      expect(isCard(8n)).toBe(false);
+    });
+
+    it('a circle that holds the focus as its cards come back passes it to the first', async () => {
+      const { scrollTo } = await crowded();
+      act(() => circle(17n)!.focus());
+      await scrollTo(700);
+      expect(circle(17n)).toBeNull();
+      expect(card(17n)).toHaveFocus();
+    });
+
+    it('takes no focus back from where the owner put it since', async () => {
+      const { scrollTo, commented } = await crowded();
+      act(() => card(8n).click());
+      fromFrame({ kind: 'escape' });
+      await settled();
+      act(() => card(8n).blur());
+      await scrollTo(700);
+      expect(isCard(8n)).toBe(false);
+      commented(12n);
+      await settled();
+      expect(document.body).toHaveFocus();
+    });
+
+    it('an exploded circle’s cards stay out, and a resolved thread stays beside the doc, until the column is laid out again', async () => {
+      const { review, scrollTo, commented } = await crowded();
+      act(() => circle(19n)!.click());
+      expect([isCard(19n), isCard(20n)]).toEqual([true, true]);
+      await resolvedNow(review, threadMessage(2n, []));
+      await scrollTo(400);
+      expect(circle(19n)).toBeNull();
+      expect(card(2n)).toBeInTheDocument();
+      commented(12n);
+      expect(circle(19n)).not.toBeNull();
+      expect(card(2n)).not.toBeInTheDocument();
+    });
   });
 
   describe('resolved', () => {

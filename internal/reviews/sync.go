@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
 	"slices"
 
 	"google.golang.org/protobuf/proto"
@@ -31,7 +32,8 @@ func (s *Service) change(ctx context.Context, fn func(ctx context.Context, st *s
 }
 
 // emit adds payload as the review's next event, stored as stored (payload when nil), and sends it to
-// the devices subscribed to the review once the store transaction ctx carries commits.
+// the devices subscribed to the review, and what a guest gets of it to the guests following it, once the store
+// transaction ctx carries commits.
 func (s *Service) emit(ctx context.Context, st *store.Store, handle string, payload, stored proto.Message) error {
 	if stored == nil {
 		stored = payload
@@ -49,12 +51,16 @@ func (s *Service) emit(ctx context.Context, st *store.Store, handle string, payl
 		return err
 	}
 	st.OnCommit(ctx, func() { s.notify(handle) })
-	return s.bus.Emit(ctx, appapi.Review(handle), uint64(rev), payload)
+	if err := s.bus.Emit(ctx, appapi.Review(handle), uint64(rev), payload); err != nil {
+		return err
+	}
+	return s.emitToGuests(ctx, st, handle, uint64(rev), payload)
 }
 
 // Activity is what the owner hears about while the review is on no screen: the agent's reply in a
 // thread, a thread the agent opened, or a new version of the doc read from its file, whoever wrote it;
-// not one the owner's edit made.
+// not one the owner's edit made. Someone asking to join is
+// one too, since they wait for the owner.
 type Activity struct {
 	Handle string
 	// Thread is the thread the agent replied in or opened, and Text its comment; both are zero for the
@@ -63,6 +69,8 @@ type Activity struct {
 	Text   string
 	// Opened says the agent opened Thread with Text.
 	Opened bool
+	// Asked says someone started waiting for the owner to let them in; Thread and Text are zero.
+	Asked bool
 }
 
 // OnActivity has fn called with each Activity once the change it comes from commits. fn runs in the
@@ -358,6 +366,10 @@ func (s *Service) deleteReview(ctx context.Context, handle string, check func(co
 				return err
 			}
 		}
+		// A registry that isn't open has no connection to close, and the share goes with the review.
+		if _, err := s.bus.EndShare(ctx, handle); err != nil && !errors.Is(err, connections.ErrNotOpen) {
+			return err
+		}
 		if err := st.DeleteReview(ctx, handle); err != nil {
 			return err
 		}
@@ -372,9 +384,11 @@ func (s *Service) deleteReview(ctx context.Context, handle string, check func(co
 	return nil
 }
 
-// ReviewsDeleted emits ReviewDeleted for reviews the store's sweeps deleted (store.WithReviewsDeleted).
+// ReviewsDeleted emits ReviewDeleted for reviews the store's sweeps deleted (store.WithReviewsDeleted), and
+// closes the connections of the guests they had.
 func (s *Service) ReviewsDeleted(deleted []store.DeletedReview) {
 	for _, d := range deleted {
+		s.bus.CloseGuests(d.Guests)
 		if err := s.bus.Emit(context.Background(), appapi.Review(d.Handle), uint64(d.Revision+1), &appv1.ReviewDeleted{}); err != nil {
 			slog.Error("emitting ReviewDeleted", "err", err)
 		}
@@ -382,16 +396,21 @@ func (s *Service) ReviewsDeleted(deleted []store.DeletedReview) {
 	}
 }
 
-// forget ends what follows a deleted review: its watch, its devices' subscriptions, the agent's waits
-// and its access requests.
+// forget ends what follows a deleted review: its watch, its devices' and guests' subscriptions, the agent's
+// waits and its access requests.
 func (s *Service) forget(handle string) {
 	s.endWatch(handle)
 	s.notify(handle)
 	s.forgetAccess(handle)
 	s.mu.Lock()
-	subs := s.devices[handle]
+	subs, guests := s.devices[handle], s.guests[handle]
 	delete(s.devices, handle)
+	delete(s.guests, handle)
 	s.mu.Unlock()
+	for c, gs := range guests {
+		close(gs.stop)
+		s.bus.UnsubscribeGuest(c, handle, gs.guest)
+	}
 	for c, ds := range subs {
 		close(ds.stop)
 		if err := s.bus.Unsubscribe(c, appapi.Review(handle)); err != nil {
@@ -497,34 +516,42 @@ func (s *Service) subscribe(ctx context.Context, c *connections.Conn, r store.Re
 	notify := s.becameShown(r.Handle, was)
 	s.mu.Unlock()
 	notify()
-	go s.hold(c, r.Handle, ds)
+	go s.hold(c.Done(), ds.watch, ds.stop, func() {
+		if s.devices[r.Handle][c] == ds {
+			drop(s.devices, r.Handle, c)
+		}
+	})
 	return nil
 }
 
-// hold keeps ds's watch until the connection ends or ds stops.
-func (s *Service) hold(c *connections.Conn, handle string, ds *deviceSub) {
-	events := ds.watch.Events()
-	for done := false; !done; {
+// hold keeps the watch of a connection that follows a review until the connection is done or stop closes. It
+// then runs forget, which drops the subscription if it is still the connection's, with s.mu held.
+func (s *Service) hold(done <-chan struct{}, watch *Subscription, stop <-chan struct{}, forget func()) {
+	events := watch.Events()
+	for held := true; held; {
 		select {
 		case _, ok := <-events:
 			if !ok {
 				// The service stopped or the review is gone; the connection still gets its events.
 				events = nil
 			}
-		case <-c.Done():
-			done = true
-		case <-ds.stop:
-			done = true
+		case <-done:
+			held = false
+		case <-stop:
+			held = false
 		}
 	}
-	ds.watch.Close()
+	watch.Close()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.devices[handle][c] == ds {
-		delete(s.devices[handle], c)
-		if len(s.devices[handle]) == 0 {
-			delete(s.devices, handle)
-		}
+	forget()
+}
+
+// drop removes c's subscription to the review from subs, whose lock is held.
+func drop[C comparable, S any](subs map[string]map[C]S, handle string, c C) {
+	delete(subs[handle], c)
+	if len(subs[handle]) == 0 {
+		delete(subs, handle)
 	}
 }
 
@@ -532,12 +559,7 @@ func (s *Service) hold(c *connections.Conn, handle string, ds *deviceSub) {
 func (s *Service) unsubscribe(c *connections.Conn, handle string) error {
 	s.mu.Lock()
 	ds, ok := s.devices[handle][c]
-	if ok {
-		delete(s.devices[handle], c)
-		if len(s.devices[handle]) == 0 {
-			delete(s.devices, handle)
-		}
-	}
+	drop(s.devices, handle, c)
 	s.mu.Unlock()
 	if ok {
 		close(ds.stop)
@@ -551,23 +573,16 @@ func (s *Service) state(ctx context.Context, handle string, since *uint64) (*app
 	var res *appv1.SubscribeReviewResponse
 	// One transaction, so the state and its revision match.
 	err := st.Tx(ctx, func(ctx context.Context) error {
-		if since != nil && int64(*since) >= 0 {
-			evs, ok, err := st.ReviewEventsSince(ctx, handle, int64(*since))
-			if err != nil {
-				return err
-			}
-			if ok {
-				events, err := s.fold(ctx, st, handle, evs)
-				if err != nil {
-					return err
-				}
-				res = &appv1.SubscribeReviewResponse{State: &appv1.SubscribeReviewResponse_Events{Events: &appv1.ReviewEvents{
-					Revision:       *since + uint64(len(evs)),
-					Events:         events,
-					AccessRequests: accessMessages(s.WaitingAccess(handle)),
-				}}}
-				return nil
-			}
+		missed, err := s.missed(ctx, st, handle, since)
+		if err != nil {
+			return err
+		}
+		if missed != nil {
+			missed.AccessRequests = accessMessages(s.WaitingAccess(handle))
+			missed.TakesShares = s.sharing != nil
+			missed.Sharing, err = s.sharingNow(ctx, st, handle)
+			res = &appv1.SubscribeReviewResponse{State: &appv1.SubscribeReviewResponse_Events{Events: missed}}
+			return err
 		}
 		snap, err := s.snapshot(ctx, st, handle)
 		res = &appv1.SubscribeReviewResponse{State: &appv1.SubscribeReviewResponse_Snapshot{Snapshot: snap}}
@@ -576,47 +591,102 @@ func (s *Service) state(ctx context.Context, handle string, since *uint64) (*app
 	return res, err
 }
 
+// missed is the review's events after revision since, folded, and its revision after them; nil without since, or
+// when they aren't all kept.
+func (s *Service) missed(ctx context.Context, st *store.Store, handle string, since *uint64) (*appv1.ReviewEvents, error) {
+	if since == nil || int64(*since) < 0 {
+		return nil, nil
+	}
+	evs, ok, err := st.ReviewEventsSince(ctx, handle, int64(*since))
+	if err != nil || !ok {
+		return nil, err
+	}
+	events, err := s.fold(ctx, st, handle, evs)
+	if err != nil {
+		return nil, err
+	}
+	return &appv1.ReviewEvents{Revision: *since + uint64(len(evs)), Events: events}, nil
+}
+
+// OwnerNameChanged tells the devices and guests of every review the owner's name as it is now. Only a review
+// with some gets the event: any other device gets the name with the state it subscribes for, which is read after
+// it counts as the review's.
+func (s *Service) OwnerNameChanged(ctx context.Context) error {
+	s.mu.Lock()
+	handles := slices.Collect(maps.Keys(s.devices))
+	for handle := range s.guests {
+		if s.devices[handle] == nil {
+			handles = append(handles, handle)
+		}
+	}
+	s.mu.Unlock()
+	var errs []error
+	for _, handle := range handles {
+		err := s.change(ctx, func(ctx context.Context, st *store.Store) error {
+			// Read in the transaction, so the last event of two changes has the last name.
+			return s.emit(ctx, st, handle, &appv1.OwnerNameChanged{Name: s.ownerName()}, nil)
+		})
+		// A review deleted meanwhile has no devices to tell.
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 func (s *Service) snapshot(ctx context.Context, st *store.Store, handle string) (*appv1.ReviewSnapshot, error) {
 	r, err := st.Review(ctx, handle)
 	if err != nil {
 		return nil, err
 	}
-	snap := &appv1.ReviewSnapshot{
-		Revision:       uint64(r.Revision),
-		DocPath:        ShownDoc(r),
-		Listening:      r.Listening,
-		Ended:          r.Ended(),
-		AgentWarning:   r.AgentWarning,
-		AgentName:      r.AgentName,
-		Bounds:         s.bounds.message(),
-		StaysOpen:      true,
-		TakesEdits:     true,
-		AccessRequests: accessMessages(s.WaitingAccess(handle)),
+	snap, err := s.docSnapshot(ctx, st, r, st.Threads)
+	if err != nil {
+		return nil, err
 	}
-	if r.DocUnavailable != "" {
-		snap.Unavailable = &appv1.DocUnavailable{Reason: r.DocUnavailable}
+	snap.AccessRequests = accessMessages(s.WaitingAccess(handle))
+	snap.TakesShares = s.sharing != nil
+	if snap.Sharing, err = s.sharingNow(ctx, st, handle); err != nil {
+		return nil, err
 	}
 	if snap.UnreadEdits, err = unreadEditsMessage(ctx, st, handle); err != nil {
 		return nil, err
 	}
-	ths, err := threads(ctx, st, handle, store.SharedDoc)
+	snap.Files, err = s.otherFiles(ctx, st, handle)
+	return snap, err
+}
+
+// docSnapshot is the part of r's snapshot about the review itself and its shared doc, whose threads it reads
+// with list: all that a guest's is made from.
+func (s *Service) docSnapshot(ctx context.Context, st *store.Store, r store.Review, list listThreads) (*appv1.ReviewSnapshot, error) {
+	snap := &appv1.ReviewSnapshot{
+		Revision:     uint64(r.Revision),
+		DocPath:      ShownDoc(r),
+		Listening:    r.Listening,
+		Ended:        r.Ended(),
+		AgentWarning: r.AgentWarning,
+		AgentName:    r.AgentName,
+		Bounds:       s.bounds.message(),
+		StaysOpen:    true,
+		TakesEdits:   true,
+	}
+	if r.DocUnavailable != "" {
+		snap.Unavailable = &appv1.DocUnavailable{Reason: r.DocUnavailable}
+	}
+	ths, err := threadsBy(ctx, st, r.Handle, store.SharedDoc, list)
 	if err != nil {
 		return nil, err
 	}
 	for _, th := range ths {
 		snap.Threads = append(snap.Threads, threadMessage(th))
 	}
-	if snap.Files, err = s.otherFiles(ctx, st, handle); err != nil {
-		return nil, err
-	}
-	v, err := st.LatestDocVersion(ctx, handle, store.SharedDoc)
+	v, err := st.LatestDocVersion(ctx, r.Handle, store.SharedDoc)
 	if errors.Is(err, store.ErrNotFound) {
 		return snap, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	snap.Doc, err = s.docVersion(ctx, st, handle, store.SharedDoc, v)
+	snap.Doc, err = s.docVersion(ctx, st, r.Handle, store.SharedDoc, v)
 	return snap, err
 }
 

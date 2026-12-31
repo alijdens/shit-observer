@@ -4,7 +4,7 @@ import type { OfflineCause } from './api/connection';
 
 // Each offline cause's words: the title with nothing cached, the short line, what to check, and what the
 // page waits for.
-export const OFFLINE: Record<OfflineCause, { title: string; line: ReactNode; check: ReactNode; back: ReactNode }> = {
+export const OFFLINE = {
   'device-offline': {
     title: 'No connection',
     line: 'This device is offline.',
@@ -36,4 +36,4 @@ export const OFFLINE: Record<OfflineCause, { title: string; line: ReactNode; che
       </>
     ),
   },
-};
+} satisfies Record<OfflineCause, { title: string; line: ReactNode; check: ReactNode; back: ReactNode }>;

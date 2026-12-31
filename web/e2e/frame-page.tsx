@@ -41,6 +41,8 @@ const reported = {
   // Each report of what is under the mouse and has the focus, and the offset of each edit shortcut.
   hovers: [] as DocHover[],
   editKeys: [] as number[],
+  // Each report of the mouse on the doc: the highlight it points at, null for none, or 'left' as it leaves.
+  pointed: [] as (string | null)[],
 };
 
 // The page's editor, which owns whether a block is being edited, as the review's page drives it: the frame
@@ -67,7 +69,10 @@ function dispatch(event: EditorEvent) {
 const fieldProps: Partial<DocFrameProps> = {
   onEditDraft: (text) => {
     reported.drafts.push(text);
+    const before = shown.edit;
     dispatch({ type: 'type', text });
+    // Typing in a conflict's field merges by hand: the conflict stays, as on the review's page.
+    if (before?.conflict) shown = { ...shown, edit: { ...before, draft: text } };
     root.render(<DocFrame {...shown} />);
   },
   onEditSave: (text) => {
@@ -102,6 +107,7 @@ const fieldProps: Partial<DocFrameProps> = {
   },
   onHover: (hover) => reported.hovers.push(hover),
   onEditKey: (offset) => reported.editKeys.push(offset),
+  onPointed: (over, at) => reported.pointed.push(at?.id ?? (over ? null : 'left')),
 };
 
 let firstBlocks!: () => void;
@@ -253,6 +259,11 @@ const docFrame = {
   // Asks the frame to pulse the highlight's strokes, or to light up a linked passage.
   pulse(id: string) {
     shown = { ...shown, pulse: { id } };
+    root.render(<DocFrame {...shown} />);
+  },
+  // Has the frame outline the highlight in ink, or none.
+  outline(id?: string) {
+    shown = { ...shown, outline: id };
     root.render(<DocFrame {...shown} />);
   },
   // Tells the frame what the viewer offers on the failed blocks.

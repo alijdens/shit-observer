@@ -6,7 +6,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { exportPublicKey, generateECDHKey, instanceId, pinnedInstance } from './channel/keys';
+import { exportPublicKey, generateECDHKey, guestOf, instanceId, keepGuestOf, pinnedInstance } from './channel/keys';
 import { pairingFragment } from './channel/pairing';
 import { PROTOCOL_VERSION, TransportClosedError, type Session, type Transport } from './channel/session';
 import { pipe, relayLimited, relayOffline, respond, toHex, type PipeEnd } from './channel/testing';
@@ -454,6 +454,18 @@ describe('the pair page', () => {
     link.instanceEnd.close();
     const id = await instanceId(link.instanceKey);
     expect(await screen.findByRole('link', { name: 'open the doc' })).toHaveAttribute('href', `/i/${id}/r/PUBQAFNG`);
+  });
+
+  it('makes a guest of the instance the owner’s browser on approval, and only then', async () => {
+    const link = await openLink();
+    const id = await instanceId(link.instanceKey);
+    await keepGuestOf(link.instanceKey);
+    const { session } = await link.answer();
+    await screen.findByRole('button', { name: /^Copy code / });
+    expect(await guestOf(id)).toBeDefined();
+    await tell(session, PairingApprovedSchema);
+    await screen.findByRole('heading', { name: 'Paired' });
+    expect(await guestOf(id)).toBeUndefined();
   });
 
   it('moves the same link to the instance’s line when it speaks another', async () => {

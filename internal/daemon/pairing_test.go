@@ -191,8 +191,11 @@ func TestPairApproveListRevoke(t *testing.T) {
 	}
 
 	revoked, err := d.api.RevokeDeviceWithResponse(ctx, id)
-	if err != nil || revoked.JSON200 == nil || revoked.JSON200.Id != id {
+	if err != nil || revoked.JSON200 == nil || len(revoked.JSON200.Devices) != 1 || revoked.JSON200.Devices[0].Id != id {
 		t.Fatalf("RevokeDevice = %v, %v; want 200 with the browser", revoked, err)
+	}
+	if revoked.JSON200.StoppedShares != 0 || revoked.JSON200.ForgottenGuests != 0 {
+		t.Errorf("RevokeDevice = %+v, want no sharing ended", *revoked.JSON200)
 	}
 	if _, err := ch.Receive(ctx); err == nil || ctx.Err() != nil {
 		t.Errorf("receiving on the revoked browser's channel = %v, want it closed", err)
@@ -245,10 +248,19 @@ func TestRevokeAllDevices(t *testing.T) {
 	ctx := context.Background()
 	channeltest.Pair(t, d.st)
 	channeltest.Pair(t, d.st)
+	for range 2 {
+		channeltest.Guest(t, d.st, channeltest.Review(t, d.st))
+	}
+	if _, err := d.st.LetInAlways(ctx, channeltest.NewBrowser(t).Key(), "Ana"); err != nil {
+		t.Fatal(err)
+	}
 
 	res, err := d.api.RevokeAllDevicesWithResponse(ctx)
 	if err != nil || res.JSON200 == nil || len(res.JSON200.Devices) != 2 {
 		t.Fatalf("RevokeAllDevices = %v, %v; want the 2 browsers", res, err)
+	}
+	if res.JSON200.StoppedShares != 2 || res.JSON200.ForgottenGuests != 1 {
+		t.Errorf("RevokeAllDevices = %+v, want 2 shares stopped and 1 guest forgotten", *res.JSON200)
 	}
 	if bs, err := d.st.PairedBrowsers(ctx); err != nil || len(bs) != 0 {
 		t.Errorf("paired browsers = %+v, %v; want none", bs, err)

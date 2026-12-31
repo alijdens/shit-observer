@@ -13,12 +13,13 @@ import "shit/app/v1/open_file.proto";
 import "shit/app/v1/push.proto";
 import "shit/app/v1/review.proto";
 import "shit/app/v1/settings.proto";
+import "shit/app/v1/share.proto";
 import "shit/app/v1/thread.proto";
 
 // A query is marked NO_SIDE_EFFECTS: it is sent as it is, never from the outbox, though it may change what
-// the instance holds for the connection or the device (a subscription, a push endpoint) or its settings. A
-// method without the mark is a command, sent as a delivery. Each method is documented with its request
-// message.
+// the instance holds for the connection or the device (a subscription, a push endpoint), its settings or a
+// review's sharing. A method without the mark is a command, sent as a delivery. Each method is documented
+// with its request message.
 service AppService {
   rpc SubscribeReview(SubscribeReviewRequest) returns (SubscribeReviewResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
@@ -68,4 +69,28 @@ service AppService {
   rpc ReopenThread(ReopenThreadRequest) returns (ReopenThreadResponse);
   rpc EditDoc(EditDocRequest) returns (EditDocResponse);
   rpc TellAgent(TellAgentRequest) returns (TellAgentResponse);
+  rpc ShareReview(ShareReviewRequest) returns (ShareReviewResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc StopSharing(StopSharingRequest) returns (StopSharingResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetShare(GetShareRequest) returns (GetShareResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc AnswerGuest(AnswerGuestRequest) returns (AnswerGuestResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc RemoveGuest(RemoveGuestRequest) returns (RemoveGuestResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc SendGuestComments(SendGuestCommentsRequest) returns (SendGuestCommentsResponse);
+}
+
+// The methods only a guest has, apart from the owner's so that
+// the owner's router holds none of them. A guest also has the few of AppService its own router lists.
+service GuestService {
+  rpc GetDocImage(GetDocImageRequest) returns (GetDocImageResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
 }

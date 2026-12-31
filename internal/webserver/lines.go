@@ -28,8 +28,8 @@ func LinePath(line uint32) string {
 var underLine = regexp.MustCompile(`^/v/([1-9][0-9]*)(/.*)?$`)
 
 // The paths of the app's pages below its line's path, as its router has them (web/src/appPages.ts): the
-// home page, the pair page and a review.
-var pagePath = regexp.MustCompile(`^/(?:(?:pair|i/[^/]+/r/[^/]+)/?)?$`)
+// home page, the pair page, the page a share link opens and a review.
+var pagePath = regexp.MustCompile(`^/(?:(?:pair|join|i/[^/]+/r/[^/]+)/?)?$`)
 
 // apps serves the app of each line it has under the line's path, the root's own files of the latest
 // line's build (its manifest, icons and service worker), and redirects a page's path without a line to

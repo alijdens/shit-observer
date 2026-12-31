@@ -28,12 +28,15 @@ import (
 // The agent's replies and changes to the doc reach the owner's browsers as notifications while the
 // review is on none of their screens: one per thread, one for the doc and one for the threads the agent
 // opens together, each sent once the agent has been quiet on it for a while and replacing the one before
-// it.
+// it. So does someone asking to join, one per review, which
+// whoever holds the share link sets off, so it is also kept rare.
 
 const (
 	// Quiet is how long a thread or the doc goes without activity before its notification is sent, so a
 	// burst of replies is one notification, carrying the latest.
 	Quiet = 5 * time.Second
+	// AsksEvery is the least time between two notifications that people ask to join a review.
+	AsksEvery = 10 * time.Minute
 	// ttl is how long, in seconds, a push service keeps a notification for a browser that's offline;
 	// after a day the owner finds the reply in the review.
 	ttl = 24 * 60 * 60
@@ -41,7 +44,7 @@ const (
 	quoteStart = 40
 )
 
-// Reviews is where the agent's activity comes from, and which reviews a connection shows.
+// Reviews is where the activity comes from, and which reviews a connection shows.
 type Reviews interface {
 	Shown(handle string) bool
 	OnShown(fn func(handle string))
@@ -54,7 +57,7 @@ type Relay interface {
 	OnPushGone(f func(endpoint string))
 }
 
-// Notifier sends the notifications of the agent's activity through the relay.
+// Notifier sends the notifications of the reviews' activity through the relay.
 type Notifier struct {
 	reviews  Reviews
 	relay    Relay
@@ -67,14 +70,18 @@ type Notifier struct {
 	mu      sync.Mutex
 	stopped bool
 	pending map[subject]*pending
+	// asksSent is when each review's last notification that people ask to join was sent.
+	asksSent map[string]time.Time
 }
 
 // subject is what a notification is about: a review's thread, its doc for thread 0, or the threads the
-// agent opened on it when opened is set, which come as one.
+// agent opened on it when opened is set, which come as one,
+// or the people who ask to join it when asks is set.
 type subject struct {
 	handle string
 	thread int64
 	opened bool
+	asks   bool
 }
 
 // pending is a notification waiting for the agent to be quiet: text is the agent's latest reply, or the
@@ -89,7 +96,7 @@ type pending struct {
 // subscriptions in st, a store read when called, as from the instance whose id instance returns. It
 // drops the subscriptions rl says are gone, so it is called before the relay client starts.
 func NewNotifier(rv Reviews, rl Relay, st func() *store.Store, instance func() string) *Notifier {
-	n := &Notifier{reviews: rv, relay: rl, st: st, instance: instance, pending: map[subject]*pending{}}
+	n := &Notifier{reviews: rv, relay: rl, st: st, instance: instance, pending: map[subject]*pending{}, asksSent: map[string]time.Time{}}
 	rv.OnActivity(n.activity)
 	rv.OnShown(n.shown)
 	rl.OnPushGone(n.gone)
@@ -126,6 +133,10 @@ func (n *Notifier) activity(a reviews.Activity) {
 	if n.stopped || n.reviews.Shown(a.Handle) {
 		return
 	}
+	if a.Asked {
+		n.asked(a.Handle)
+		return
+	}
 	k := subject{handle: a.Handle, thread: a.Thread}
 	if a.Opened {
 		k = subject{handle: a.Handle, opened: true}
@@ -141,6 +152,18 @@ func (n *Notifier) activity(a reviews.Activity) {
 		p.threads = append(p.threads, a.Thread)
 	}
 	p.timer = time.AfterFunc(Quiet, func() { n.due(k, p) })
+	n.pending[k] = p
+}
+
+// asked starts the notification that people ask to join the review, with n.mu held. One already pending
+// stays when it was, so that asking again and again doesn't put it off.
+func (n *Notifier) asked(handle string) {
+	k := subject{handle: handle, asks: true}
+	if n.pending[k] != nil {
+		return
+	}
+	p := &pending{}
+	p.timer = time.AfterFunc(max(Quiet, time.Until(n.asksSent[handle].Add(AsksEvery))), func() { n.due(k, p) })
 	n.pending[k] = p
 }
 
@@ -165,18 +188,33 @@ func (n *Notifier) due(k subject, p *pending) {
 		return
 	}
 	delete(n.pending, k)
+	if k.asks {
+		// Before it is sent, so that someone who asks meanwhile waits for the next.
+		n.asksSent[k.handle] = time.Now()
+	}
 	n.sending.Add(1)
 	n.mu.Unlock()
 	defer n.sending.Done()
-	if err := n.send(context.Background(), k, p); err != nil {
+	ctx := context.Background()
+	note, err := n.note(ctx, k, p)
+	taken := false
+	if note != nil {
+		taken, err = n.send(ctx, note)
+	}
+	if k.asks && !taken {
+		n.mu.Lock()
+		delete(n.asksSent, k.handle)
+		n.mu.Unlock()
+	}
+	if err != nil {
 		slog.Warn("notification not sent", "err", err)
 	}
 }
 
-// send sends p, the notification about k, to every subscription. One the relay can't take now is
-// dropped, not kept for later. A thread the agent opened alone is notified as a reply in it would be, so
-// a reply after it replaces it; several are one notification that opens the first.
-func (n *Notifier) send(ctx context.Context, k subject, p *pending) error {
+// note is p, the notification about k, or nil when there is nothing to say any more. A thread the agent
+// opened alone is notified as a reply in it would be, so a reply after it replaces it; several are one
+// notification that opens the first.
+func (n *Notifier) note(ctx context.Context, k subject, p *pending) (*notification, error) {
 	text := p.text
 	if k.opened {
 		k.thread = p.threads[0]
@@ -185,26 +223,34 @@ func (n *Notifier) send(ctx context.Context, k subject, p *pending) error {
 	r, err := st.Review(ctx, k.handle)
 	if errors.Is(err, store.ErrNotFound) {
 		// Deleted since: there's nothing to open.
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	name := filepath.Base(r.DocPath)
-	note := notification{
+	note := &notification{
 		Instance: n.instance(),
 		Review:   k.handle,
 		Title:    name,
 		Body:     name + " was updated",
 		Tag:      k.handle + "/doc",
 	}
+	if k.asks {
+		// Who waits now, not who asked: they may have been answered, or have changed their name.
+		body, err := asking(ctx, st, k.handle)
+		if err != nil || body == "" {
+			return nil, err
+		}
+		note.Asks, note.Body, note.Tag = true, body, k.handle+"/asks"
+	}
 	if k.thread != 0 {
 		th, err := st.Thread(ctx, k.handle, k.thread)
 		if errors.Is(err, store.ErrNotFound) {
-			return nil
+			return nil, nil
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 		note.Thread = strconv.FormatInt(k.thread, 10)
 		note.Title = name + ` · "` + start(th.Anchor.Quote) + `"`
@@ -217,26 +263,55 @@ func (n *Notifier) send(ctx context.Context, k subject, p *pending) error {
 			note.Tag = k.handle + "/opened"
 		}
 	}
+	return note, nil
+}
+
+// asking says who waits for the owner to let them into the review, "" when nobody does. A guest's name is
+// all it holds of theirs, never the code, which proves to the owner who they are.
+func asking(ctx context.Context, st *store.Store, handle string) (string, error) {
+	guests, err := st.Guests(ctx, handle)
+	if err != nil {
+		return "", err
+	}
+	var names []string
+	for _, g := range guests {
+		if g.Standing == store.GuestWaiting {
+			names = append(names, g.Name)
+		}
+	}
+	switch len(names) {
+	case 0:
+		return "", nil
+	case 1:
+		return names[0] + " wants to join", nil
+	}
+	return fmt.Sprintf("%d people want to join", len(names)), nil
+}
+
+// send sends note to every subscription. One the relay can't take now is dropped, not kept for later;
+// taken is whether it took any.
+func (n *Notifier) send(ctx context.Context, note *notification) (taken bool, err error) {
 	payload, err := note.encode()
 	if err != nil {
-		return err
+		return false, err
 	}
+	st := n.st()
 	instance, err := st.InstanceKey(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	topic, err := pushTopic(instance, note.Tag)
 	if err != nil {
-		return err
+		return false, err
 	}
 	subs, err := st.PushSubscriptions(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for _, sub := range subs {
 		body, err := Encrypt(sub.P256DH, sub.Auth, payload)
 		if err != nil {
-			return err
+			return taken, err
 		}
 		err = n.relay.Push(&relayv1.Push{
 			Endpoint: sub.Endpoint,
@@ -246,13 +321,14 @@ func (n *Notifier) send(ctx context.Context, k subject, p *pending) error {
 			Urgency:  relayv1.Push_URGENCY_NORMAL,
 		})
 		if errors.Is(err, relay.ErrNoPush) {
-			return nil
+			return taken, nil
 		}
 		if err != nil {
-			return err
+			return taken, err
 		}
+		taken = true
 	}
-	return nil
+	return taken, nil
 }
 
 // gone drops the subscriptions at endpoint, which the push service no longer has.
@@ -284,18 +360,21 @@ func pushTopic(instance *ecdh.PrivateKey, tag string) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil)[:24]), nil
 }
 
-// notification is what the service worker reads to show a notification and open it. Comment text is
-// the agent's and untrusted, so it is plain text, which the worker shows as text.
+// notification is what the service worker reads to show a notification and open it. Comment text is the
+// agent's and a name a guest's, both untrusted, so they are plain text, which the worker shows as text.
 type notification struct {
 	Instance string `json:"instance"`
 	Review   string `json:"review"`
 	// Thread is the thread's id, empty for the doc.
 	Thread string `json:"thread,omitempty"`
-	Title  string `json:"title"`
-	Body   string `json:"body"`
+	// Asks says that people ask to join, so it opens the review alone. An app that doesn't know it opens
+	// the doc's changes.
+	Asks  bool   `json:"asks,omitempty"`
+	Title string `json:"title"`
+	Body  string `json:"body"`
 	// Agent is the agent's name the worker shows the thread's body under, empty when it has none.
 	Agent string `json:"agent,omitempty"`
-	// Tag has a newer notification about the same thread or doc replace this one.
+	// Tag has a newer notification about the same thing replace this one.
 	Tag string `json:"tag"`
 }
 

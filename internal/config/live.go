@@ -3,13 +3,14 @@ package config
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sync"
 
 	"github.com/BurntSushi/toml"
 )
 
-// Setting is a browser setting and its value: a bool today.
+// Setting is a browser setting and its value: a bool or a string.
 type Setting struct {
 	// Name is its config key, such as "edits.agent_merges_conflicts".
 	Name  string
@@ -21,6 +22,8 @@ type Setting struct {
 type Live struct {
 	mu  sync.Mutex
 	cfg Config
+	// onChange are called with the name of each setting whose running value changed.
+	onChange []func(name string)
 }
 
 // NewLive is a daemon's config, starting as c.
@@ -33,6 +36,32 @@ func (l *Live) Config() Config {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.cfg
+}
+
+// OnChange has fn called with a setting's name each time its running value changes, whoever changed it. fn
+// reads the value itself, so of two changes close together it may see the later one twice, never an older
+// one last. It runs in the request that made the change, once other requests can read and change settings.
+func (l *Live) OnChange(fn func(name string)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.onChange = append(l.onChange, fn)
+}
+
+// change runs fn, which may change the running value of s, with l.mu held, then tells the OnChange functions
+// if it did.
+func (l *Live) change(s setting, fn func() error) error {
+	l.mu.Lock()
+	was := s.get(l.cfg)
+	err := fn()
+	changed := !reflect.DeepEqual(was, s.get(l.cfg))
+	fns := slices.Clone(l.onChange)
+	l.mu.Unlock()
+	if changed {
+		for _, fn := range fns {
+			fn(s.name())
+		}
+	}
+	return err
 }
 
 // Path is the file the config was read from or, when none was, where the default daemon looks for one,
@@ -77,7 +106,8 @@ func (l *Live) BrowserSettings() []Setting {
 
 // SetBrowserSetting saves the browser setting name as value in the config file, keeping everything else
 // in it, and applies it at once. A name that isn't a browser setting, a terminal setting's included, is
-// ErrUnknownSetting, a value of another type ErrWrongSettingType; either writes nothing.
+// ErrUnknownSetting, a value of another type ErrWrongSettingType, and one the setting can't take a
+// *ValueRefused; each writes nothing.
 func (l *Live) SetBrowserSetting(name string, value any) error {
 	s, err := browserSetting(name)
 	if err != nil {
@@ -100,9 +130,7 @@ func (l *Live) set(s setting, value any) error {
 	if !s.kind.holds(value) {
 		return wrongType(s)
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.save(s, value)
+	return l.change(s, func() error { return l.save(s, s.tidy(value)) })
 }
 
 // AddToList adds value to the list setting name unless it holds it already, and RemoveFromList removes it
@@ -138,8 +166,11 @@ func (l *Live) changeList(name string, change func([]string) []string) error {
 	if s.kind != listKind {
 		return wrongType(s)
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	return l.change(s, func() error { return l.saveList(s, change) })
+}
+
+// saveList is changeList for the list setting s, with l.mu held.
+func (l *Live) saveList(s setting, change func([]string) []string) error {
 	path, err := l.path()
 	if err != nil {
 		return err
@@ -196,20 +227,21 @@ func (l *Live) save(s setting, value any) error {
 }
 
 // ParseSetting is the value text, as it would be written in the config file, gives the setting name, one
-// SetSetting takes. A name it doesn't take is SetSetting's error, and a text of another type
-// ErrWrongSettingType.
+// SetSetting takes, as SetSetting saves it. A text setting takes any text, without quotes too, since a shell
+// takes them away. A name SetSetting doesn't take is its error, and a text of another type ErrWrongSettingType.
 func ParseSetting(name, text string) (any, error) {
 	s, err := terminalSetting(name)
 	if err != nil {
 		return nil, err
 	}
 	v := map[string]any{}
-	if _, err := toml.Decode("v = "+text, &v); err != nil || len(v) != 1 {
-		return nil, wrongType(s)
-	}
+	_, err = toml.Decode("v = "+text, &v)
 	normalise(v)
-	if !s.kind.holds(v["v"]) {
-		return nil, wrongType(s)
+	switch {
+	case err == nil && len(v) == 1 && s.kind.holds(v["v"]):
+		return s.tidy(v["v"]), nil
+	case s.kind == stringKind:
+		return s.tidy(text), nil
 	}
-	return v["v"], nil
+	return nil, wrongType(s)
 }

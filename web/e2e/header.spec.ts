@@ -12,7 +12,7 @@ import { press } from './comments';
 import { editBlock, editParagraph, saveEdit, typeInField } from './edits';
 import { LINE } from './line';
 import { needsRelease } from './release';
-import { closeMore, fromChip, openMore, versionChip, viewSwitch } from './reviewBar';
+import { closeMore, fromChip, openMore, shareButton, versionChip, viewSwitch } from './reviewBar';
 import { share } from './share';
 
 let code: string;
@@ -69,7 +69,7 @@ async function expectReviewRow(page: Page, isMobile: boolean) {
   const middle = (b: { y: number; height: number }) => b.y + b.height / 2;
   expect((await box(header)).height).toBe(48);
   const linkedDoc = (await header.getByRole('link', { name: /^Back to/ }).count()) > 0;
-  const parts = [...(isMobile ? ['.doc-path'] : ['.doc-path', '.review-state', '.header-actions', '.app-logo']), '.version-chip'];
+  const parts = [...(isMobile ? ['.doc-name'] : ['.doc-name', '.review-state', '.header-actions', '.app-logo']), '.version-chip'];
   for (const b of await Promise.all(parts.map((p) => box(header.locator(p))))) {
     expect(Math.abs(middle(b) - middle(more))).toBeLessThan(more.height / 2);
     expect(b.x + b.width).toBeLessThanOrEqual(more.x + more.width);
@@ -597,6 +597,7 @@ test('on a phone, ⋯ opens a sheet over the threads’ sheets with the full pat
     .locator(':scope > .overflow-items > *, :scope > .overflow-item')
     .evaluateAll((es) => es.filter((e) => e.checkVisibility()).map((e) => e.textContent));
   expect(items).toEqual([
+    'Share this reviewSend a link to someone who should read it›',
     'docs/spec.md',
     'Agent busy · comments wait until it checks again',
     'Show asRenderedSource',
@@ -623,15 +624,17 @@ test('on a phone, ⋯ opens a sheet over the threads’ sheets with the full pat
 });
 
 // The bar is the window less its 2rem sides, up to 56rem without the threads column beside the doc (under
-// 60rem) and 96rem with it. The folder folds under a 74rem bar, the agent's words under 60rem, the version
-// chip's age under 50rem, the view switch under 42rem; each width is some way from a step, so a scrollbar
-// doesn't move it across.
+// 60rem) and 96rem with it. With Share in it the folder folds under an 86rem bar, the agent's words under 60rem,
+// the version chip's age under 60rem with that column and 50rem without, the view switch under 42rem; each width is
+// some way from a step, so a scrollbar doesn't move it across.
 const FOLDS = [
-  { window: 1280, folded: [] },
+  { window: 1500, folded: [] },
+  { window: 1400, folded: ['folder'] },
+  { window: 1280, folded: ['folder'] },
   { window: 1216, folded: ['folder'] },
   { window: 1128, folded: ['folder'] },
   { window: 1048, folded: ['folder'] },
-  { window: 1000, folded: ['folder', 'words'] },
+  { window: 1000, folded: ['folder', 'words', 'age'] },
   { window: 900, folded: ['folder', 'words'] },
   { window: 840, folded: ['folder', 'words', 'age'] },
   { window: 760, folded: ['folder', 'words', 'age'] },
@@ -676,10 +679,41 @@ test('while Tell the agent shows, the agent’s dot keeps its whole width in a n
   }
 });
 
+test('with Share in the bar, a long folder is cut before the agent’s words, and they before the file name', async ({ page, isMobile }) => {
+  needsRelease('1.4.0');
+  test.skip(isMobile, 'a phone’s bar has neither the folder nor the words');
+  const dir = 'docs/superpowers/specs/payments/providers';
+  mkdirSync(path.join(work, dir), { recursive: true });
+  writeFileSync(path.join(work, dir, 'rate-limits.md'), '# Rate limits\n\nA first passage.\n\nA second passage.\n');
+  const review = await openReview(page, '', () => share(work, `${dir}/rate-limits.md`));
+  await expect(page.frameLocator('iframe.doc-frame').getByRole('heading', { name: 'Rate limits' })).toBeVisible();
+  // Two threads with unread replies, for the stepper to take its room.
+  await shit('comment', review, 'first', 'About the first.');
+  await shit('comment', review, 'second', 'About the second.');
+  const header = page.getByRole('banner');
+  await expect(header.getByRole('group', { name: 'Unread replies' })).toContainText('Unread 2');
+  await expect(shareButton(page)).toBeVisible();
+  const cut = (l: Locator) => l.evaluate((e) => e.scrollWidth > e.clientWidth);
+  const [folder, words, name] = ['.doc-dir', '.review-header .review-state', '.doc-name'].map((c) => header.locator(c));
+
+  await page.setViewportSize({ width: 1460, height: 720 });
+  await expect(folder).toBeVisible();
+  expect(await Promise.all([folder, words, name].map(cut)), 'the folder, the words and the name cut at 1460px').toEqual([true, false, false]);
+  // The folder ends where the name starts, as one path.
+  const [f, n] = [await box(folder), await box(name)];
+  expect(Math.abs(f.x + f.width - n.x)).toBeLessThan(1);
+
+  await page.setViewportSize({ width: 1260, height: 720 });
+  await expect(folder).toBeHidden();
+  expect(await Promise.all([words, name].map(cut)), 'the words and the name cut at 1260px').toEqual([true, false]);
+  expect((await box(words)).width, 'the words at 1260px').toBeGreaterThan(100);
+});
+
 test('narrowing the bar folds the path’s folder, the agent’s words, the version chip’s age, then the view switch into ⋯, where they work as in the bar, never the chip, Threads and the Unread stepper', async ({
   page,
   isMobile,
 }) => {
+  needsRelease('1.4.0');
   test.skip(isMobile, 'a phone has them all in ⋯, tested above');
   mkdirSync(path.join(work, 'docs'));
   writeFileSync(path.join(work, 'docs', 'spec.md'), '# The spec\n\nA first passage.\n\nA second passage.\n');

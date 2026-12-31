@@ -174,7 +174,7 @@ async function replyOf(outcome: EditOutcome, to: Instance): Promise<Replied> {
 // Sends the request effect names, resolving with the save's reply for an edit.
 function sent(effect: Effect, to: Instance): Promise<Replied> | undefined {
   if (effect.kind === 'resolve') {
-    to.commands?.resolve(effect.thread).catch((err: unknown) => console.error('resolving the conflict thread failed', err));
+    to.commands?.resolve?.(effect.thread).catch((err: unknown) => console.error('resolving the conflict thread failed', err));
     return undefined;
   }
   if (!to.commands?.editDoc) return Promise.resolve({ reply: { kind: 'refused', reason: 'This review doesn’t take edits.' } });

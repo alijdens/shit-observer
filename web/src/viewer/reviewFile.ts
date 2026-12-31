@@ -35,7 +35,7 @@ export interface ListedFile {
 export function otherFiles(review: CachedReview, path: string | undefined, device: DeviceComments | undefined): ListedFile[] {
   const listed = (on: CachedReview, at: string | undefined): ListedFile => {
     const d = deviceOn(device, at);
-    const threads = shownThreads({ review: on, pending: d?.pending ?? [], answered: d?.answered ?? [], seen: d?.seen ?? {} });
+    const threads = shownThreads({ review: on, pending: d?.pending ?? [], answered: d?.answered ?? [], guestsSent: d?.guestsSent, seen: d?.seen ?? {} });
     return { ...(at !== undefined && { path: at }), threads: threads.filter((t) => t.id !== undefined) };
   };
   const files = (review.files ?? []).filter((f) => f.path !== path);
@@ -46,12 +46,12 @@ export function otherFiles(review: CachedReview, path: string | undefined, devic
 }
 
 // The commands on the file at path, or on the shared doc without one. Another file takes only comments,
-// replies, resolves and reopens, and none without createFileThread.
+// replies, resolves, reopens and guests' comments sent to the agent, and none without createFileThread.
 export function commandsOn(commands: ReviewCommands | undefined, path: string | undefined): ReviewCommands | undefined {
   if (path === undefined || !commands) return commands;
-  const { createFileThread, reply, resolve, reopen } = commands;
+  const { createFileThread, reply, resolve, reopen, sendGuestComments } = commands;
   if (!createFileThread) return undefined;
-  return { createThread: (anchor, text) => createFileThread(path, anchor, text), reply, resolve, reopen, markShown: () => {} };
+  return { createThread: (anchor, text) => createFileThread(path, anchor, text), reply, resolve, reopen, sendGuestComments, markShown: () => {} };
 }
 
 // The comments this device sent on the file at path, or on the shared doc without one. A reply shows with

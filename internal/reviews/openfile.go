@@ -99,18 +99,7 @@ func (s *Service) OpenFile(ctx context.Context, handle, from, link string, by st
 			dir = filepath.Dir(filepath.Clean(p))
 		}
 	}
-	p, ok := o.abs(l.path, dir)
-	if !ok {
-		return Opened{}, &openFileError{l.path, files.ErrMissing}
-	}
-	f, err := o.open(p)
-	if errors.Is(err, files.ErrMissing) && !filepath.IsAbs(l.path) && !isHome(l.path) {
-		var secondAsks *needsApproval
-		second, err2 := o.open(r.RootDir + "/" + l.path)
-		if !errors.Is(err2, files.ErrMissing) && !errors.As(err2, &secondAsks) {
-			f, err = second, err2
-		}
-	}
+	f, err := o.openLink(l, dir)
 	var asks *needsApproval
 	if errors.As(err, &asks) && noRequest {
 		return Opened{}, &openFileError{asks.path, ErrNeedsApproval}
@@ -155,6 +144,24 @@ func (s *Service) opener(r store.Review, joined map[string]bool) opener {
 	// Without a home, ~ leads nowhere.
 	o.home, _ = os.UserHomeDir()
 	return o
+}
+
+// openLink opens the file l names, written in a file in the folder dir: a relative one from dir, then from the
+// review's root when the first doesn't exist and opens, and the second opens.
+func (o opener) openLink(l fileLink, dir string) (Opened, error) {
+	p, ok := o.abs(l.path, dir)
+	if !ok {
+		return Opened{}, &openFileError{l.path, files.ErrMissing}
+	}
+	f, err := o.open(p)
+	if errors.Is(err, files.ErrMissing) && !filepath.IsAbs(l.path) && !isHome(l.path) {
+		var asks *needsApproval
+		second, err2 := o.open(o.review.RootDir + "/" + l.path)
+		if !errors.Is(err2, files.ErrMissing) && !errors.As(err2, &asks) {
+			return second, err2
+		}
+	}
+	return f, err
 }
 
 // open opens the file at p, absolute and not cleaned, so files.Decide follows its symlinks before its

@@ -8,7 +8,7 @@ import { base64url, concat } from './bytes';
 
 export { toHex } from './bytes';
 import { exportPublicKey, generateECDHKey, importECDHPublicKey, PUBLIC_KEY_LENGTH } from './keys';
-import { CHANNEL_PATTERN, HandshakeError, PAIRING_PATTERN, startHandshake } from './noise';
+import { CHANNEL_PATTERN, HandshakeError, PAIRING_PATTERN, startHandshake, type Pattern } from './noise';
 import { frame, initiate, newSession, PROTOCOL_VERSION, TransportClosedError, type Session, type Transport } from './session';
 
 export function fromHex(s: string): Uint8Array {
@@ -124,19 +124,19 @@ export async function handshakeWithVersion(
 }
 
 // The instance's side of the handshake over t, with s its static key, e its ephemeral key, and the
-// protocol version it speaks. With pairing, it is a pairing's handshake with the offer's secret,
-// answered with welcome. On failure it closes t without answering, as the instance does when it can't
+// protocol version it speaks. With psk, it is a pairing's handshake, or that of psk's pattern, with the
+// link's secret, answered with welcome. On failure it closes t without answering, as the instance does when it can't
 // read the initiation.
 export async function respond(
   t: Transport,
   s: CryptoKeyPair,
   e: CryptoKeyPair,
   version = PROTOCOL_VERSION,
-  pairing?: { secret: Uint8Array; welcome: Uint8Array },
+  psk?: { secret: Uint8Array; welcome: Uint8Array; pattern?: Pattern },
 ): Promise<Accepted> {
   try {
-    const welcome = pairing?.welcome ?? toBinary(InstanceHelloSchema, create(InstanceHelloSchema, { protocolVersion: version }));
-    const { sym, hello, deviceKey, response } = await answer(t, s, e, welcome, pairing?.secret);
+    const welcome = psk?.welcome ?? toBinary(InstanceHelloSchema, create(InstanceHelloSchema, { protocolVersion: version }));
+    const { sym, hello, deviceKey, response } = await answer(t, s, e, welcome, psk && { pattern: PAIRING_PATTERN, ...psk });
     await t.send(response);
     return { session: await newSession(t, sym, false), hello, deviceKey };
   } catch (err) {
@@ -164,17 +164,22 @@ export async function answerNotPaired(
 }
 
 // Reads the device's initiation from t as the instance with static key s, and writes the response with
-// e and payload, with secret a pairing's.
-async function answer(t: Transport, s: CryptoKeyPair, e: CryptoKeyPair, payload: Uint8Array, secret?: Uint8Array) {
-  const pairing = secret !== undefined;
-  const sym = await startHandshake(await exportPublicKey(s.publicKey), pairing ? PAIRING_PATTERN : CHANNEL_PATTERN);
+// e and payload, with psk the secret of a pairing or a join and its pattern.
+async function answer(
+  t: Transport,
+  s: CryptoKeyPair,
+  e: CryptoKeyPair,
+  payload: Uint8Array,
+  psk?: { secret: Uint8Array; pattern: Pattern },
+) {
+  const sym = await startHandshake(await exportPublicKey(s.publicKey), psk?.pattern ?? CHANNEL_PATTERN);
   const f = fromBinary(FrameSchema, await t.receive());
   if (f.kind.case !== 'handshakeInitiation') throw new HandshakeError('expected the handshake initiation');
   const msg = f.kind.value;
   const reRaw = msg.subarray(0, PUBLIC_KEY_LENGTH);
   const re = await importECDHPublicKey(reRaw);
   await sym.mixHash(reRaw);
-  if (pairing) await sym.mixKey(reRaw);
+  if (psk) await sym.mixKey(reRaw);
   await sym.mixDH(s.privateKey, re);
   const staticEnd = 2 * PUBLIC_KEY_LENGTH + 16;
   let deviceKey: Uint8Array;
@@ -188,10 +193,10 @@ async function answer(t: Transport, s: CryptoKeyPair, e: CryptoKeyPair, payload:
   const hello = await sym.decryptAndHash(msg.subarray(staticEnd));
   const ePub = await exportPublicKey(e.publicKey);
   await sym.mixHash(ePub);
-  if (pairing) await sym.mixKey(ePub);
+  if (psk) await sym.mixKey(ePub);
   await sym.mixDH(e.privateKey, re);
   await sym.mixDH(e.privateKey, rs);
-  if (pairing) await sym.mixKeyAndHash(secret);
+  if (psk) await sym.mixKeyAndHash(psk.secret);
   const sealed = await sym.encryptAndHash(payload);
   return { sym, hello, deviceKey, response: frame({ case: 'handshakeResponse', value: concat(ePub, sealed) }) };
 }

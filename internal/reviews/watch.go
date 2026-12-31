@@ -108,6 +108,12 @@ func (s *Service) WatchDoc(ctx context.Context, handle string) (*Subscription, e
 	if err != nil {
 		return nil, err
 	}
+	return s.watchDoc(ctx, r)
+}
+
+// watchDoc is WatchDoc, but doesn't mark the review as used.
+func (s *Service) watchDoc(ctx context.Context, r store.Review) (*Subscription, error) {
+	handle := r.Handle
 	rfs, err := s.db().ReviewFiles(ctx, handle)
 	if err != nil {
 		return nil, err

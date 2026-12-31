@@ -1,0 +1,242 @@
+// Sharing a review: the owner makes a link, and whoever the owner lets in through it, a guest, reads and
+// comments on that review alone.
+// Only GetShare's answer carries the link: no other message holds it or
+// its secret.
+//
+// Every request here but SendGuestComments is a query, sent as it is and never from the outbox: one resent
+// late would share a review again, or answer for a guest who has moved on. A shit that doesn't share reviews
+// answers them all ERROR_CODE_UNKNOWN_METHOD, and its snapshot leaves takes_shares unset.
+syntax = "proto3";
+
+package shit.app.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// ShareReview: makes the review's share link, which GetShare then gives. A review already shared stays as it
+// is. One this instance can't share (CannotShare), or while the owner's name isn't set, is
+// ERROR_CODE_FAILED_PRECONDITION, with a message for the owner.
+message ShareReviewRequest {
+  // The review's handle.
+  string review = 1;
+}
+
+message ShareReviewResponse {
+  // The review's revision the change landed at, or the current one when it changed nothing, as in every
+  // response here that has one.
+  uint64 revision = 1;
+}
+
+// StopSharing: ends the link and the access of every guest, at once. Their comments stay.
+message StopSharingRequest {
+  string review = 1;
+}
+
+message StopSharingResponse {
+  uint64 revision = 1;
+}
+
+// GetShare: whether the review is shared, with its link, and who was let in.
+message GetShareRequest {
+  string review = 1;
+}
+
+message GetShareResponse {
+  oneof state {
+    Shared shared = 1;
+    NotShared not_shared = 2;
+    CannotShare cannot_share = 3;
+  }
+  // Who is always let in, to any review the owner shares, whatever the state. One who is in this review is
+  // among its guests too, with the same id.
+  repeated Guest always = 4;
+}
+
+message Shared {
+  // The whole link. It is the only secret here: whoever has it can ask to join.
+  string link = 1;
+  google.protobuf.Timestamp since = 2;
+  // Who is in the review.
+  repeated Guest guests = 3;
+}
+
+message NotShared {}
+
+message CannotShare {
+  enum Reason {
+    REASON_UNSPECIFIED = 0;
+    // The instance runs without a relay, so only this machine reaches it.
+    REASON_NO_RELAY = 1;
+    // The instance's relay doesn't carry joins, and has to be updated.
+    REASON_RELAY_WITHOUT_JOINS = 2;
+  }
+  Reason reason = 1;
+}
+
+// Someone the owner let in.
+message Guest {
+  // Names them in RemoveGuest and GuestRemoved. Never used again, nor for an asking of another guest.
+  string id = 1;
+  // Always let in, to any review the owner shares, rather than just once, to this one.
+  bool always = 2;
+  // The name they asked with. The guest typed it, as every name of a guest's, so it proves nothing and is
+  // shown as plain text, marked as a guest's.
+  string name = 3;
+  // The name they last commented under; empty when they haven't, or when it is the same.
+  string commented_as = 4;
+  // When they were let in.
+  google.protobuf.Timestamp since = 5;
+}
+
+// SendGuestComments: the owner sends these waiting comments of guests to the agent. One that no longer
+// waits is left as it is; an id that isn't a guest's comment of the review refuses them all. A command.
+message SendGuestCommentsRequest {
+  string review = 1;
+  repeated uint64 comments = 2;
+}
+
+message SendGuestCommentsResponse {
+  uint64 revision = 1;
+  // How many it sent.
+  uint32 sent = 2;
+}
+
+// AnswerGuest: the owner answers a guest who asks to join. It answers what the owner saw: an asking that no
+// longer waits, letting in under a name that changed since, or always letting in one more than the instance
+// takes, is ERROR_CODE_FAILED_PRECONDITION, with a message for the owner, and changes nothing.
+message AnswerGuestRequest {
+  string review = 1;
+  // AskingGuest's id.
+  string asking = 2;
+  // The name the owner was shown.
+  string name = 3;
+  GuestAnswer answer = 4;
+}
+
+message AnswerGuestResponse {
+  uint64 revision = 1;
+}
+
+enum GuestAnswer {
+  GUEST_ANSWER_UNSPECIFIED = 0;
+  // Into this review, while it is shared.
+  GUEST_ANSWER_ONCE = 1;
+  // Into any review the owner shares, each through its own link.
+  GUEST_ANSWER_ALWAYS = 2;
+  GUEST_ANSWER_DENIED = 3;
+}
+
+// RemoveGuest: puts out someone the owner let in: of this review, or of every one when they are always let
+// in, which it forgets. One already gone is no error.
+message RemoveGuestRequest {
+  string review = 1;
+  // Guest's id.
+  string guest = 2;
+}
+
+message RemoveGuestResponse {
+  uint64 revision = 1;
+}
+
+// GetDocImage: an image the shared doc embeds, for a guest, whom OpenFile isn't given. A guest may have it
+// because the owner shared the doc, which it is part of. Any other link is ERROR_CODE_NOT_FOUND with the same
+// message, whatever the reason, so the answer tells nothing of the machine's files.
+message GetDocImageRequest {
+  string review = 1;
+  // The image's, as the page renders it from the doc's latest version: percent-encoded where the markdown isn't,
+  // and an <img>'s src as it is.
+  string link = 2;
+}
+
+message GetDocImageResponse {
+  // As ImageFile's.
+  string media_type = 1;
+  bytes content = 2;
+}
+
+// What a review's devices know of its sharing, in the snapshot and in the answer that resumes from a
+// revision, since what changed while the instance was down has no event.
+message Sharing {
+  // Whether the review is shared.
+  bool shared = 1;
+  // Whether this connection is a guest's, which the page goes by to offer only what a guest can do.
+  bool guest = 2;
+  // Whether the owner is asked about each guest; when not, whoever has the link gets in. Never sent to a guest.
+  bool asks_owner = 3;
+  // Whether guests' comments are sent to the agent as they arrive, rather than when the owner sends them.
+  // Never sent to a guest.
+  bool sends_on_arrival = 4;
+  // The guests waiting for the owner's answer, who asked first first. Never sent to a guest.
+  repeated AskingGuest asking = 5;
+  // The owner's name, shown to guests wherever the owner wrote, which is what the owner set it for; empty
+  // while there is none.
+  string owner_name = 6;
+}
+
+// A guest who waits for the owner's answer.
+message AskingGuest {
+  // Names this asking, made anew at each one and never used again. It is the guest's id once let in just
+  // once.
+  string id = 1;
+  // The name they typed.
+  string name = 2;
+  // The code only that browser and the owner see, 4 digits, for the owner to check who is asking.
+  string code = 3;
+  // When they asked.
+  google.protobuf.Timestamp since = 4;
+}
+
+// Event: the review is shared, or no longer is, which ends its guests and those asking with it.
+message SharingChanged {
+  bool shared = 1;
+}
+
+// Event: a guest asks to join, or changed the name while waiting: it takes the place of the asking with its
+// id. Only the owner's devices get it, as they do the events of guests below.
+message GuestAsked {
+  AskingGuest asking = 1;
+}
+
+// Event: a guest who asked was answered, and no longer waits.
+message GuestAnswered {
+  // AskingGuest's id.
+  string asking = 1;
+  // GUEST_ANSWER_UNSPECIFIED when the owner gave none: the browser was paired meanwhile, and asks no more.
+  GuestAnswer answer = 2;
+}
+
+// Event: someone is in the review, or is always let in from now on, which every review's devices hear. It
+// takes the place of the guest with its id. When one let in just once is let in always, which has another id,
+// a GuestRemoved of the old id comes first.
+message GuestJoined {
+  Guest guest = 1;
+}
+
+// Event: GetShare no longer lists this id: its guest was put out, is no longer always let in, which every
+// review's devices hear, or goes on under the id of the GuestJoined that follows.
+message GuestRemoved {
+  // Guest's id.
+  string guest = 1;
+}
+
+// Event: these comments of guests were sent to the agent, and no longer wait. A guest is told of its own
+// alone.
+message GuestCommentsSent {
+  repeated uint64 comments = 1;
+}
+
+// Event: the owner's name changed, on what they already wrote too. Every review's devices and guests hear.
+message OwnerNameChanged {
+  // Empty once there is none.
+  string name = 1;
+}
+
+// Event: whether the owner is asked about each guest changed, for every review. Never sent to a guest.
+message AsksOwnerChanged {
+  bool asks_owner = 1;
+}
+
+// Event: whether guests' comments are sent to the agent as they arrive changed, for every review. Never sent
+// to a guest.
+message SendsOnArrivalChanged {
+  bool sends_on_arrival = 1;
+}

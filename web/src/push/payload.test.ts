@@ -27,6 +27,17 @@ describe('a notification', () => {
     expect(notice(payload())).toEqual({ title: 'plan.md', body: 'plan.md was updated', tag: `${review}/doc`, page: `/i/${instance}/r/${review}?changes` });
   });
 
+  it('of who asks to join says so as text and opens the review alone', () => {
+    expect(notice(payload({ asks: true, body: '<b>Ana</b> wants to join', tag: `${review}/asks` }))).toEqual({
+      title: 'plan.md',
+      body: '<b>Ana</b> wants to join',
+      tag: `${review}/asks`,
+      page: `/i/${instance}/r/${review}`,
+    });
+    expect(notice(payload({ asks: '?thread=1' })).page).toBe(`/i/${instance}/r/${review}?changes`);
+    expect(notice(payload({ asks: true, review: '../../pair' })).page).toBe('/');
+  });
+
   it.each([
     ['an instance id of another form', { instance: 'https://evil.example/' }],
     ['a review leaving its path segment', { review: '../../pair' }],

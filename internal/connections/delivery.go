@@ -1,7 +1,6 @@
 package connections
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -38,7 +37,7 @@ func (r *Registry) Deliver(ctx context.Context, device []byte, m proto.Message) 
 		return "", err
 	}
 	st.OnCommit(ctx, func() {
-		for _, c := range r.find(func(c *Conn) bool { return bytes.Equal(c.browser.StaticKey, device) }) {
+		for _, c := range r.browserConns(device) {
 			select {
 			case c.kick <- struct{}{}:
 			default:
@@ -69,10 +68,10 @@ func Queue(ctx context.Context, st *store.Store, device []byte, m proto.Message)
 
 // push sends c's device the deliveries it hasn't acknowledged: all of them once the connection opens,
 // then each new one, until ctx ends or the connection does.
-func (r *Registry) push(ctx context.Context, st *store.Store, c *Conn) {
+func (r *Registry) push(ctx context.Context, st *store.Store, c *link) {
 	var after int64
 	for {
-		ds, err := st.OutboundDeliveries(ctx, c.browser.StaticKey, after)
+		ds, err := st.OutboundDeliveries(ctx, []byte(c.peer.key), after)
 		if err != nil {
 			if ctx.Err() == nil {
 				slog.Error("reading the deliveries to resend", "err", err)
@@ -102,24 +101,33 @@ func (r *Registry) push(ctx context.Context, st *store.Store, c *Conn) {
 
 // receive handles a message c's device sent: a delivery, an acknowledgement of one, or another
 // message, which goes straight to the handler, its reply back to the device.
-func (r *Registry) receive(ctx context.Context, st *store.Store, c *Conn, m *anypb.Any) error {
+func (r *Registry) receive(ctx context.Context, st *store.Store, c *link, m *anypb.Any) error {
+	if c.messageTurn != nil {
+		if err := c.messageTurn(ctx); err != nil {
+			return err
+		}
+	}
 	switch {
 	case m.MessageIs((*channelv1.Delivery)(nil)):
 		var d channelv1.Delivery
 		if err := m.UnmarshalTo(&d); err != nil {
 			return fmt.Errorf("%w: delivery: %v", channel.ErrRejected, err)
 		}
-		return r.receiveDelivery(ctx, st, c, &d)
+		return c.receiveDelivery(ctx, &d)
 	case m.MessageIs((*channelv1.DeliveryAck)(nil)):
 		var a channelv1.DeliveryAck
 		if err := m.UnmarshalTo(&a); err != nil {
 			return fmt.Errorf("%w: delivery ack: %v", channel.ErrRejected, err)
 		}
-		return st.AckOutboundDelivery(ctx, c.browser.StaticKey, a.GetId())
-	case r.handle == nil:
+		if c.peer.guest {
+			// Nothing was sent to it in a delivery: one of its key's is a paired browser's.
+			return nil
+		}
+		return st.AckOutboundDelivery(ctx, []byte(c.peer.key), a.GetId())
+	case c.handle == nil:
 		return nil
 	default:
-		reply, err := r.handle(ctx, c, m, "")
+		reply, err := c.handle(ctx, m, "")
 		if err != nil || reply == nil {
 			return err
 		}
@@ -131,30 +139,31 @@ var errNoHandler = errors.New("no handler persists deliveries")
 
 // receiveDelivery has the handler persist d's message, once the device's turn comes, unless the
 // device's delivery with d's id was handled already, then acknowledges it with the handler's reply.
-func (r *Registry) receiveDelivery(ctx context.Context, st *store.Store, c *Conn, d *channelv1.Delivery) error {
+func (c *link) receiveDelivery(ctx context.Context, d *channelv1.Delivery) error {
 	id := d.GetId()
 	if id == "" || len(id) > maxDeliveryID || d.GetMessage() == nil {
 		return fmt.Errorf("%w: a delivery needs an id of 1 to %d bytes and a message", channel.ErrRejected, maxDeliveryID)
 	}
-	if r.handle == nil {
+	sender := []byte(c.peer.key)
+	if c.handle == nil {
 		return errNoHandler
 	}
-	// A resend, or another tab's copy, is only acknowledged, so it takes no turn. HandleDelivery checks
-	// again: copies arriving together on several connections may each take one.
-	handled, err := st.DeliveryHandled(ctx, c.browser.StaticKey, id)
+	// A resend, or another tab's copy, is only acknowledged, so it takes no command's turn. handleDelivery
+	// checks again: copies arriving together on several connections may each take one.
+	handled, err := c.deliveryHandled(ctx, sender, id)
 	if err != nil {
 		return err
 	}
 	if !handled {
-		if err := c.waitTurn(ctx); err != nil {
+		if err := c.commandTurn(ctx); err != nil {
 			return err
 		}
 	}
 	var raw []byte
 	handle := func(ctx context.Context) error {
 		var err error
-		raw, _, err = st.HandleDelivery(ctx, c.browser.StaticKey, id, func(ctx context.Context) ([]byte, error) {
-			reply, err := r.handle(ctx, c, d.GetMessage(), id)
+		raw, _, err = c.handleDelivery(ctx, sender, id, func(ctx context.Context) ([]byte, error) {
+			reply, err := c.handle(ctx, d.GetMessage(), id)
 			if err != nil || reply == nil {
 				return nil, err
 			}
@@ -167,10 +176,10 @@ func (r *Registry) receiveDelivery(ctx context.Context, st *store.Store, c *Conn
 		return err
 	}
 	// Copies arriving together may each reach the guard; the later one finds the delivery handled.
-	if handled || r.guard == nil {
+	if handled || c.guard == nil {
 		err = handle(ctx)
 	} else {
-		err = r.guard(ctx, c, d.GetMessage(), handle)
+		err = c.guard(ctx, d.GetMessage(), handle)
 	}
 	if err != nil {
 		return err

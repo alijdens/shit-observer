@@ -275,6 +275,9 @@ export type ToFrame =
   | ({ kind: 'flash'; seq: number } & FrameFlash)
   // The strokes of the highlight id pulse once. A linked passage, which has none, lights up (followed.ts).
   | { kind: 'pulse'; seq: number; id: string }
+  // The highlight to outline in ink, for the mouse is on it or on its thread's card, or null for none: kept across
+  // renders, and nothing for one that isn't drawn.
+  | { kind: 'outline'; seq: number; id: string | null }
   // Selects a range of the source as a person would, and reports it as a selection.
   | { kind: 'select'; seq: number; start: number; end: number }
   // Collapses the selection, once Comment was pressed on it, so the draft's highlight replaces its strokes.
@@ -399,9 +402,12 @@ export type FromFrame =
   | { kind: 'add'; seq: number; offset: number }
   // In a doc that takes edits, the block under the mouse that Edit would open, or the gap under it, both null
   // when it's on neither, as over the field open; and the gap whose button has the focus: again when any moves.
-  // over is whether the doc has the mouse at all. moved is which of the two the owner moved, unset when only the
-  // doc did.
-  | { kind: 'hover'; seq: number; over: boolean; block: FrameBlock | null; gap: FrameGap | null; focused: FrameGap | null; moved?: Pointer }
+  // moved is which of the two the owner moved, unset when only the doc did.
+  | { kind: 'hover'; seq: number; block: FrameBlock | null; gap: FrameGap | null; focused: FrameGap | null; moved?: Pointer }
+  // The mouse came over the doc or left it (over), or moved onto another highlight that a click there would open, or
+  // another of its lines: the highlight's id, and that line's box. Both null over none, and from a press or a scroll
+  // until the mouse moves again.
+  | { kind: 'pointed'; seq: number; over: boolean; id: string | null; line: Rect | null }
   // The edit shortcut was pressed in the frame, with the selection or caret at offset.
   | { kind: 'edit'; seq: number; offset: number }
   // The srcs of the images the doc shown names by a path, as written, each once: whenever they change.
@@ -664,6 +670,8 @@ export function parseToFrame(data: unknown): ToFrame | undefined {
     }
     case 'pulse':
       return id(data.id) ? { kind: 'pulse', seq: data.seq, id: data.id } : undefined;
+    case 'outline':
+      return data.id === null || id(data.id) ? { kind: 'outline', seq: data.seq, id: data.id } : undefined;
     case 'select':
       return offset(data.start) && offset(data.end) && data.start < data.end
         ? { kind: 'select', seq: data.seq, start: data.start, end: data.end }
@@ -822,13 +830,19 @@ export function parseFromFrame(data: unknown): FromFrame | undefined {
     case 'edit':
       return offset(data.seq) && offset(data.offset) ? { kind: data.kind, seq: data.seq, offset: data.offset } : undefined;
     case 'hover': {
-      if (!offset(data.seq) || typeof data.over !== 'boolean') return undefined;
+      if (!offset(data.seq)) return undefined;
       const block = data.block === null ? null : frameBlock(data.block);
       const gap = data.gap === null ? null : frameGap(data.gap);
       const focused = data.focused === null ? null : frameGap(data.focused);
       const moved = POINTERS.find((p) => p === data.moved);
       if (block === undefined || gap === undefined || focused === undefined || (data.moved !== undefined && !moved)) return undefined;
-      return { kind: 'hover', seq: data.seq, over: data.over, block, gap, focused, ...(moved && { moved }) };
+      return { kind: 'hover', seq: data.seq, block, gap, focused, ...(moved && { moved }) };
+    }
+    case 'pointed': {
+      if (!offset(data.seq) || typeof data.over !== 'boolean') return undefined;
+      if (data.id === null) return { kind: 'pointed', seq: data.seq, over: data.over, id: null, line: null };
+      const line = rect(data.line);
+      return id(data.id) && line ? { kind: 'pointed', seq: data.seq, over: data.over, id: data.id, line } : undefined;
     }
     case 'images': {
       const srcs = list(data.srcs, MAX_ITEMS, (v) => (src(v) ? v : undefined));

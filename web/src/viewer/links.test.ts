@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fileLinkOf, fragmentOf, isSharedDoc, linkedDocPath, linkTarget, parseFileLink, reopening } from './links';
+import { fileLinkOf, fragmentOf, isSharedDoc, linkedDocPath, linkTarget, namesSharedDoc, parseFileLink, reopening } from './links';
 
 describe('isSharedDoc', () => {
   it('tells a path to the shared doc from its directory, however it is written', () => {
@@ -10,6 +10,23 @@ describe('isSharedDoc', () => {
 
   it('tells any other path apart', () => {
     for (const path of ['other.md', 'sub/spec.md', '../spec.md', '../../docs/spec.md', 'SPEC.md']) expect(isSharedDoc(path, 'docs/spec.md'), path).toBe(false);
+  });
+});
+
+describe('namesSharedDoc', () => {
+  it('tells the shared doc from the folder of the file the link is in, and from the project’s root', () => {
+    for (const path of ['spec.md', './spec.md', '../docs/spec.md', 'docs/spec.md']) expect(namesSharedDoc(path, 'docs/spec.md', 'docs/spec.md'), path).toBe(true);
+    expect(namesSharedDoc('../spec.md', 'docs/sub/linked.md', 'docs/spec.md')).toBe(true);
+    expect(namesSharedDoc('README', 'README', 'README')).toBe(true);
+  });
+
+  it('tells a shared doc outside the project, of which a guest gets the name alone, by its name and not by its full path', () => {
+    expect(namesSharedDoc('spec.md', 'spec.md', 'spec.md')).toBe(true);
+    for (const path of ['/tmp/spec.md', '~/spec.md']) expect(namesSharedDoc(path, 'spec.md', 'spec.md'), path).toBe(false);
+  });
+
+  it('tells any other path apart', () => {
+    for (const path of ['other.md', 'sub/spec.md', '../spec.md', '/spec.md', '/docs/spec.md', '~/docs/spec.md', 'SPEC.md']) expect(namesSharedDoc(path, 'docs/spec.md', 'docs/spec.md'), path).toBe(false);
   });
 });
 

@@ -1,13 +1,15 @@
 // What the agent did while the owner watches: its reply
 // on a thread whose card is on screen makes the reply glow; its replies and resolves on threads that
 // aren't, and the threads it opens, show one toast, which opens them. Only for changes that arrive live, on
-// the version the threads are drawn on.
+// the version the threads are drawn on. What other people
+// write in a shared review is noticed as what the agent writes.
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
 import { TheAgent } from '../agentName';
-import type { Thread } from '../api/threads';
+import type { Comment, Thread } from '../api/threads';
 import { alignDocs, mapEndForward, mapForward } from './diff';
 import type { SidesAsked } from './DocFrame';
+import { isNews, OWNER, whoWrote, type Named, type Reader } from './reader';
 import { GLOW_MS } from './resolvedGlow';
 import { commentKey, threadKey } from './threadsModel';
 
@@ -41,30 +43,33 @@ export function changesIn(at: ChangedAt, source: string): SidesAsked {
   };
 }
 
-// The threads a toast is about, by key, each under the first that fits: those the agent opened, those it
-// answered, and those it only resolved; and the doc, when the agent changed it out of view.
+// The threads a toast is about, by key: those opened, or else answered, by the agent or by someone else than the
+// reader; and those the agent resolved without writing in them; and the doc, when the agent changed it out of view.
 export interface AgentToast {
   opened: string[];
   answered: string[];
   resolved: string[];
   doc?: DocChanged;
+  // The comments that opened and answered them, set unless the agent wrote them all.
+  written?: Comment[];
 }
 
-interface Shown extends AgentToast {
+interface Shown extends Omit<AgentToast, 'written'> {
+  written: Comment[];
   // Bumped by every change, which keeps the toast up for TOAST_MS more.
   n: number;
   // Within GROUP_MS of its last change.
   grouping: boolean;
 }
 
-// The threads the agent opened, replied in or resolved between before and after, with the keys of its
-// comments, the one that opened the thread included.
-function agentChanges(before: Thread[], after: Thread[]): { key: string; opened: boolean; replies: string[]; resolved: boolean }[] {
+// The threads opened, replied in or, by the agent, resolved between before and after, with the comments that are
+// news to the reader, the one that opened the thread included.
+function changesBetween(before: Thread[], after: Thread[], reader: Reader): { key: string; opened: boolean; replies: Comment[]; resolved: boolean }[] {
   return after.flatMap((t) => {
     const was = before.find((b) => b.id === t.id);
-    const replies = t.comments.filter((c) => c.author === 'agent' && !was?.comments.some((b) => b.id === c.id)).map((c) => commentKey(c.id));
+    const replies = t.comments.filter((c) => isNews(c, reader) && !was?.comments.some((b) => b.id === c.id));
     const resolved = t.resolved?.by === 'agent' && !was?.resolved;
-    const opened = !was && t.comments[0]?.author === 'agent';
+    const opened = !was && !!t.comments[0] && isNews(t.comments[0], reader);
     return replies.length || resolved ? [{ key: threadKey(t.id), opened, replies, resolved }] : [];
   });
 }
@@ -89,7 +94,7 @@ export interface AgentNotices {
 function withDoc(toast: Shown | undefined, doc: DocChanged): Shown {
   const n = (toast?.n ?? 0) + 1;
   if (!toast || !(toast.grouping || toast.opened.length || toast.answered.length || toast.resolved.length)) {
-    return { opened: [], answered: [], resolved: [], doc, n, grouping: true };
+    return { opened: [], answered: [], resolved: [], written: [], doc, n, grouping: true };
   }
   const was = toast.doc;
   return { ...toast, doc: was ? { above: was.above || doc.above, below: was.below || doc.below, at: doc.at } : doc, n, grouping: true };
@@ -103,14 +108,15 @@ export function useAgentNotices(
   shown: boolean,
   onScreen: (key: string) => boolean,
   showsReply: (key: string) => boolean = onScreen,
+  reader: Reader = OWNER,
 ): AgentNotices {
   const [known, setKnown] = useState(threads);
   const [toast, setToast] = useState<Shown>();
   const [glows, setGlows] = useState<{ keys: ReadonlyMap<string, number>; n: number }>({ keys: new Map(), n: 0 });
   if (threads !== known) {
     setKnown(threads);
-    const changes = live && shown ? agentChanges(known, threads) : [];
-    const glowing = changes.flatMap((c) => (showsReply(c.key) ? c.replies : []));
+    const changes = live && shown ? changesBetween(known, threads, reader) : [];
+    const glowing = changes.flatMap((c) => (showsReply(c.key) ? c.replies.map((r) => commentKey(r.id)) : []));
     if (glowing.length) {
       const n = glows.n + 1;
       setGlows({ keys: new Map([...glows.keys, ...glowing.map((k) => [k, n] as const)]), n });
@@ -120,11 +126,20 @@ export function useAgentNotices(
       const opened = off.filter((c) => c.opened).map((c) => c.key);
       const answered = off.filter((c) => c.replies.length).map((c) => c.key);
       const resolved = off.filter((c) => c.resolved).map((c) => c.key);
+      const written = off.flatMap((c) => c.replies);
       const n = (toast?.n ?? 0) + 1;
       setToast(
         toast?.grouping
-          ? { ...toast, opened: union(toast.opened, opened), answered: union(toast.answered, answered), resolved: union(toast.resolved, resolved), n, grouping: true }
-          : { opened, answered, resolved, n, grouping: true },
+          ? {
+              ...toast,
+              opened: union(toast.opened, opened),
+              answered: union(toast.answered, answered),
+              resolved: union(toast.resolved, resolved),
+              written: [...toast.written, ...written],
+              n,
+              grouping: true,
+            }
+          : { opened, answered, resolved, written, n, grouping: true },
       );
     }
   }
@@ -157,8 +172,9 @@ export function useAgentNotices(
         ? {
             opened: toast.opened,
             answered: toast.answered.filter((k) => !toast.opened.includes(k)),
-            resolved: toast.resolved.filter((k) => !toast.answered.includes(k)),
+            resolved: toast.resolved.filter((k) => !toast.written.some((c) => c.author === 'agent' && threadKey(c.thread) === k)),
             ...(toast.doc && { doc: toast.doc }),
+            ...(toast.written.some((c) => c.author !== 'agent') && { written: toast.written }),
           }
         : undefined,
     glows: glows.keys,
@@ -208,6 +224,24 @@ export function useCardsInWindow(root: RefObject<HTMLElement | null>, onChange: 
     }
     if (gone) w.report();
   });
+}
+
+// What a toast says, its names apart for them to show with what they are marked as: "Ana" and " commented on a
+// passage", "Ana" and " replied in 2 threads", or "3 new comments" from several, the agent among them. What the
+// agent did besides comes after: "; Claude resolved a thread".
+export function toastParts(toast: AgentToast, agent?: string, reader: Reader = OWNER): (string | Named)[] {
+  const { opened, answered, resolved, doc, written } = toast;
+  if (!written) return [toastText(toast, agent)];
+  const rest = resolved.length || doc ? [`; ${toastText({ opened: [], answered: [], resolved, doc }, agent)}`] : [];
+  const by = written.map((c) => ({ author: c.author, ...whoWrote({ ...c, device: c.device?.description }, reader, agent) }));
+  const [{ author, ...first }] = by;
+  if (by.some((w) => w.author !== author || w.name !== first.name)) return [`${written.length} new comments`, ...rest];
+  if (author === 'device') return [first, ' reported a problem', ...rest];
+  const did = [
+    ...(opened.length ? [`commented on ${opened.length > 1 ? `${opened.length} passages` : 'a passage'}`] : []),
+    ...(answered.length ? [answered.length > 1 ? `replied in ${answered.length} threads` : 'replied'] : []),
+  ];
+  return [first, ` ${did.join(' and ')}`, ...rest];
 }
 
 // "Claude commented on a passage", "Claude answered 2 threads and resolved 1", or "The agent …" without
